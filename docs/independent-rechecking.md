@@ -56,7 +56,7 @@ roots then works on the first attempt:
 That produced 515 MB and 9,850,420 lines in about 97 seconds, with empty stderr and exit 0. The
 size is not a surprise and is worth understanding: the export is transitive, so it carries all of
 Lean core's `Init` and `Std` as well as the roughly 15,288 lines this repository held on that date
-(24,417 today). The proofs this project wrote are a small fraction of what has to be re-checked,
+(24,697 today). The proofs this project wrote are a small fraction of what has to be re-checked,
 which is itself a fact about where the trust actually sits.
 
 **READ.** The export format is NDJSON version 3.1.0, and the format churn is over: the transition
@@ -131,7 +131,7 @@ every source file, and it does not depend on trusting the elaborator. It is a ch
 compiled terms by a program with no stake in the answer.
 
 The cost is the other half of the honest report. Twenty-five minutes of wall clock and 515 MB of
-intermediate file, for a repository whose own proofs are 24,417 lines today (15,288 when this ran),
+intermediate file, for a repository whose own proofs are 24,697 lines today (15,288 when this ran),
 because the export is transitive and Lean core dominates it. That is the number to weigh against
 the benefit, and it is why the recommendation below is what it is.
 
@@ -356,7 +356,8 @@ largest risk in this system, and spending the next increment of effort there wou
 the strongest link. `docs/trusted-computing-base.md` names two irreducible items at the
 certificate boundary, both statements about an execution that no amount of proof checking reaches,
 and entry 9's pin gap — theorem constants no axiom pin reached — was the closable part, and R4
-closed it with 88 pins and a whole-environment audit. Re-checking
+closed it with pins covering every hand-written public theorem and a whole-environment audit.
+Re-checking
 9.85 million exported lines in a second kernel, every run, to defend against a kernel bug class that
 the pinned v4.33.1 was specifically released to fix, is not where the marginal defect is.
 
@@ -370,7 +371,7 @@ Adopt Route 1 properly when any ONE of these becomes true:
    precedent and the arena is the early-warning system. If v4.33.1 acquires a known unsoundness, the
    question stops being hypothetical the same day.
 3. **The Lean layer grows past what one person can read.** The current defence is that `lean/` is
-   24,417 lines with no external package and can be read in an afternoon. Taking Mathlib, which
+   24,697 lines with no external package and can be read in an afternoon. Taking Mathlib, which
    `docs/reasoning-systems-inventory.md` already flags as a live trade for Duper and lean-smt, would
    end that defence and make an independent re-check the cheaper of the two remaining options.
 

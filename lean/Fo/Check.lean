@@ -219,4 +219,43 @@ clause set it was handed has no model, over any carrier. -/
 theorem unsat_of_check {F : Formula} {p : Refutation} (h : check F p = true) :
     Unsat F := fun _ M hm => check_sound p F M hm h
 
+/-! ## Axioms, pinned
+
+Each pin below is the footprint its theorem actually has: some subset of propositional
+extensionality, choice and quotient soundness, all three from the Lean core. A `sorry` or a
+`native_decide` in any theorem pinned below, or in anything its proof reaches, changes one of
+these lines and the build fails. -/
+
+/-- info: 'Fo.lookup_mem' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms lookup_mem
+
+/-- info: 'Fo.mem_of_subsumes' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms mem_of_subsumes
+
+/-- info: 'Fo.sat_of_subsumes' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms sat_of_subsumes
+
+/-- info: 'Fo.checkResolve_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms checkResolve_sound
+
+/-- info: 'Fo.checkFactor_sound' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms checkFactor_sound
+
+/-- info: 'Fo.checkStep_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms checkStep_sound
+
+/-- info: 'Fo.check_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms check_sound
+
+/-- info: 'Fo.unsat_of_check' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms unsat_of_check
+
 end Fo

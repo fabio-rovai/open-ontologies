@@ -810,9 +810,9 @@ theorem unsatisfiable_of_closed {A : List Axiom} (h : Closed A []) : Unsatisfiab
 
 /-! ## Axioms, pinned
 
-The same footprint the rest of the directory carries. A `sorry` anywhere above,
-or a `native_decide` smuggled into a rule, changes one of these lines and the
-build fails. -/
+The same footprint the rest of the directory carries. A `sorry` in any theorem the pins below
+cover, or in anything its proof reaches, or a `native_decide` smuggled into a rule,
+changes one of these lines and the build fails. -/
 
 /-- info: 'Dl.closed_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

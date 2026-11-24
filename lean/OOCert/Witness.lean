@@ -865,4 +865,10 @@ info: 'OOCert.membership_in_one_member_does_not_give_the_intersection' depends o
 #guard_msgs in
 #print axioms herbrand_sp
 
+/-! One more theorem of this file, pinned the same way. -/
+
+/-- info: 'OOCert.herbrand_ι' does not depend on any axioms -/
+#guard_msgs in
+#print axioms herbrand_ι
+
 end OOCert

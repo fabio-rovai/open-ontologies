@@ -829,4 +829,10 @@ the safe direction; a longer one is the alarm. -/
 #guard_msgs in
 #print axioms herbrandL_cext
 
+/-! One more theorem of this file, pinned the same way. -/
+
+/-- info: 'OOCert.RModel.model' does not depend on any axioms -/
+#guard_msgs in
+#print axioms RModel.model
+
 end OOCert

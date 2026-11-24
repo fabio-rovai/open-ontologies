@@ -6,15 +6,20 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
-- **Every hand-written theorem in `lean/` now has an axiom pin, and a
-  whole-environment audit covers the theorem constants no pin names.** The
-  trust page said 44 hand-written theorems were unpinned; the real count at the
-  base was 88, all now pinned across the 19 files that declared them. Each pin is the existing three-line idiom — a `#guard_msgs`
-  expected message naming the exact footprint, then `#print axioms` — so a
-  footprint that changes fails the build. Every expected footprint was generated
-  from actual v4.33.1 output, and a theorem with no axioms pins the exact `does
-  not depend on any axioms` wording. That takes `lean/` from 167 anchored pins
-  across 24 files to 255 across 30, and no pin is duplicated.
+- **Every hand-written public theorem in `lean/` is now covered by an axiom
+  pin, and a whole-environment audit covers the theorem constants no pin
+  names.** The trust page said 44 hand-written theorems were unpinned; the first
+  scan found 88 at the base, pinned across the 19 files that declared them. A
+  follow-up measurement of the pins' transitive closure then found 47 more
+  hand-written public theorems unpinned at that same base (23 in `Fo`, 17 in
+  `Lrat`, 4 in `OOCert`, 2 in `MatCert`, 1 in `Dl`), so 135 were unpinned at the
+  base, and all 135 are now pinned; all 681 hand-written public theorems parsed
+  out of the source are covered, 0 outside. Each pin is the existing three-line idiom — a `#guard_msgs` expected
+  message naming the exact footprint, then `#print axioms` — so a footprint that
+  changes fails the build. Every expected footprint was generated from actual
+  v4.33.1 output, and a theorem with no axioms pins the exact `does not depend
+  on any axioms` wording. That takes `lean/` from 167 anchored pins across 24
+  files to 302 across 42, 135 added in total, and no pin is duplicated.
 
   Pins only reach names somebody typed, so `lean/AxiomAudit.lean` is the belt:
   it imports every library root (including `OOCert.Refute`,

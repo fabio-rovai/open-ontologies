@@ -562,4 +562,10 @@ reflexive case is done by `cases` on `v == v` instead. -/
 #guard_msgs in
 #print axioms horn_certificate_sound_fo
 
+/-! One more theorem of this file, pinned the same way. -/
+
+/-- info: 'OOCert.EntailsR.of_entails' does not depend on any axioms -/
+#guard_msgs in
+#print axioms EntailsR.of_entails
+
 end OOCert

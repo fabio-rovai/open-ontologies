@@ -652,7 +652,7 @@ would be the same defect this project exists to attack.
    functions totalling about sixty lines. That is the correct proportion to report: this work
    verified the joint, not the machine.
 7. **The Lean 4 kernel's soundness.** `lean/lean-toolchain` pins `leanprover/lean4:v4.33.1`. Every
-   theorem in `lean/`, all 24,417 lines of it across 81 files, is a claim only under the assumption
+   theorem in `lean/`, all 24,697 lines of it across 81 files, is a claim only under the assumption
    that that kernel accepts exactly the proofs that are proofs. Nothing in this repository checks
    the kernel. The kernel is a C++ program of several thousand lines implementing a type theory
    whose metatheory is studied but whose implementation carries no machine-checked correctness
@@ -700,8 +700,8 @@ would be the same defect this project exists to attack.
    They are the standard classical axioms of Lean's ambient theory, they are believed consistent,
    and that belief is a result about a model of the theory that is not proved anywhere in this
    repository and is not the kind of thing this repository could prove about itself.
-   The pin is ENFORCED, not conventional, and it is worth saying exactly how. `lean/` carries 255
-   axiom pins across 30 files — each one a `#print axioms` command under a `#guard_msgs` docstring
+   The pin is ENFORCED, not conventional, and it is worth saying exactly how. `lean/` carries 302
+   axiom pins across 42 files — each one a `#print axioms` command under a `#guard_msgs` docstring
    — so a footprint that stops matching is a build ERROR rather than a message nobody reads. That was tested rather than assumed, on this toolchain, one case at a time:
 
    | case | what `lake build` does |
@@ -718,16 +718,19 @@ would be the same defect this project exists to attack.
    syntactically nowhere: no grep, test or CI step refuses the token, so it is caught by the
    footprint, wherever the pin or the audit reaches, which is everywhere below.
    Where a pin does not reach is the real content of this entry. The pins are transitive, so one
-   pin on a top-level soundness theorem covers every lemma under it, and that covers most of the
-   directory. It does not cover all of it. The 255 pins' transitive closure covers 1,111 of the
-   2,660 theorem constants declared in repository modules, and leaves 1,549 constants outside any
-   pin. Of the 681 hand-written public theorems parsed out of the source, 634 are covered and 47 are
-   not: 23 in the `Fo` library, 17 in `Lrat`, 4 in `OOCert` (including `OOCert.herbrand_ι`), 2 in
-   `MatCert` and one in `Dl`. A `sorry` in any of those used to be a WARNING and a green
-   `lake build`. That is the hole the pins could not close by construction, because pins are
-   hand-written and a theorem added tomorrow has no pin. The previous version of this entry put the
-   gap at 44 hand-written theorems; the measurement behind R4 found 88 at the commit it started
-   from, and R4 pins all 88.
+   pin on a top-level soundness theorem covers every lemma under it. That now covers every
+   hand-written public theorem: an R4 follow-up measured the closure, found 47 hand-written public
+   theorems outside it (23 in `Fo`, 17 in `Lrat`, 4 in `OOCert` including `OOCert.herbrand_ι`, 2 in
+   `MatCert`, 1 in `Dl`), pinned those too and re-measured: all 681 hand-written public theorems
+   parsed out of the source are covered, 0 outside. The 302 pins' transitive closure covers 1,185
+   of the 2,660 theorem constants declared in repository modules, and leaves 1,475 outside any pin
+   — every one of them a generated or private constant (the `_private` match equations and `eq_`
+   lemmas), none a hand-written public theorem. A `sorry` in one of those is the class the audit
+   closes below.
+   The previous version of this entry put the gap at 44 hand-written theorems; the measurement
+   behind R4 found 88 unpinned at the base commit, the closure follow-up found 47 more at that
+   same base, so 135 were unpinned there — and all 135 are now pinned, 681 hand-written public
+   theorems in total with none outside a pin's closure.
    Closing that list did not close the class, so the class is closed by a different instrument.
    `lean/AxiomAudit.lean` walks `Environment.constants`, selects every theorem constant declared in
    a module under a repository root — public or private, pinned or not, including the generated
@@ -754,9 +757,9 @@ would be the same defect this project exists to attack.
    `OOCert.Comorphism`, `OOCert.Institution`, `OOCert.InstitutionRdf` or
    `OOCert.InstitutionWitness`; those modules reach the build only as dependencies of the
    `oo-refute` executable or of the `Institution` root. Anything that walks the library roots and
-   expects to see the whole directory will silently miss the refutation layer and 65 of the 255
+   expects to see the whole directory will silently miss the refutation layer and 66 of the 302
    pins, which is what happened on the first pass here.
-   *To close it:* done in R4. The 88 listed theorems are pinned and the whole-environment audit is
+   *To close it:* done in R4. The 135 listed theorems are pinned and the whole-environment audit is
    in the default build, so no theorem constant is outside the check. What remains is not a hole but
    two standing obligations: keep the allowlist in `AxiomAudit.lean` and the pin text in step when
    theorems move, and accept that nothing here closes the trust in the three axioms themselves.

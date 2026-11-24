@@ -203,4 +203,39 @@ it was handed has no model. -/
 theorem unsat_of_check {F : Formula} {p : List Line} (h : check F p = true) :
     Unsat F := fun σ hm => check_sound p F σ hm h
 
+/-! ## Axioms, pinned
+
+Each pin below is the footprint its theorem actually has: some subset of propositional
+extensionality, choice and quotient soundness, all three from the Lean core. A `sorry` or a
+`native_decide` in any theorem pinned below, or in anything its proof reaches, changes one of
+these lines and the build fails. -/
+
+/-- info: 'Lrat.lookup_mem' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms lookup_mem
+
+/-- info: 'Lrat.pick_spec' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms pick_spec
+
+/-- info: 'Lrat.runHints_sound' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms runHints_sound
+
+/-- info: 'Lrat.respects_negAll' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms respects_negAll
+
+/-- info: 'Lrat.rup_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms rup_sound
+
+/-- info: 'Lrat.check_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms check_sound
+
+/-- info: 'Lrat.unsat_of_check' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms unsat_of_check
+
 end Lrat

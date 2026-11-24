@@ -118,4 +118,15 @@ def classify (t : Trail) (c : Clause) : Step :=
   | []  => .conflict
   | l :: rest => if rest.all (· == l) then .unit l else .stuck
 
+/-! ## Axioms, pinned
+
+Each pin below is the footprint its theorem actually has: some subset of propositional
+extensionality, choice and quotient soundness, all three from the Lean core. A `sorry` or a
+`native_decide` in any theorem pinned below, or in anything its proof reaches, changes one of
+these lines and the build fails. -/
+
+/-- info: 'Lrat.litVal_neg' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms litVal_neg
+
 end Lrat
