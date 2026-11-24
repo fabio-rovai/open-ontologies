@@ -6,6 +6,51 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **Every hand-written theorem in `lean/` now has an axiom pin, and a
+  whole-environment audit covers the theorem constants no pin names.** The
+  trust page said 44 hand-written theorems were unpinned; the real count at the
+  base was 88, all now pinned across the 19 files that declared them. Each pin is the existing three-line idiom — a `#guard_msgs`
+  expected message naming the exact footprint, then `#print axioms` — so a
+  footprint that changes fails the build. Every expected footprint was generated
+  from actual v4.33.1 output, and a theorem with no axioms pins the exact `does
+  not depend on any axioms` wording. That takes `lean/` from 167 anchored pins
+  across 24 files to 255 across 30, and no pin is duplicated.
+
+  Pins only reach names somebody typed, so `lean/AxiomAudit.lean` is the belt:
+  it imports every library root (including `OOCert.Refute`,
+  `OOCert.RefuteWitness`, `OOCert.InstitutionWitness`, `OOCert.Comorphism` and
+  `OOCert.InstitutionRdf`, none of which `OOCert.lean` imports), walks
+  `Environment.constants` for theorem constants declared in a repository module
+  — public or private, so the `_private` match equations are included — calls
+  `Lean.collectAxioms`, and `throwError`s at elaboration naming the theorem and
+  the axiom when any axiom outside `[propext, Classical.choice, Quot.sound]`
+  appears. It is in `defaultTargets`, so bare `lake build` runs it. Measured on
+  the tree it ships with: 2,660 theorem constants, `propext` used by 1,068,
+  `Classical.choice` by 251, `Quot.sound` by 380, none outside. A deliberately
+  introduced `sorry`, and a private one, are both caught (verified, then
+  removed).
+
+  The audit found three real holes rather than confirming the claim: `Fo.F_unsat`
+  and `Lrat.F₁_unsat`/`F₂_unsat` were proved by `native_decide`, whose axiom on
+  v4.33.1 is a per-declaration `<theorem>._native.native_decide.ax_1_1` outside
+  the allowlist. The three demos use `decide` now, so the trust base is what the
+  page says it is, and the eight comments that named `Lean.ofReduceBool` name
+  the measured axiom instead.
+
+  CI now runs `lake env leanchecker --fresh` over `OOCert`, `Shacl.All`, `Dl` and
+  `Fol` in the existing `lean / certificate checker` job, after the build, with
+  a 20-minute step timeout; no new job, no new dependency, no change to the
+  required-check name. `docs/trusted-computing-base.md`,
+  `docs/independent-rechecking.md`, `docs/reasoning-systems-inventory.md`, the
+  `lean` job comment and the `Dl`/`Fol` root-module headers now say "wherever a
+  pin reaches" and name the audit, instead of claiming a bare `lake build`
+  catches a `sorry` anywhere; the pin count (121), theorem-constant count
+  (1,178), unpinned count (44), "13 of the 121" import gap and
+  `leanprover/lean-action@v1` claims are replaced with measured values. The
+  stale "only one of the seventeen clash rules" comment in
+  `tests/lean_refutation_test.rs` now says ten of the seventeen are detected and
+  can be certified.
+
 - **The Rust reasoner now runs `oo-refute` over the refutation it writes.**
   `certificate_dir` used to produce `refutation.tsv` beside `asserted.tsv` and
   `derivations.tsv`, and nothing in `src/` ever called the checker: the report
