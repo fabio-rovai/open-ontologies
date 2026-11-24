@@ -13,7 +13,9 @@ import Dl.TableauDemo
 # `Dl`: a model certificate for the SHIQ tableaux reasoner
 
 The root module. Importing this builds every proof in the directory, including the axiom
-pins, so a `sorry` or a changed axiom footprint anywhere fails `lake build`.
+pins, so a `sorry` or a changed axiom footprint that a pin reaches fails `lake build`.
+`lean/AxiomAudit.lean`, in the default build, audits every theorem constant in a repository
+module, so one that no pin names is caught too.
 
 * `Dl/Syntax.lean` the fragment, the interpretation, the file format, and a list of what is
   deliberately not covered.

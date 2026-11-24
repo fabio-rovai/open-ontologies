@@ -826,4 +826,13 @@ build fails. -/
 #guard_msgs in
 #print axioms min_sound
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'Dl.mem_pairDiffs_of' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms mem_pairDiffs_of
+
 end Dl

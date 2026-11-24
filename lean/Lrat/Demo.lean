@@ -22,7 +22,7 @@ def proof₁ : List Line := [⟨3, [], [1, 2]⟩]
 /-- info: true -/
 #guard_msgs in #eval check F₁ proof₁
 
-theorem F₁_unsat : Unsat F₁ := unsat_of_check (p := proof₁) (by native_decide)
+theorem F₁_unsat : Unsat F₁ := unsat_of_check (p := proof₁) (by decide)
 
 -- Four clauses over two variables: `p ∨ q`, `p ∨ ¬q`, `¬p ∨ q`, `¬p ∨ ¬q`.
 def F₂ : Formula :=
@@ -35,7 +35,7 @@ def proof₂ : List Line :=
 /-- info: true -/
 #guard_msgs in #eval check F₂ proof₂
 
-theorem F₂_unsat : Unsat F₂ := unsat_of_check (p := proof₂) (by native_decide)
+theorem F₂_unsat : Unsat F₂ := unsat_of_check (p := proof₂) (by decide)
 
 /-! ## Forgeries
 

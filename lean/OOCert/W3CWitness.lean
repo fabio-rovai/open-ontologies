@@ -1842,8 +1842,8 @@ theorem the_old_svf_derivation_is_not_w3c_entailed :
 /-! ## Axioms, pinned
 
 A `sorry` or a `native_decide` here would restore the vacuity objection this
-file exists to close, and `native_decide` would add `Lean.ofReduceBool` to every
-footprint below. -/
+file exists to close, and `native_decide` would add the per-declaration axiom
+`<theorem>._native.native_decide.ax_1_1` to every footprint below. -/
 
 /-- info: 'OOCert.live_is_a_w3c_model' depends on axioms: [propext] -/
 #guard_msgs in
@@ -1933,5 +1933,34 @@ info: 'OOCert.sameAs_diagonal_needs_an_off_diagonal_subproperty' does not depend
 -/
 #guard_msgs in
 #print axioms sameAs_diagonal_needs_an_off_diagonal_subproperty
+
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'OOCert.live_iext' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms live_iext
+
+/-- info: 'OOCert.live_cext' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms live_cext
+
+/-- info: 'OOCert.live_sc' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms live_sc
+
+/-- info: 'OOCert.live_sp' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms live_sp
+
+/-- info: 'OOCert.live_IC' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms live_IC
+
+/-- info: 'OOCert.saturated_is_a_model_of_the_same_graph' does not depend on any axioms -/
+#guard_msgs in
+#print axioms saturated_is_a_model_of_the_same_graph
 
 end OOCert

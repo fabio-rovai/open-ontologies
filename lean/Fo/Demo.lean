@@ -44,7 +44,7 @@ def refutation : Refutation :=
 #guard_msgs in #eval check F refutation
 
 /-- The clause set has no model, over any carrier. -/
-theorem F_unsat : Unsat F := unsat_of_check (p := refutation) (by native_decide)
+theorem F_unsat : Unsat F := unsat_of_check (p := refutation) (by decide)
 
 /-! ## Forgeries
 

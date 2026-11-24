@@ -792,7 +792,8 @@ theorem certificate_w3c_sound (G : List Triple) (steps : List Step)
 
 The same guard `Soundness.lean` carries, on the new theorems. A `sorry` or a
 `native_decide` anywhere in the fourteen derivations fails the build here.
-`native_decide` would add `Lean.ofReduceBool`, which is why it is banned rather
+`native_decide` would add the per-declaration axiom
+`<theorem>._native.native_decide.ax_1_1`, which is why it is banned rather
 than merely discouraged. -/
 
 /-- info: 'OOCert.W3CModel.toModel' does not depend on any axioms -/

@@ -844,4 +844,25 @@ info: 'OOCert.membership_in_one_member_does_not_give_the_intersection' depends o
 #guard_msgs in
 #print axioms membership_in_one_member_does_not_give_the_intersection
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'OOCert.herbrand_iext' does not depend on any axioms -/
+#guard_msgs in
+#print axioms herbrand_iext
+
+/-- info: 'OOCert.herbrand_cext' does not depend on any axioms -/
+#guard_msgs in
+#print axioms herbrand_cext
+
+/-- info: 'OOCert.herbrand_sc' does not depend on any axioms -/
+#guard_msgs in
+#print axioms herbrand_sc
+
+/-- info: 'OOCert.herbrand_sp' does not depend on any axioms -/
+#guard_msgs in
+#print axioms herbrand_sp
+
 end OOCert

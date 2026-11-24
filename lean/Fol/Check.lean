@@ -225,4 +225,13 @@ catching anything. `lean/Dl/Check.lean` already does the same for `checkWF_iff`.
 #guard_msgs in
 #print axioms not_entails_of_check
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'Fol.upd_eq' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms upd_eq
+
 end Fol

@@ -1,6 +1,6 @@
 name = "oocert"
 version = "0.1.0"
-defaultTargets = ["SelfId", "MatCert", "oo-matcert", "OOCert", "oo-cert", "oo-horn", "Shacl", "oo-shacl", "oo-refute", "Dl", "oo-dlmodel", "oo-dlrefute", "Fol", "oo-folmodel", "Institution", "Lrat", "oo-lrat", "Fo", "oo-resolution"]
+defaultTargets = ["SelfId", "MatCert", "oo-matcert", "OOCert", "oo-cert", "oo-horn", "Shacl", "oo-shacl", "oo-refute", "Dl", "oo-dlmodel", "oo-dlrefute", "Fol", "oo-folmodel", "Institution", "Lrat", "oo-lrat", "Fo", "oo-resolution", "AxiomAudit"]
 
 # Every library and executable here is in defaultTargets on purpose. A target
 # left out of the default set is not built by a bare `lake build`, which is what
@@ -151,3 +151,15 @@ globs = ["MatCert.+"]
 [[lean_exe]]
 name = "oo-matcert"
 root = "MatCertMain"
+
+# The whole-environment axiom audit. `#print axioms` pins are exact-text checks
+# on the theorems a file names; this walks every theorem constant in the
+# environment instead, so a `sorry`, a `native_decide` or a new `axiom` anywhere
+# under a repository root fails `lake build` even if no pin reaches it.
+#
+# In defaultTargets for the reason at the top of this file: a check left out of
+# the default set is not a gate, because a bare `lake build` is what CI runs. It
+# imports every library root itself (see its header), including the modules
+# `OOCert.lean` does not reach, so it cannot silently audit a subset.
+[[lean_lib]]
+name = "AxiomAudit"

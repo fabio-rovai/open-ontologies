@@ -703,4 +703,13 @@ def validate (G : Graph) : List ShapeDecl → Except Refusal (List Result)
 def Targeted (G : Graph) (d : ShapeDecl) (f : Term) : Prop :=
   ∃ t ∈ d.targets, IsFocus G t f
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'Shacl.nodup_valueNodesOrSelf' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms nodup_valueNodesOrSelf
+
 end Shacl

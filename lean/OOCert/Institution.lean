@@ -255,4 +255,21 @@ structure Functorial where
 
 end Institution
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'OOCert.Institution.entailsL_of_mem' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Institution.entailsL_of_mem
+
+/-- info: 'OOCert.Institution.entails_mono' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Institution.entails_mono
+
+/-- info: 'OOCert.Institution.th_sat' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Institution.th_sat
+
 end OOCert
