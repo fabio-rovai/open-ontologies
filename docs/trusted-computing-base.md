@@ -652,7 +652,7 @@ would be the same defect this project exists to attack.
    functions totalling about sixty lines. That is the correct proportion to report: this work
    verified the joint, not the machine.
 7. **The Lean 4 kernel's soundness.** `lean/lean-toolchain` pins `leanprover/lean4:v4.33.1`. Every
-   theorem in `lean/`, all 24,697 lines of it across 81 files, is a claim only under the assumption
+   theorem in `lean/`, all 24,735 lines of it across 81 files, is a claim only under the assumption
    that that kernel accepts exactly the proofs that are proofs. Nothing in this repository checks
    the kernel. The kernel is a C++ program of several thousand lines implementing a type theory
    whose metatheory is studied but whose implementation carries no machine-checked correctness
@@ -709,21 +709,22 @@ would be the same defect this project exists to attack.
    | a pin that no longer matches | error, exit 1 |
    | a `sorry` under a pin | error, exit 1, footprint reported as `[sorryAx]` |
    | a `native_decide` under a pin | error, exit 1, footprint reported as `[<theorem>._native.native_decide.ax_1_1]` |
-   | a `sorry` with no pin above it | the module compiles with a WARNING; the `AxiomAudit` target then fails the build, exit 1 |
+   | a `sorry` in a library theorem with no pin above it | the module compiles with a WARNING; the `AxiomAudit` target then fails the build, exit 1 |
 
    The last two rows need a caveat and a correction. On this toolchain `native_decide` produces a
    per-declaration axiom named `<theorem>._native.native_decide.ax_1_1`, measured with `#print
    axioms`, and not the `Lean.ofReduceBool` that several comments in `lean/` named until R4
    corrected them; the guard and the audit both catch that axiom. And `native_decide` is refused
    syntactically nowhere: no grep, test or CI step refuses the token, so it is caught by the
-   footprint, wherever the pin or the audit reaches, which is everywhere below.
+   footprint, wherever the pin or the audit reaches — every library module except the auditor
+   itself, below.
    Where a pin does not reach is the real content of this entry. The pins are transitive, so one
    pin on a top-level soundness theorem covers every lemma under it. That now covers every
    hand-written public theorem: an R4 follow-up measured the closure, found 47 hand-written public
    theorems outside it (23 in `Fo`, 17 in `Lrat`, 4 in `OOCert` including `OOCert.herbrand_ι`, 2 in
    `MatCert`, 1 in `Dl`), pinned those too and re-measured: all 681 hand-written public theorems
    parsed out of the source are covered, 0 outside. The 302 pins' transitive closure covers 1,185
-   of the 2,660 theorem constants declared in repository modules, and leaves 1,475 outside any pin
+   of the 2,660 theorem constants declared in repository library modules, and leaves 1,475 outside any pin
    — every one of them a generated or private constant (the `_private` match equations and `eq_`
    lemmas), none a hand-written public theorem. A `sorry` in one of those is the class the audit
    closes below.
@@ -733,21 +734,29 @@ would be the same defect this project exists to attack.
    theorems in total with none outside a pin's closure.
    Closing that list did not close the class, so the class is closed by a different instrument.
    `lean/AxiomAudit.lean` walks `Environment.constants`, selects every theorem constant declared in
-   a module under a repository root — public or private, pinned or not, including the generated
+   a repository library module the audit imports — public or private, pinned or not, including the generated
    `match` equations and `eq_` lemmas — and calls `Lean.collectAxioms` on it. If any of them uses an
    axiom outside the three, it prints the theorem and the axiom and aborts elaboration with
    `throwError`, so `lake build` fails. It is listed in `lakefile.toml`'s `defaultTargets`, so a bare
-   `lake build` runs it, and a `sorry` the pins miss cannot be green. Measured on this tree: 2,660
+   `lake build` runs it, and a `sorry` the pins miss cannot be green in a library module the audit imports. Measured on this tree: 2,660
    theorem constants, 1,068 using `propext`, 251 using `Classical.choice`, 380 using `Quot.sound`,
-   none using anything else. It imports every library root explicitly, including the modules
-   `OOCert.lean` does not reach, because a walk that starts from the executable roots silently
-   misses the refutation layer.
+   none using anything else. It imports every library module under `lean/` except `AxiomAudit.lean` itself, explicitly — the library roots, the aggregator
+   modules `Dl` and `Fol`, and `OOCert/HornParse`, which the first revision missed entirely —
+   because a walk that starts from the executable roots silently misses the refutation layer and
+   the Horn parser. The ten executable entry modules cannot be imported (Lean forbids two
+   root-level `main` declarations in one environment); `tests/lean_axiom_audit_coverage_test.rs`
+   requires them to declare no theorem or lemma, and also fails if a library module is added and
+   not imported. The theorem-free check is a conservative source scanner, not a full Lean lexer:
+   it blanks comments, ordinary strings, raw strings and character literals, then matches the whole
+   token `theorem` or `lemma`, so `` `theorem ``, `Foo.theorem` and `trace.theorem` count as
+   declarations and fail closed rather than pass silently.
    Several comments in this repository stated the stronger claim and were wrong to. The `lean` job
    in `.github/workflows/ci.yml` said the tripwire "fails the build on any `sorry`", and
    `Dl/All.lean` and `Fol/All.lean` said a `sorry` "anywhere" fails `lake build`. R4 corrected them
-   to "wherever a pin reaches" and pointed at the audit, which is the part that reaches everywhere.
+   to "wherever a pin reaches" and pointed at the audit, which covers every library module it
+   imports, except the theorem-free auditor itself.
    The good news is measured rather than assumed too. Collecting the axiom footprint of all 2,660
-   theorem constants, pinned or not, returns zero theorems using anything outside the three. An
+   library theorem constants, pinned or not, returns zero theorems using anything outside the three. An
    independent Rust checker reached the same verdict from the other side and by a different route,
    on 15 September 2026: given the whole export and an allowlist, it reported `sorryAx` and
    `Lean.ofReduceBool` among the axioms it SKIPPED as declared-but-unused, and accepted. So the hole
@@ -759,9 +768,10 @@ would be the same defect this project exists to attack.
    `oo-refute` executable or of the `Institution` root. Anything that walks the library roots and
    expects to see the whole directory will silently miss the refutation layer and 66 of the 302
    pins, which is what happened on the first pass here.
-   *To close it:* done in R4. The 135 listed theorems are pinned and the whole-environment audit is
-   in the default build, so no theorem constant is outside the check. What remains is not a hole but
-   two standing obligations: keep the allowlist in `AxiomAudit.lean` and the pin text in step when
+   *To close it:* done in R4. The 135 listed theorems are pinned and the whole-library audit is
+   in the default build, so no theorem constant in an imported library module is outside the check,
+   and the one library module not imported, `AxiomAudit.lean`, is theorem-free by the coverage
+   test. What remains is not a hole but two standing obligations: keep the allowlist in `AxiomAudit.lean` and the pin text in step when
    theorems move, and accept that nothing here closes the trust in the three axioms themselves.
 
 ## What the institution layer does not move

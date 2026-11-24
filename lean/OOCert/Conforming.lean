@@ -920,8 +920,9 @@ Two kinds, and both are in the build rather than in a document, because a claim
 that lives in a document is a claim that goes stale.
 
 The first is the axiom guard that `Soundness.lean` and `W3C.lean` carry. A
-`sorry` or a `native_decide` anywhere in the bridge changes the footprint below
-and fails the build here. The three axioms that ARE listed are Lean's own, and
+`sorry` in a bridge theorem a pin below reaches, a `native_decide`, or a new
+`axiom` changes the footprint and fails the build here; a `sorry` in a bridge
+theorem no pin reaches is caught by the library-wide audit in `AxiomAudit.lean`. The three axioms that ARE listed are Lean's own, and
 they arrive through `String.data`, which `termKind` reads to tell an IRI from a
 literal; `#print axioms String.data` reports the same three. What the guard
 rules out is `sorryAx` and the per-declaration axiom `native_decide` adds,

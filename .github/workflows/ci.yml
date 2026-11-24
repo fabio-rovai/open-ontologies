@@ -636,11 +636,16 @@ jobs:
   # that directory IS the proof check: the `#guard_msgs` axiom pins fail the
   # build on any `sorry` (or `native_decide`, or new `axiom`) that a pin
   # reaches, and `lean/AxiomAudit.lean` walks `Environment.constants` and fails
-  # the same build if ANY theorem constant declared in a repository module uses
-  # an axiom outside `[propext, Classical.choice, Quot.sound]` — including the
-  # theorem constants no pin names. `leanchecker` is the separate kernel replay
-  # of every proof, so a tampered elaborator that forged a term does not stand
-  # either. The Rust test then
+  # the same build if ANY theorem constant declared in a repository library
+  # module it imports uses an axiom outside `[propext, Classical.choice, Quot.sound]` — including the
+  # theorem constants no pin names. It imports every library module except
+  # AxiomAudit.lean itself, which the coverage test keeps theorem-free. The ten
+  # executable entry modules are not
+  # imported (Lean forbids two root `main` declarations in one environment);
+  # `tests/lean_axiom_audit_coverage_test.rs` keeps them theorem-free and keeps
+  # this import list complete. `leanchecker` is the separate kernel replay
+  # of the four certificate roots, so a tampered elaborator that forged a term
+  # in one of them does not stand either. The Rust test then
   # certifies every ontology this repository ships through the built checker
   # and proves the checker can also say no. OO_REQUIRE_FIXTURES=1 turns the
   # "no lake installed" skip into a failure, so this job cannot pass by not
@@ -668,7 +673,7 @@ jobs:
       - name: Build lean/ (the proof check)
         timeout-minutes: 30
         uses: ./.github/actions/lean-build
-      - name: Replay every proof through the kernel
+      - name: Replay the four certificate roots
         # The second opinion, and a different one from `lake build`. That step
         # runs the elaborator; this one reads the exported `.olean` proof terms
         # back through the kernel with no elaborator, so a metaprogram that

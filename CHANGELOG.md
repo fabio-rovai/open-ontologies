@@ -7,7 +7,7 @@ All notable changes to Open Ontologies are documented here.
 ### Added
 
 - **Every hand-written public theorem in `lean/` is now covered by an axiom
-  pin, and a whole-environment audit covers the theorem constants no pin
+  pin, and a whole-library audit covers the theorem constants no pin
   names.** The trust page said 44 hand-written theorems were unpinned; the first
   scan found 88 at the base, pinned across the 19 files that declared them. A
   follow-up measurement of the pins' transitive closure then found 47 more
@@ -22,14 +22,20 @@ All notable changes to Open Ontologies are documented here.
   files to 302 across 42, 135 added in total, and no pin is duplicated.
 
   Pins only reach names somebody typed, so `lean/AxiomAudit.lean` is the belt:
-  it imports every library root (including `OOCert.Refute`,
-  `OOCert.RefuteWitness`, `OOCert.InstitutionWitness`, `OOCert.Comorphism` and
-  `OOCert.InstitutionRdf`, none of which `OOCert.lean` imports), walks
-  `Environment.constants` for theorem constants declared in a repository module
-  — public or private, so the `_private` match equations are included — calls
-  `Lean.collectAxioms`, and `throwError`s at elaboration naming the theorem and
-  the axiom when any axiom outside `[propext, Classical.choice, Quot.sound]`
-  appears. It is in `defaultTargets`, so bare `lake build` runs it. Measured on
+  it imports every library module under `lean/` except `AxiomAudit.lean` itself —
+  every library root, plus the aggregator modules `Dl` and `Fol` and
+  `OOCert.HornParse`, the last missed by the first revision of the audit — walks
+  `Environment.constants` for theorem constants declared in a repository library
+  module it imports — public or private, so the
+  `_private` match equations are included — calls `Lean.collectAxioms`, and
+  `throwError`s at elaboration naming the theorem and the axiom when any axiom
+  outside `[propext, Classical.choice, Quot.sound]` appears. The ten executable
+  entry modules cannot be imported (Lean forbids two root `main` declarations in
+  one environment); `tests/lean_axiom_audit_coverage_test.rs` requires each of
+  them to declare no theorem or lemma, and fails if a library module is added and
+  not imported by the audit. The auditor cannot import itself; the same test
+  asserts `AxiomAudit.lean` declares no theorem or lemma, so the one module it
+  does not audit contains nothing to audit. It is in `defaultTargets`, so bare `lake build` runs it. Measured on
   the tree it ships with: 2,660 theorem constants, `propext` used by 1,068,
   `Classical.choice` by 251, `Quot.sound` by 380, none outside. A deliberately
   introduced `sorry`, and a private one, are both caught (verified, then

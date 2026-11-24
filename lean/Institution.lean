@@ -9,9 +9,10 @@ import OOCert.InstitutionWitness
 # the obligation neither may be built without
 
 The root module. Importing this builds every proof in the institution layer,
-including the axiom pins in `OOCert/InstitutionWitness.lean`, so a `sorry`, a
-`native_decide` or a changed axiom footprint anywhere in the layer fails
-`lake build`.
+including the axiom pins in `OOCert/InstitutionWitness.lean`, so a `sorry` in a
+layer theorem a pin reaches, a `native_decide`, or a changed axiom footprint
+fails `lake build`; a `sorry` in a layer theorem no pin reaches is caught by
+`AxiomAudit.lean`, which audits every library theorem constant.
 
 It is a SEPARATE library from `OOCert` on purpose. `OOCert.lean` is what
 `Main.lean` and `HMain.lean` import, so anything added to it goes into the
