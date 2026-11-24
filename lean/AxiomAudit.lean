@@ -1,5 +1,5 @@
 /-
-# A whole-library audit of the axiom footprint
+# A library-module audit of the axiom footprint
 
 `#print axioms` pins are exact-text checks on the theorems a file names. They
 cannot see a theorem nobody pinned, and a theorem added tomorrow is unpinned by
@@ -13,13 +13,10 @@ It runs at elaboration (`#eval` over `Lean.collectAxioms`). The `AxiomAudit`
 library is listed in `lakefile.toml`'s `defaultTargets`, so a bare `lake build`
 runs it; no new dependency is involved.
 
-This module is itself a library module, and the one module the audit cannot
-check: a `theorem` added here, before or after the `#eval`, is outside the walk
-that `#eval` performs. `tests/lean_axiom_audit_coverage_test.rs` asserts that
-this file declares no `theorem` or `lemma`, so there is no theorem in the
-auditor to audit. The audited set is therefore every library module under
-`lean/` except `AxiomAudit.lean`, and the coverage test keeps that exception
-honest.
+This module is itself a library module, and the one library module the audit
+cannot check: a `theorem` added here, before or after the `#eval`, is outside
+the walk that `#eval` performs. That exception is stated, not tested: the
+audited set is every library module under `lean/` except `AxiomAudit.lean`.
 
 The imports are the whole point. `OOCert.lean` is what the executables import,
 and it does NOT reach `OOCert.Refute` / `OOCert.RefuteWitness` (those reach the
@@ -37,10 +34,9 @@ The ten executable modules under `lean/` — `Main`, `HMain`, `DlMain`,
 `DlRefuteMain`, `FoMain`, `FolMain`, `LratMain`, `MatCertMain`, `RefuteMain`,
 `ShaclMain` — are deliberately NOT imported: Lean forbids two root-level `main`
 declarations in one environment, and those files are executable entry points.
-They are theorem-free, and `tests/lean_axiom_audit_coverage_test.rs` fails if
-one ever gains a `theorem` or `lemma`, so the exclusion is enforced rather than
-remembered. That test also fails if a library module is added and not imported
-here.
+They are outside this audit: their declarations are not axiom-audited here.
+`tests/lean_axiom_audit_coverage_test.rs` fails if a library module is added
+and not imported here; it does not check the executable entry points.
 
 What it proves and what it does not: every theorem constant declared in a
 library module of this repository uses no axiom outside `[propext,
@@ -88,10 +84,9 @@ def r4AllowedAxioms : List Name := [`propext, `Classical.choice, `Quot.sound]
 /-- The repository's top-level namespaces. A module is a repository module when
 its FIRST component is one of these, so `OOCert.Refute` and `OOCert` are both
 covered and a module from the standard library is not. `AxiomAudit` is listed
-so the coverage test can require the same check for every library module,
-including this one. The
-executable modules' roots are not listed, because they are not audited: they
-are entry points, theorem-free by the coverage test. -/
+so the coverage test can require a root for every audited module (the auditor
+included). The executable modules' roots are not listed, because those entry
+points are outside this audit. -/
 def r4RepoRoots : List Name :=
   [`OOCert, `Shacl, `Dl, `Fol, `Institution, `Lrat, `Fo, `SelfId, `MatCert,
    `AxiomAudit]

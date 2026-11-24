@@ -652,7 +652,7 @@ would be the same defect this project exists to attack.
    functions totalling about sixty lines. That is the correct proportion to report: this work
    verified the joint, not the machine.
 7. **The Lean 4 kernel's soundness.** `lean/lean-toolchain` pins `leanprover/lean4:v4.33.1`. Every
-   theorem in `lean/`, all 24,735 lines of it across 81 files, is a claim only under the assumption
+   theorem in `lean/`, all 24,730 lines of it across 81 files, is a claim only under the assumption
    that that kernel accepts exactly the proofs that are proofs. Nothing in this repository checks
    the kernel. The kernel is a C++ program of several thousand lines implementing a type theory
    whose metatheory is studied but whose implementation carries no machine-checked correctness
@@ -744,17 +744,16 @@ would be the same defect this project exists to attack.
    modules `Dl` and `Fol`, and `OOCert/HornParse`, which the first revision missed entirely —
    because a walk that starts from the executable roots silently misses the refutation layer and
    the Horn parser. The ten executable entry modules cannot be imported (Lean forbids two
-   root-level `main` declarations in one environment); `tests/lean_axiom_audit_coverage_test.rs`
-   requires them to declare no theorem or lemma, and also fails if a library module is added and
-   not imported. The theorem-free check is a conservative source scanner, not a full Lean lexer:
-   it blanks comments, ordinary strings, raw strings and character literals, then matches the whole
-   token `theorem` or `lemma`, so `` `theorem ``, `Foo.theorem` and `trace.theorem` count as
-   declarations and fail closed rather than pass silently.
+   root-level `main` declarations in one environment) and are outside this audit. So is the
+   auditor itself, which its own walk cannot reach; that exception is stated, not enforced.
+   `tests/lean_axiom_audit_coverage_test.rs` enforces the audited set only: every library module
+   except the auditor must be imported, every audited module's root must be listed, and the ten
+   executable roots must stay out of the filter.
    Several comments in this repository stated the stronger claim and were wrong to. The `lean` job
    in `.github/workflows/ci.yml` said the tripwire "fails the build on any `sorry`", and
    `Dl/All.lean` and `Fol/All.lean` said a `sorry` "anywhere" fails `lake build`. R4 corrected them
    to "wherever a pin reaches" and pointed at the audit, which covers every library module it
-   imports, except the theorem-free auditor itself.
+   imports, except the auditor itself, which is outside its own walk.
    The good news is measured rather than assumed too. Collecting the axiom footprint of all 2,660
    library theorem constants, pinned or not, returns zero theorems using anything outside the three. An
    independent Rust checker reached the same verdict from the other side and by a different route,
@@ -768,10 +767,10 @@ would be the same defect this project exists to attack.
    `oo-refute` executable or of the `Institution` root. Anything that walks the library roots and
    expects to see the whole directory will silently miss the refutation layer and 66 of the 302
    pins, which is what happened on the first pass here.
-   *To close it:* done in R4. The 135 listed theorems are pinned and the whole-library audit is
+   *To close it:* done in R4. The 135 listed theorems are pinned and the library-module audit is
    in the default build, so no theorem constant in an imported library module is outside the check,
-   and the one library module not imported, `AxiomAudit.lean`, is theorem-free by the coverage
-   test. What remains is not a hole but two standing obligations: keep the allowlist in `AxiomAudit.lean` and the pin text in step when
+   and the one library module not imported, `AxiomAudit.lean`, is outside the audit by
+   definition: its own walk cannot reach it. What remains is not a hole but two standing obligations: keep the allowlist in `AxiomAudit.lean` and the pin text in step when
    theorems move, and accept that nothing here closes the trust in the three axioms themselves.
 
 ## What the institution layer does not move

@@ -639,11 +639,10 @@ jobs:
   # the same build if ANY theorem constant declared in a repository library
   # module it imports uses an axiom outside `[propext, Classical.choice, Quot.sound]` — including the
   # theorem constants no pin names. It imports every library module except
-  # AxiomAudit.lean itself, which the coverage test keeps theorem-free. The ten
-  # executable entry modules are not
-  # imported (Lean forbids two root `main` declarations in one environment);
-  # `tests/lean_axiom_audit_coverage_test.rs` keeps them theorem-free and keeps
-  # this import list complete. `leanchecker` is the separate kernel replay
+  # AxiomAudit.lean itself, the auditor being outside its own walk. The ten
+  # executable entry modules are not imported (Lean forbids two root `main`
+  # declarations in one environment) and are outside this audit;
+  # `tests/lean_axiom_audit_coverage_test.rs` keeps this import list complete. `leanchecker` is the separate kernel replay
   # of the four certificate roots, so a tampered elaborator that forged a term
   # in one of them does not stand either. The Rust test then
   # certifies every ontology this repository ships through the built checker
