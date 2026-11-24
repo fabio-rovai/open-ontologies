@@ -146,17 +146,30 @@ fn strip_comments(source: &str) -> String {
     out
 }
 
+/// Import lines are read from the module HEADER only: after comments are removed,
+/// blank lines and a `prelude` line are skipped, `import`/`public import` lines are
+/// collected, and the first other line ends the header. Declarations and their
+/// string literals are never consulted, so a string that contains `import X`
+/// after a `def` cannot be mistaken for an import.
 fn parse_imports(source: &str) -> Vec<String> {
-    strip_comments(source)
-        .lines()
-        .filter_map(|line| {
-            let rest = line.trim_start();
-            let rest = rest
-                .strip_prefix("public import ")
-                .or_else(|| rest.strip_prefix("import "))?;
-            rest.split_whitespace().next().map(str::to_string)
-        })
-        .collect()
+    let stripped = strip_comments(source);
+    let mut imports = Vec::new();
+    for line in stripped.lines() {
+        let rest = line.trim();
+        if rest.is_empty() || rest == "prelude" {
+            continue;
+        }
+        let Some(rest) = rest
+            .strip_prefix("public import ")
+            .or_else(|| rest.strip_prefix("import "))
+        else {
+            break;
+        };
+        if let Some(module) = rest.split_whitespace().next() {
+            imports.push(module.to_string());
+        }
+    }
+    imports
 }
 
 fn imports(path: &Path) -> Vec<String> {
@@ -270,5 +283,20 @@ mod import_tests {
             parse_imports("/- import OOCert.Hidden -/\n"),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn raw_string_decoy_after_a_def_is_not_an_import() {
+        // The reviewer's repro: the real HornParse import is removed, and a raw
+        // string elsewhere in the file contains the text of that import. The
+        // `def` ends the header before the literal is ever read.
+        let source = "import OOCert.Visible\n\ndef importDecoy : String := r#\"\nimport OOCert.HornParse\n\"#\n";
+        assert_eq!(parse_imports(source), ["OOCert.Visible"]);
+    }
+
+    #[test]
+    fn ordinary_string_decoy_after_a_def_is_not_an_import() {
+        let source = "import OOCert.Visible\n\ndef s : String := \"import OOCert.Hidden\"\n";
+        assert_eq!(parse_imports(source), ["OOCert.Visible"]);
     }
 }

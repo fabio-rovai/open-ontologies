@@ -652,7 +652,7 @@ would be the same defect this project exists to attack.
    functions totalling about sixty lines. That is the correct proportion to report: this work
    verified the joint, not the machine.
 7. **The Lean 4 kernel's soundness.** `lean/lean-toolchain` pins `leanprover/lean4:v4.33.1`. Every
-   theorem in `lean/`, all 24,730 lines of it across 81 files, is a claim only under the assumption
+   theorem in `lean/`, all 24,733 lines of it across 81 files, is a claim only under the assumption
    that that kernel accepts exactly the proofs that are proofs. Nothing in this repository checks
    the kernel. The kernel is a C++ program of several thousand lines implementing a type theory
    whose metatheory is studied but whose implementation carries no machine-checked correctness
@@ -764,9 +764,11 @@ would be the same defect this project exists to attack.
    `lean/OOCert.lean` does not import `OOCert.Refute`, `OOCert.RefuteWitness`,
    `OOCert.Comorphism`, `OOCert.Institution`, `OOCert.InstitutionRdf` or
    `OOCert.InstitutionWitness`; those modules reach the build only as dependencies of the
-   `oo-refute` executable or of the `Institution` root. Anything that walks the library roots and
-   expects to see the whole directory will silently miss the refutation layer and 66 of the 302
-   pins, which is what happened on the first pass here.
+   `oo-refute` executable or of the `Institution` root. Walking a smaller root set and expecting to
+   see the whole directory silently misses the refutation layer: exactly those six modules hold 66
+   of the 302 pins under the eight-root set that excludes `Institution`, the nine declared lakefile
+   library roots miss 34 of the 302, and the four CI replay roots (`OOCert`, `Shacl.All`, `Dl`,
+   `Fol`) miss 108 of the 302. That is what happened on the first pass here.
    *To close it:* done in R4. The 135 listed theorems are pinned and the library-module audit is
    in the default build, so no theorem constant in an imported library module is outside the check,
    and the one library module not imported, `AxiomAudit.lean`, is outside the audit by
