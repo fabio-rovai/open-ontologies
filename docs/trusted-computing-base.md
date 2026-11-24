@@ -652,7 +652,7 @@ would be the same defect this project exists to attack.
    functions totalling about sixty lines. That is the correct proportion to report: this work
    verified the joint, not the machine.
 7. **The Lean 4 kernel's soundness.** `lean/lean-toolchain` pins `leanprover/lean4:v4.33.1`. Every
-   theorem in `lean/`, all 24,733 lines of it across 81 files, is a claim only under the assumption
+   theorem in `lean/`, all 24,735 lines of it across 81 files, is a claim only under the assumption
    that that kernel accepts exactly the proofs that are proofs. Nothing in this repository checks
    the kernel. The kernel is a C++ program of several thousand lines implementing a type theory
    whose metatheory is studied but whose implementation carries no machine-checked correctness
@@ -740,10 +740,11 @@ would be the same defect this project exists to attack.
    `throwError`, so `lake build` fails. It is listed in `lakefile.toml`'s `defaultTargets`, so a bare
    `lake build` runs it, and a `sorry` the pins miss cannot be green in a library module the audit imports. Measured on this tree: 2,660
    theorem constants, 1,068 using `propext`, 251 using `Classical.choice`, 380 using `Quot.sound`,
-   none using anything else. It imports every library module under `lean/` except `AxiomAudit.lean` itself, explicitly — the library roots, the aggregator
-   modules `Dl` and `Fol`, and `OOCert/HornParse`, which the first revision missed entirely —
-   because a walk that starts from the executable roots silently misses the refutation layer and
-   the Horn parser. The ten executable entry modules cannot be imported (Lean forbids two
+   none using anything else. It reaches every library module under `lean/` except
+   `AxiomAudit.lean` itself through its direct imports and their closure — the library roots, the
+   declared roots `Dl` and `Fol` (which re-export the `Dl.All` / `Fol.All` aggregator modules), and
+   `OOCert/HornParse`, which the first revision missed entirely — because a walk that starts from
+   the executable roots silently misses the refutation layer and the Horn parser. The ten executable entry modules cannot be imported (Lean forbids two
    root-level `main` declarations in one environment) and are outside this audit. So is the
    auditor itself, which its own walk cannot reach; that exception is stated, not enforced.
    `tests/lean_axiom_audit_coverage_test.rs` enforces the audited set only: every library module
@@ -765,10 +766,11 @@ would be the same defect this project exists to attack.
    `OOCert.Comorphism`, `OOCert.Institution`, `OOCert.InstitutionRdf` or
    `OOCert.InstitutionWitness`; those modules reach the build only as dependencies of the
    `oo-refute` executable or of the `Institution` root. Walking a smaller root set and expecting to
-   see the whole directory silently misses the refutation layer: exactly those six modules hold 66
-   of the 302 pins under the eight-root set that excludes `Institution`, the nine declared lakefile
-   library roots miss 34 of the 302, and the four CI replay roots (`OOCert`, `Shacl.All`, `Dl`,
-   `Fol`) miss 108 of the 302. That is what happened on the first pass here.
+   see the whole directory silently misses the refutation layer: the lakefile declares ten
+   `[[lean_lib]]` entries, including `AxiomAudit`; the nine other than `AxiomAudit` miss 34 of the
+   302 pins, the eight that also exclude `Institution` miss 66 of the 302, and the four CI replay
+   roots (`OOCert`, `Shacl.All`, `Dl`, `Fol`) miss 108 of the 302. That is what happened on the
+   first pass here.
    *To close it:* done in R4. The 135 listed theorems are pinned and the library-module audit is
    in the default build, so no theorem constant in an imported library module is outside the check,
    and the one library module not imported, `AxiomAudit.lean`, is outside the audit by

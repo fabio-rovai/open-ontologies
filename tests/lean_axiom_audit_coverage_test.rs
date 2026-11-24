@@ -146,27 +146,41 @@ fn strip_comments(source: &str) -> String {
     out
 }
 
-/// Import lines are read from the module HEADER only: after comments are removed,
-/// blank lines and a `prelude` line are skipped, `import`/`public import` lines are
-/// collected, and the first other line ends the header. Declarations and their
-/// string literals are never consulted, so a string that contains `import X`
-/// after a `def` cannot be mistaken for an import.
+/// Import lines are read from the module HEADER only. After comments are removed,
+/// blank lines and a line that is exactly `prelude` are skipped; `import` and
+/// `public import` commands are accepted, including several adjacent commands on
+/// one line, until the first non-import command. That command may follow an
+/// import on the same line, and it ends the header immediately: no later line is
+/// inspected, so a declaration and any string literal it carries are never
+/// scanned.
 fn parse_imports(source: &str) -> Vec<String> {
     let stripped = strip_comments(source);
     let mut imports = Vec::new();
     for line in stripped.lines() {
-        let rest = line.trim();
-        if rest.is_empty() || rest == "prelude" {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed == "prelude" {
             continue;
         }
-        let Some(rest) = rest
-            .strip_prefix("public import ")
-            .or_else(|| rest.strip_prefix("import "))
-        else {
-            break;
-        };
-        if let Some(module) = rest.split_whitespace().next() {
-            imports.push(module.to_string());
+        let mut rest = trimmed;
+        loop {
+            let Some(after) = rest
+                .strip_prefix("public import ")
+                .or_else(|| rest.strip_prefix("import "))
+            else {
+                return imports;
+            };
+            let after = after.trim_start();
+            let (module, tail) = match after.find(char::is_whitespace) {
+                Some(index) => (&after[..index], after[index..].trim_start()),
+                None => (after, ""),
+            };
+            if !module.is_empty() {
+                imports.push(module.to_string());
+            }
+            if tail.is_empty() {
+                break;
+            }
+            rest = tail;
         }
     }
     imports
@@ -298,5 +312,37 @@ mod import_tests {
     fn ordinary_string_decoy_after_a_def_is_not_an_import() {
         let source = "import OOCert.Visible\n\ndef s : String := \"import OOCert.Hidden\"\n";
         assert_eq!(parse_imports(source), ["OOCert.Visible"]);
+    }
+
+    #[test]
+    fn same_line_non_import_command_ends_the_header() {
+        // Same line as an import: Lean ends the header at `def`, so the raw
+        // string that follows (and the fake import inside it) is never read.
+        let raw = "import Fol def importDecoy : String := r#\"\nimport OOCert.HornParse\n\"#\nimport Dl\n";
+        assert_eq!(parse_imports(raw), ["Fol"]);
+        let ordinary = "import Fol def s : String := \"import OOCert.Hidden\"\n";
+        assert_eq!(parse_imports(ordinary), ["Fol"]);
+    }
+
+    #[test]
+    fn adjacent_same_line_imports_are_both_read() {
+        assert_eq!(
+            parse_imports("import Fol import OOCert.HornParse\n"),
+            ["Fol", "OOCert.HornParse"]
+        );
+    }
+
+    #[test]
+    fn trailing_comment_after_an_import_does_not_end_the_header() {
+        let source = "import Fol -- a trailing comment\nimport Dl\n";
+        assert_eq!(parse_imports(source), ["Fol", "Dl"]);
+    }
+
+    #[test]
+    fn prelude_with_trailing_content_ends_the_header() {
+        assert_eq!(
+            parse_imports("prelude def x : Nat := 1\nimport Dl\n"),
+            Vec::<String>::new()
+        );
     }
 }

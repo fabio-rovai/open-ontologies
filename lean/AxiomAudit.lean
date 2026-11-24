@@ -25,10 +25,11 @@ build only through the `oo-refute` executable) or `OOCert.InstitutionWitness`,
 `Institution` root). An audit that walked only the roots an executable imports
 would silently under-count those theorems — the same trap that once left
 theorems outside every pin. Every library module under `lean/` except
-`AxiomAudit.lean` itself is imported here, explicitly. That now includes `Dl` and `Fol` (the aggregator modules the
-library roots do not import) and `OOCert.HornParse`, which the first revision
-of this audit missed entirely: a theorem there was outside the audit while
-bare `lake build` stayed green.
+`AxiomAudit.lean` itself is reached through this module's direct imports and their
+closure. That now includes the declared roots `Dl` and `Fol` (which re-export the
+`Dl.All` / `Fol.All` aggregator modules) and `OOCert.HornParse`, which the first
+revision of this audit missed entirely: a theorem there was outside the audit
+while bare `lake build` stayed green.
 
 The ten executable modules under `lean/` — `Main`, `HMain`, `DlMain`,
 `DlRefuteMain`, `FoMain`, `FolMain`, `LratMain`, `MatCertMain`, `RefuteMain`,
@@ -65,10 +66,11 @@ import Fo
 import SelfId.All
 import MatCert.All
 
--- Library modules no root reaches. `Dl` and `Fol` are the aggregator files for
--- the two libraries whose root modules are `Dl.All` / `Fol.All`; `HornParse` is
--- imported only by the `oo-horn` executable. None may be left out: a theorem
--- there would be outside the audit while `lake build` stayed green.
+-- Library roots no other root reaches: `Dl` and `Fol` are the lakefile's own
+-- declared roots for those libraries, and they re-export the `Dl.All` /
+-- `Fol.All` aggregator modules; `HornParse` is imported only by the `oo-horn`
+-- executable. None may be left out: a theorem there would be outside the audit
+-- while `lake build` stayed green.
 import Dl
 import Fol
 import OOCert.HornParse

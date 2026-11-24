@@ -22,9 +22,11 @@ All notable changes to Open Ontologies are documented here.
   files to 302 across 42, 135 added in total, and no pin is duplicated.
 
   Pins only reach names somebody typed, so `lean/AxiomAudit.lean` is the belt:
-  it imports every library module under `lean/` except `AxiomAudit.lean` itself —
-  every library root, plus the aggregator modules `Dl` and `Fol` and
-  `OOCert.HornParse`, the last missed by the first revision of the audit — walks
+  it reaches every library module under `lean/` except `AxiomAudit.lean` itself
+  through its direct imports and their closure — every library root, plus the
+  declared roots `Dl` and `Fol` (which re-export the `Dl.All` / `Fol.All`
+  aggregator modules) and `OOCert.HornParse`, the last missed by the first
+  revision of the audit — walks
   `Environment.constants` for theorem constants declared in a repository library
   module it imports — public or private, so the
   `_private` match equations are included — calls `Lean.collectAxioms`, and

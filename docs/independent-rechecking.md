@@ -56,7 +56,7 @@ roots then works on the first attempt:
 That produced 515 MB and 9,850,420 lines in about 97 seconds, with empty stderr and exit 0. The
 size is not a surprise and is worth understanding: the export is transitive, so it carries all of
 Lean core's `Init` and `Std` as well as the roughly 15,288 lines this repository held on that date
-(24,733 today). The proofs this project wrote are a small fraction of what has to be re-checked,
+(24,735 today). The proofs this project wrote are a small fraction of what has to be re-checked,
 which is itself a fact about where the trust actually sits.
 
 **READ.** The export format is NDJSON version 3.1.0, and the format churn is over: the transition
@@ -131,7 +131,7 @@ every source file, and it does not depend on trusting the elaborator. It is a ch
 compiled terms by a program with no stake in the answer.
 
 The cost is the other half of the honest report. Twenty-five minutes of wall clock and 515 MB of
-intermediate file, for a repository whose own proofs are 24,733 lines today (15,288 when this ran),
+intermediate file, for a repository whose own proofs are 24,735 lines today (15,288 when this ran),
 because the export is transitive and Lean core dominates it. That is the number to weigh against
 the benefit, and it is why the recommendation below is what it is.
 
@@ -372,7 +372,7 @@ Adopt Route 1 properly when any ONE of these becomes true:
    precedent and the arena is the early-warning system. If v4.33.1 acquires a known unsoundness, the
    question stops being hypothetical the same day.
 3. **The Lean layer grows past what one person can read.** The current defence is that `lean/` is
-   24,733 lines with no external package and can be read in an afternoon. Taking Mathlib, which
+   24,735 lines with no external package and can be read in an afternoon. Taking Mathlib, which
    `docs/reasoning-systems-inventory.md` already flags as a live trade for Duper and lean-smt, would
    end that defence and make an independent re-check the cheaper of the two remaining options.
 
