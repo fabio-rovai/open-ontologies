@@ -129,11 +129,14 @@ async def llm_adjudicate(client: anthropic.Anthropic, pairs: list) -> list:
 
         try:
             response = client.messages.create(
-                model="claude-sonnet-4-20250514",
+                model="claude-sonnet-5-5",
                 max_tokens=1024,
+                thinking={"type": "between_tools"},
                 messages=[{"role": "user", "content": prompt}],
             )
-            text = response.content[0].text.strip()
+            text = "".join(
+                block.text for block in response.content if block.type == "text"
+            ).strip()
 
             # Parse JSON array from response
             # Handle cases where Claude wraps in markdown
