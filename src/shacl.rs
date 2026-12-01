@@ -3642,8 +3642,18 @@ fn target_pattern(kind: &str, value: &str, var: &str) -> String {
 ///
 /// SHACL 2.1.3 makes the focus nodes of a shape the union of the nodes its
 /// target declarations select. A `UNION` of the declaration patterns is that
-/// union with duplicates collapsed, which is what keeps a node selected by two
-/// declarations from being validated — and so reported — twice.
+/// union with duplicates collapsed (the callers select DISTINCT), which is what
+/// keeps a node selected by two declarations from being validated, and so
+/// reported, twice.
+///
+/// Every `sh:targetNode` value goes into ONE `VALUES` block, and the other
+/// declarations are combined as a BALANCED union. Written as `{ t1 } UNION
+/// { t2 } UNION ...` the union parses left-deep, one level per declaration, and
+/// evaluating it recursed that deep: a shape with 1,000 node targets overflowed
+/// a 2 MiB stack, the size of a tokio worker's, and took `serve` down with
+/// SIGABRT. Nesting now grows with the logarithm of the declarations that are
+/// not node targets, and each of those branches is the same pattern as before.
+/// `tests/shacl_target_union_scale_test.rs` pins it at 2,000 targets.
 fn union_target_pattern(targets: &[(String, String)], var: &str) -> String {
     if targets.is_empty() {
         // Unreachable: a shape reaches the loops above only through a target
@@ -3652,11 +3662,35 @@ fn union_target_pattern(targets: &[(String, String)], var: &str) -> String {
         // failing to parse.
         return "FILTER(false)".to_string();
     }
-    targets
+    let nodes: Vec<&str> = targets
         .iter()
-        .map(|(kind, value)| format!("{{ {} }}", target_pattern(kind, value, var)))
-        .collect::<Vec<_>>()
-        .join(" UNION ")
+        .filter(|(kind, _)| kind == "node")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    let mut branches: Vec<String> = Vec::new();
+    if !nodes.is_empty() {
+        branches.push(format!("VALUES ?{var} {{ {} }}", nodes.join(" ")));
+    }
+    branches.extend(
+        targets
+            .iter()
+            .filter(|(kind, _)| kind != "node")
+            .map(|(kind, value)| target_pattern(kind, value, var)),
+    );
+    balanced_union(&branches)
+}
+
+/// `{ a }` for one branch, `{ <left half> UNION <right half> }` for more, so a
+/// union of n branches nests about log2(n) deep instead of n.
+fn balanced_union(branches: &[String]) -> String {
+    match branches {
+        [] => "FILTER(false)".to_string(),
+        [one] => format!("{{ {one} }}"),
+        _ => {
+            let (left, right) = branches.split_at(branches.len() / 2);
+            format!("{{ {} UNION {} }}", balanced_union(left), balanced_union(right))
+        }
+    }
 }
 
 /// Count the focus nodes a target selects, given the SPARQL pattern that binds
