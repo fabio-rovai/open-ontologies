@@ -2283,7 +2283,17 @@ impl ShaclValidator {
                 // the parser, because the author's SELECT may name them.
                 let select_full = format!("{prefix_block}{select_raw}");
                 let query = match shape_path.as_ref() {
-                    Some(p) => substitute_path(&select_full, p),
+                    Some(p) => match substitute_path(&select_full, p) {
+                        Ok(q) => q,
+                        Err(reason) => {
+                            skipped.push(serde_json::json!({
+                                "shape": strip_angle_brackets(&shape_iri),
+                                "constraint": "sparql",
+                                "reason": reason,
+                            }));
+                            continue;
+                        }
+                    },
                     None => select_full,
                 };
                 if let Some(construct) = prebinding_violation(&select_raw, "this") {
@@ -4280,10 +4290,22 @@ fn replace_in_aggregate(
 /// triple pattern's predicate position. A `PATH` variable used anywhere else
 /// is left as an ordinary variable, and the inserted path is written from the
 /// parsed tree rather than spliced into the author's formatting.
-fn substitute_path(query_text: &str, path: &ShaclPath) -> String {
+///
+/// The serialiser does not write every tree back faithfully: it drops the
+/// braces of a nested group on the left of a join, so the group's FILTER or
+/// BIND lands in the outer group and the query changes meaning. Running that
+/// text answered a different question than the author asked, and a FILTER
+/// that moved could turn a violation into a clean result. So when `$PATH`
+/// occurs, the query as parsed is serialised and parsed again first, and if
+/// that does not give back the same tree the constraint is refused with the
+/// reason, `Err`, instead of being run. `tests/shacl_path_roundtrip_guard_test.rs`
+/// holds three queries refused this way, each with a control that writes the
+/// path out and still runs.
+fn substitute_path(query_text: &str, path: &ShaclPath) -> Result<String, String> {
     let Ok(mut query) = SparqlParser::new().parse_query(query_text) else {
-        return query_text.to_string();
+        return Ok(query_text.to_string());
     };
+    let as_written = query.clone();
     let path_expression = shacl_path_expression(path);
     let changed = match &mut query {
         Query::Select { pattern, .. }
@@ -4295,11 +4317,20 @@ fn substitute_path(query_text: &str, path: &ShaclPath) -> String {
             replace_in_pattern_slot(pattern, &path_expression)
         }
     };
-    if changed {
-        query.to_string()
-    } else {
-        query_text.to_string()
+    if !changed {
+        return Ok(query_text.to_string());
     }
+    let round_trip = SparqlParser::new().parse_query(&as_written.to_string());
+    if round_trip.as_ref().ok() != Some(&as_written) {
+        return Err(
+            "SHACL-SPARQL 5.3 substitutes $PATH into the query, and this query does not survive \
+             being written back from its syntax tree (a nested group would change scope), so \
+             running the substituted text would answer a different question; the constraint \
+             is refused rather than evaluated"
+                .to_string(),
+        );
+    }
+    Ok(query.to_string())
 }
 
 /// Name the shape and the constraint component that produced a violation.
