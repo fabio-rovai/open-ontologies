@@ -367,7 +367,18 @@ All notable changes to Open Ontologies are documented here.
   `core/targets/targetSubjectsOf-002`). The report's per-declaration counts
   in `focus_nodes_by_target` are unchanged; `skipped_constraints` now holds
   one entry per constraint-evaluation site rather than one per declaration,
-  which `tests/shacl_subquery_prebinding_test.rs` pins.
+  which `tests/shacl_subquery_prebinding_test.rs` pins. Every `sh:targetNode`
+  value goes into one `VALUES` block and the other declarations form a
+  balanced union: written as one flat `UNION` per declaration, 1,000 node
+  targets overflowed a 2 MiB stack and aborted `serve`
+  (`tests/shacl_target_union_scale_test.rs` runs 2,000).
+
+  A `$PATH` query that does not survive being written back from its syntax
+  tree is refused (`conforms: null`, reason in `skipped_constraints`) rather
+  than run: the serialiser drops the braces of a nested group on the left of a
+  join, which moves its FILTER or BIND into the outer group and changed a
+  violation into a clean result. Queries that round-trip are substituted as
+  before (`tests/shacl_path_roundtrip_guard_test.rs`).
 
   Measured on the vendored suite: gated PASS 73 -> 75, FAIL 13 -> 11;
   partial compliance 74 -> 75; full tuple PASS 65 -> 75, FAIL 21 -> 11;
