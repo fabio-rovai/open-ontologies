@@ -216,6 +216,17 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **An `sh:sparql` constraint under `sh:property` is evaluated, and a node
+  shape's `$PATH` query is refused** (#447, #448). The `sh:sparql` pass walked
+  only shapes with targets of their own, so a constraint on a property shape
+  reached through `sh:property` never ran and was not listed as skipped: the
+  report said `conforms: true` where pyshacl reports a violation. It now runs
+  over the parent's focus nodes with the property shape's `sh:path` standing
+  for `$PATH`, and the result names the property shape as `source_shape`. A
+  node shape has no path, so `$PATH` in its query matched every predicate of
+  the focus node; that constraint is now refused with `conforms: null` and a
+  reason.
+
 - **The OAEI hybrid benchmark calls a model that exists, and gives it class
   names** (#445, #446). `benchmark/oaei/run_oaei_llm_benchmark.py` called
   `claude-sonnet-4-20250514`, retired on 15 June 2026, and `llm_adjudicate`
