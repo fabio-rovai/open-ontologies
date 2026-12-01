@@ -2050,13 +2050,28 @@ impl ShaclValidator {
         // A validator that reports success on rules it never ran is worse than
         // one that refuses, so every constraint here is either executed or
         // recorded in skipped_constraints, and skipping suppresses `conforms`.
+        //
+        // A constraint can sit on a targeted shape or on a property shape the
+        // targeted shape reaches through `sh:property`. The second kind has no
+        // targets of its own, so a loop over targeted shapes never reached it,
+        // and the run said `conforms: true` having evaluated nothing (#447). Each
+        // run below is (shape carrying the constraints, targeted shape whose
+        // focus nodes it checks); a nested property shape is checked over its
+        // parent's focus nodes with its own `sh:path` standing for `$PATH`.
+        let mut sparql_runs: Vec<(String, &String)> = Vec::new();
         for shape_term in &shape_order {
+            sparql_runs.push((shape_term.clone(), shape_term));
+            for nested in nested_sparql_property_shapes(&shapes_store, shape_term)? {
+                sparql_runs.push((nested, shape_term));
+            }
+        }
+        for (owner_term, shape_term) in &sparql_runs {
             let shape_targets: &[(String, String)] = targets_by_shape
-                .get(shape_term)
+                .get(*shape_term)
                 .map(|t| t.as_slice())
                 .unwrap_or(&[]);
             let this_pattern = union_target_pattern(shape_targets, "this");
-            let shape_iri = shape_term.clone();
+            let shape_iri = owner_term.clone();
             let shape_node = match shape_iri.parse::<Term>() {
                 Ok(t) => t,
                 Err(e) => {
@@ -2294,6 +2309,19 @@ impl ShaclValidator {
                             continue;
                         }
                     },
+                    // A node shape has no path, so `$PATH` in its query has
+                    // nothing to stand for, and left alone it is a variable
+                    // that matches every predicate of the focus node (#448).
+                    None if uses_path_predicate(&select_full) => {
+                        skipped.push(serde_json::json!({
+                            "shape": strip_angle_brackets(&shape_iri),
+                            "constraint": "sparql",
+                            "reason": "the query uses $PATH in a predicate position, and SHACL-SPARQL \
+                                       5.3 substitutes the shape's sh:path there; this shape has no \
+                                       sh:path, so the constraint was not run",
+                        }));
+                        continue;
+                    }
                     None => select_full,
                 };
                 if let Some(construct) = prebinding_violation(&select_raw, "this") {
@@ -2378,7 +2406,7 @@ impl ShaclValidator {
                                     v["value"] =
                                         serde_json::json!(strip_angle_brackets(&focus_str));
                                 }
-                                violations.push(attribute(&shape_iri, &shape_iri, &rdf, v));
+                                violations.push(attribute(&shape_iri, shape_term, &rdf, v));
                             }
                         }
                     }
@@ -4331,6 +4359,56 @@ fn substitute_path(query_text: &str, path: &ShaclPath) -> Result<String, String>
         );
     }
     Ok(query.to_string())
+}
+
+/// Property shapes `shape` reaches through `sh:property` that carry an
+/// `sh:sparql` constraint and are not deactivated. Their constraints run over
+/// `shape`'s focus nodes (#447).
+fn nested_sparql_property_shapes(store: &Store, shape: &str) -> anyhow::Result<Vec<String>> {
+    let Ok(node) = shape.parse::<Term>() else {
+        return Ok(Vec::new());
+    };
+    let mut out: Vec<String> = query_solutions_bound(
+        store,
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        SELECT DISTINCT ?shape ?ps ?deactivated WHERE {
+            ?shape sh:property ?ps .
+            ?ps sh:sparql ?c .
+            OPTIONAL { ?ps sh:deactivated ?deactivated }
+        }
+        "#,
+        "shape",
+        &node,
+    )?
+    .into_iter()
+    .filter(|row| {
+        !row.get("deactivated")
+            .is_some_and(|d| strip_quotes(d).eq_ignore_ascii_case("true"))
+    })
+    .filter_map(|row| row.get("ps").cloned())
+    .collect();
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+/// Whether the query puts the variable `PATH` in a predicate position, the one
+/// place SHACL-SPARQL 5.3 substitutes the shape's path (#448). An unreadable
+/// query answers false and is reported by the run that tries it.
+fn uses_path_predicate(query_text: &str) -> bool {
+    let Ok(mut query) = SparqlParser::new().parse_query(query_text) else {
+        return false;
+    };
+    let probe = PropertyPathExpression::NamedNode(spargebra::term::NamedNode::new_unchecked(
+        "urn:open-ontologies:path-probe",
+    ));
+    match &mut query {
+        Query::Select { pattern, .. }
+        | Query::Ask { pattern, .. }
+        | Query::Describe { pattern, .. }
+        | Query::Construct { pattern, .. } => replace_in_pattern_slot(pattern, &probe),
+    }
 }
 
 /// Name the shape and the constraint component that produced a violation.
