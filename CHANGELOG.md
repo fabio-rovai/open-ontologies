@@ -216,6 +216,50 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **`lint` reports a property with no `rdfs:range`** (#444). The CLI help and
+  the `onto_lint` description promised range checks, but the lint ran a
+  missing-domain query and no missing-range one, so a property without a range
+  passed in silence. Every `owl:ObjectProperty` or `owl:DatatypeProperty` with
+  no `rdfs:range` is now an `info`-level `missing_range` issue, like
+  `missing_domain`; the Python lite engine already reported it. On IES Common
+  the lint goes from 19 issues to 81 (19 `missing_domain`, 62 `missing_range`,
+  all `info`), and `docs/ies-ecosystem.md` says so.
+
+- **`stats` no longer counts datatypes as classes** (#443). The class count
+  takes every `rdfs:range` object as an implicit class, so a datatype property's
+  `rdfs:range xsd:decimal` added `xsd:decimal`: the repro declares 2 classes and
+  was reported with 4. XSD datatypes, the RDF datatypes (`rdf:langString`,
+  `rdf:HTML` and the rest) and anything declared `rdfs:Datatype` are now left
+  out; an object property's undeclared IRI range still counts as an implicit
+  class.
+
+- **A locality module keeps the axioms of a reserved class the ontology uses
+  as a class** (#442). `x rdf:type rdf:Property` is read as a declaration and
+  builtins never enter the working signature, so `ex:Prop owl:equivalentClass
+  rdf:Property` looked `⊥`-local and was dropped, while the rule table carries
+  the type assertion through it to every superclass of `ex:Prop`. The module's
+  own verification reported the loss: two conclusions over the signature
+  (`ex:hasPhone rdf:type ex:Abstract`, `rdf:Property rdfs:subClassOf
+  ex:Abstract`). schema.org is built this way. A declaration type that appears
+  in a `subClassOf`, `equivalentClass` or `disjointWith` axiom is now in the
+  working signature from the start, as verification already assumed for every
+  builtin, and the report lists it under `reserved_classes_in_signature`. The
+  repro loses nothing under `star`, `bottom` and `top`; an ontology that only
+  declares with these types is extracted as before.
+
+- **Studio's Graph view draws ontologies written in plain RDFS** (#440). The
+  schema queries asked for `owl:Class` and for properties typed
+  `owl:ObjectProperty` or `owl:DatatypeProperty`, so a vocabulary declaring
+  `rdfs:Class` and `rdf:Property` loaded and drew nothing ("No classes in the
+  store."), and the instance search and the tree's individuals list found
+  nobody. Both class types are classes now, datatypes excepted, and an
+  `rdf:Property` is a property (annotation properties excepted): an OWL type
+  still decides its kind, otherwise it links two cards when its range is a
+  class and is a field on its domain when it is not. The queries moved to
+  `studio/src/lib/graph-queries.json`, which the component imports and
+  `tests/studio_graph_queries_test.rs` runs through the engine over the issue's
+  repro, since CI only type-checks the Studio.
+
 - **`serve-http --port 0` reports the port it bound, and the HTTP tests no
   longer race a sibling test's fork for their port.** The startup line printed
   the port asked for, so with `--port 0` it said `:0`. It now prints the port
