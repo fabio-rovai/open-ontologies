@@ -216,6 +216,72 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **An `sh:sparql` constraint under `sh:property` is evaluated, and a node
+  shape's `$PATH` query is refused** (#447, #448). The `sh:sparql` pass walked
+  only shapes with targets of their own, so a constraint on a property shape
+  reached through `sh:property` never ran and was not listed as skipped: the
+  report said `conforms: true` where pyshacl reports a violation. It now runs
+  over the parent's focus nodes with the property shape's `sh:path` standing
+  for `$PATH`, and the result names the property shape as `source_shape`. A
+  node shape has no path, so `$PATH` in its query matched every predicate of
+  the focus node; that constraint is now refused with `conforms: null` and a
+  reason.
+
+- **The OAEI hybrid benchmark calls a model that exists, and gives it class
+  names** (#445, #446). `benchmark/oaei/run_oaei_llm_benchmark.py` called
+  `claude-sonnet-4-20250514`, retired on 15 June 2026, and `llm_adjudicate`
+  caught the 404 and printed `[LLM ERROR]`, so the run finished with no LLM
+  matches in its "hybrid" score. It now calls `claude-sonnet-5-5` with
+  `thinking: {"type": "between_tools"}` and reads the reply from its text
+  blocks (from @leninworld). The label maps it puts in the prompt were always
+  empty, because the loops read `row["class"]` from a query that selects `?c`;
+  they now read `?c` and take the literal's lexical value, so a tagged label
+  is `aorta`, not `aorta"@en`. No new benchmark score is claimed.
+
+- **`lint` reports a property with no `rdfs:range`** (#444). The CLI help and
+  the `onto_lint` description promised range checks, but the lint ran a
+  missing-domain query and no missing-range one, so a property without a range
+  passed in silence. Every `owl:ObjectProperty` or `owl:DatatypeProperty` with
+  no `rdfs:range` is now an `info`-level `missing_range` issue, like
+  `missing_domain`; the Python lite engine already reported it. On IES Common
+  the lint goes from 19 issues to 81 (19 `missing_domain`, 62 `missing_range`,
+  all `info`), and `docs/ies-ecosystem.md` says so.
+
+- **`stats` no longer counts datatypes as classes** (#443). The class count
+  takes every `rdfs:range` object as an implicit class, so a datatype property's
+  `rdfs:range xsd:decimal` added `xsd:decimal`: the repro declares 2 classes and
+  was reported with 4. XSD datatypes, the RDF datatypes (`rdf:langString`,
+  `rdf:HTML` and the rest) and anything declared `rdfs:Datatype` are now left
+  out; an object property's undeclared IRI range still counts as an implicit
+  class.
+
+- **A locality module keeps the axioms of a reserved class the ontology uses
+  as a class** (#442). `x rdf:type rdf:Property` is read as a declaration and
+  builtins never enter the working signature, so `ex:Prop owl:equivalentClass
+  rdf:Property` looked `⊥`-local and was dropped, while the rule table carries
+  the type assertion through it to every superclass of `ex:Prop`. The module's
+  own verification reported the loss: two conclusions over the signature
+  (`ex:hasPhone rdf:type ex:Abstract`, `rdf:Property rdfs:subClassOf
+  ex:Abstract`). schema.org is built this way. A declaration type that appears
+  in a `subClassOf`, `equivalentClass` or `disjointWith` axiom is now in the
+  working signature from the start, as verification already assumed for every
+  builtin, and the report lists it under `reserved_classes_in_signature`. The
+  repro loses nothing under `star`, `bottom` and `top`; an ontology that only
+  declares with these types is extracted as before.
+
+- **Studio's Graph view draws ontologies written in plain RDFS** (#440). The
+  schema queries asked for `owl:Class` and for properties typed
+  `owl:ObjectProperty` or `owl:DatatypeProperty`, so a vocabulary declaring
+  `rdfs:Class` and `rdf:Property` loaded and drew nothing ("No classes in the
+  store."), and the instance search and the tree's individuals list found
+  nobody. Both class types are classes now, datatypes excepted, and an
+  `rdf:Property` is a property (annotation properties excepted): an OWL type
+  still decides its kind, otherwise it links two cards when its range is a
+  class and is a field on its domain when it is not. The queries moved to
+  `studio/src/lib/graph-queries.json`, which the component imports and
+  `tests/studio_graph_queries_test.rs` runs through the engine over the issue's
+  repro, since CI only type-checks the Studio.
+
 - **`serve-http --port 0` reports the port it bound, and the HTTP tests no
   longer race a sibling test's fork for their port.** The startup line printed
   the port asked for, so with `--port 0` it said `:0`. It now prints the port
@@ -243,6 +309,94 @@ All notable changes to Open Ontologies are documented here.
   with a capsule instead of a circle that took in its neighbours, and
   `no_label_sits_on_a_node_an_arrow_or_the_panel_edge` checks both languages
   (30 violations on the old English figure, 0 now).
+
+- **`$PATH` is substituted through the parsed SPARQL query, not by scanning
+  its text.** A character scan could not tell a `$PATH` in a long string
+  literal or an IRI from one in a predicate position, nor a `<` comparison
+  from the start of an IRIREF. A SPARQL long string (`"""..."""` or
+  `'''...'''`) was read as an empty short literal followed by more text, so a
+  `$PATH` inside it was rewritten and could flip a FILTER's truth value: a
+  shape that must report one violation came back `conforms: true` with none.
+  `FILTER(0<.5)` made the scanner search for a `>` to the end of the query and
+  skip every later `$PATH`, so `$this $PATH ?value` ran as an ordinary
+  variable and reported values from unrelated predicates; a valid IRIREF such
+  as `<.5-foo#frag>` could lose the text after its `#` the same way, and
+  rewriting `<5+$PATH>` inside the IRI turned a constraint into a skipped one.
+  The query is now parsed with `spargebra` and every triple pattern whose
+  predicate is the variable `PATH` becomes a property-path pattern carrying
+  the shape's path. String literals, IRIREFs, comments and comparison
+  operators are left to the grammar, and a query that cannot be parsed is run
+  as written rather than half-rewritten. `PATH` outside a triple pattern's
+  predicate position is left as an ordinary variable, which is all
+  SHACL-SPARQL 5.3 substitutes. All these cases are pinned in
+  `tests/shacl_test.rs`.
+
+- **The W3C SHACL suite's two columns now agree: every one of the 120 gated
+  cases that passes on `sh:conforms` also passes on its full result tuple.**
+  The gated column compared the expected verdict and the SET of `(focus node,
+  source shape, component)` triples; the full-tuple column compared the same
+  verdict plus the whole multiset of `(focus node, result path, value, source
+  shape, component, severity)`. Eight cases passed the gated column and failed
+  the full tuple; the ninth case counted by the more lenient partial-compliance
+  rule, `sparql/property/sparql-001`, failed the gated column only on its
+  results. So the engine was certified correct about nine cases whose results
+  it reported wrongly. Five defects, each fixed against the clause that states
+  it, none of them special-cased on a test id:
+
+  `sh:node`, `sh:lessThan` and `sh:lessThanOrEquals` reported which nodes
+  failed but not which value node did (SHACL 4.5.3, 4.5.4 and 4.7.1). They now
+  project the value node. `sh:lessThan`/`sh:lessThanOrEquals` report one result
+  per failing (value node, comparison value) pair, so `sh:value` repeats when
+  one value fails against several comparison values; a `sh:node` result stays
+  one per (focus node, value node) pair. The comparison is now wrapped in
+  `COALESCE(…, false)`, so a pair whose operands cannot be ordered — an
+  integer against a string — is a violation the clause calls for rather than a
+  SPARQL type error that FILTER drops. `core/property/lessThan-002` is
+  exactly that pair: it passed before because the error was dropped, and it
+  now fails as a consequence of the general lessThan fix, not because the test
+  id is special.
+
+  A `sh:sparql` constraint now maps solution bindings to result properties as
+  SHACL 5.3.2 directs: `sh:resultPath` falls back to a property shape's own
+  `sh:path` when the query binds no `?path`, and `sh:value` falls back to the
+  value node — the focus node for the node shapes the pre-binding cases use.
+  The shape's path is resolved through the same `PathResolver` the
+  property-shape loop uses, so an untranslatable path is refused rather than
+  read as a direct edge.
+
+  `$PATH` is substituted before execution, as SHACL-SPARQL 5.3 requires (5.3.1
+  lists the variables that are pre-bound, and PATH is not one of them); only
+  `$this` was being replaced, so `$this $PATH ?value` reached
+  Oxigraph as an ordinary variable, matched every predicate of the focus node
+  and reported results from triples the query never named. The substitute is
+  the shape's path in SPARQL surface syntax, parenthesised so a compound path
+  does not re-associate with the surrounding pattern.
+
+  A shape is now validated once over the union of its target declarations
+  (SHACL 2.1.3) instead of once per declaration, which duplicated every
+  result of a node selected by two declarations (`core/node/class-003`,
+  `core/targets/targetSubjectsOf-002`). The report's per-declaration counts
+  in `focus_nodes_by_target` are unchanged; `skipped_constraints` now holds
+  one entry per constraint-evaluation site rather than one per declaration,
+  which `tests/shacl_subquery_prebinding_test.rs` pins. Every `sh:targetNode`
+  value goes into one `VALUES` block and the other declarations form a
+  balanced union: written as one flat `UNION` per declaration, 1,000 node
+  targets overflowed a 2 MiB stack and aborted `serve`
+  (`tests/shacl_target_union_scale_test.rs` runs 2,000).
+
+  A `$PATH` query that does not survive being written back from its syntax
+  tree is refused (`conforms: null`, reason in `skipped_constraints`) rather
+  than run: the serialiser drops the braces of a nested group on the left of a
+  join, which moves its FILTER or BIND into the outer group and changed a
+  violation into a clean result. Queries that round-trip are substituted as
+  before (`tests/shacl_path_roundtrip_guard_test.rs`).
+
+  Measured on the vendored suite: gated PASS 73 -> 75, FAIL 13 -> 11;
+  partial compliance 74 -> 75; full tuple PASS 65 -> 75, FAIL 21 -> 11;
+  UNDETERMINED 34 and ERROR 0 unchanged in both columns, so the two columns
+  are now equal at 75. The ratchet baseline is re-cut to hold the new floor of
+  75. Unit tests for each fix are in `tests/shacl_test.rs`, cited to their
+  clause.
 
 - **`vocab-check` checks that each term is used in the role it is declared in**
   (#432). A class used as a predicate, or a property used as the object of

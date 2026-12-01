@@ -211,6 +211,34 @@ impl OntologyService {
             }
         }
 
+        // Find properties without range. The help text and the onto_lint
+        // description promised range checks and nothing ran one (#444).
+        let query = r#"
+            SELECT ?prop WHERE {
+                { ?prop a <http://www.w3.org/2002/07/owl#ObjectProperty> }
+                UNION
+                { ?prop a <http://www.w3.org/2002/07/owl#DatatypeProperty> }
+                FILTER(isIRI(?prop))
+                FILTER NOT EXISTS { ?prop <http://www.w3.org/2000/01/rdf-schema#range> ?r }
+            }
+        "#;
+        if let Ok(QueryResults::Solutions(solutions)) = SparqlEvaluator::new()
+            .parse_query(query)
+            .map_err(anyhow::Error::from)
+            .and_then(|p| p.on_store(store).execute().map_err(anyhow::Error::from))
+        {
+            for row in solutions.flatten() {
+                if let Some(term) = row.get("prop") {
+                    issues.push(serde_json::json!({
+                        "severity": "info",
+                        "type": "missing_range",
+                        "entity": term.to_string(),
+                        "message": format!("{} has no rdfs:range", term),
+                    }));
+                }
+            }
+        }
+
         Ok(issues)
     }
 
@@ -237,7 +265,7 @@ impl OntologyService {
         .to_string())
     }
 
-    /// Lint an ontology -- check for missing labels, comments, domains.
+    /// Lint an ontology -- check for missing labels, comments, domains, ranges.
     pub fn lint(content: &str) -> anyhow::Result<String> {
         Self::lint_with_feedback(content, None)
     }

@@ -61,6 +61,49 @@ describe('buildSchema', () => {
   });
 });
 
+describe('buildSchema over plain RDFS (#440)', () => {
+  const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
+  const XSD = 'http://www.w3.org/2001/XMLSchema#';
+  const rdfs = () => buildSchema(
+    rows(['c', 'label'], [[iri('Vehicle'), ''], [iri('Car'), ''], [iri('Person'), '']]),
+    rows(['s', 'o'], [[iri('Car'), iri('Vehicle')]]),
+    rows(['p', 't', 'label', 'code'], [
+      [iri('drives'), `<${RDF}Property>`, '', ''],
+      [iri('nickname'), `<${RDF}Property>`, '', ''],
+      // Typed both ways, the rdf:Property row first: the OWL type still decides.
+      [iri('plate'), `<${RDF}Property>`, '', ''],
+      [iri('plate'), `<${OWL}DatatypeProperty>`, '', ''],
+      [iri('owns'), `<${RDF}Property>`, '', ''],
+      [iri('owns'), `<${OWL}ObjectProperty>`, '', ''],
+    ]),
+    rows(['p', 'k', 'c'], [
+      [iri('drives'), '"d"', iri('Person')], [iri('drives'), '"r"', iri('Car')],
+      [iri('nickname'), '"d"', iri('Person')], [iri('nickname'), '"r"', `<${XSD}string>`],
+      [iri('plate'), '"d"', iri('Car')], [iri('plate'), '"r"', iri('Vehicle')],
+      [iri('owns'), '"d"', iri('Person')],
+    ]),
+  );
+
+  it('an rdf:Property whose range is a class links its domain to its range', () => {
+    const p = rdfs().props.get(EX + 'drives')!;
+    expect(p.kind).toBe('object');
+    expect(p.domains).toEqual([EX + 'Person']);
+    expect(p.ranges).toEqual([EX + 'Car']);
+    const edges = schemaElements(rdfs(), { lang: 'en', expanded: new Set(), showFields: false, focus: null })
+      .filter((e) => e.group === 'edges').map((e) => [e.data.source, e.data.target]);
+    expect(edges).toContainEqual([EX + 'Person', EX + 'Car']);
+  });
+
+  it('an rdf:Property with a datatype range is a field on its domain', () => {
+    expect(rdfs().props.get(EX + 'nickname')!.kind).toBe('data');
+  });
+
+  it('an OWL type decides over rdf:Property whatever the row order', () => {
+    expect(rdfs().props.get(EX + 'plate')!.kind).toBe('data');
+    expect(rdfs().props.get(EX + 'owns')!.kind).toBe('object');
+  });
+});
+
 describe('schemaElements', () => {
   it('draws subclass edges parent to child and object properties domain to range', () => {
     const els = schemaElements(schema(), { lang: 'zh', expanded: new Set(), showFields: false, focus: null });

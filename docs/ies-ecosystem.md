@@ -43,7 +43,7 @@ onto_lint
 
 Expected output:
 - 513 classes counted structurally (511 declared with `rdfs:Class`), 162 object properties and 44 datatype properties for 206 in total, 4,039 triples
-- 19 lint issues, all info-level `missing_domain` notices, and no warnings or errors
+- 81 lint issues, all info-level (19 `missing_domain` and 62 `missing_range` notices), and no warnings or errors
 
 ### Step 2: Reason
 

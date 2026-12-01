@@ -1181,7 +1181,10 @@ impl GraphStore {
         let total = self.triple_count();
 
         // Count classes: explicit type declarations + implicit (subClassOf subjects/objects,
-        // domain/range targets, equivalentClass). Filters out blank nodes and OWL/RDF builtins.
+        // domain/range targets, equivalentClass). Filters out blank nodes and OWL/RDF builtins,
+        // and datatypes: a datatype property's `rdfs:range xsd:decimal` names a datatype, not a
+        // class, and counting it reported 4 classes for an ontology that declares 2 (#443). XSD
+        // datatypes, the RDF datatypes and anything declared `rdfs:Datatype` are left out.
         let class_query = "SELECT (COUNT(DISTINCT ?c) AS ?count) WHERE {
             { ?c a <http://www.w3.org/2002/07/owl#Class> }
             UNION { ?c a <http://www.w3.org/2000/01/rdf-schema#Class> }
@@ -1196,7 +1199,16 @@ impl GraphStore {
                 && ?c != <http://www.w3.org/2000/01/rdf-schema#Resource>
                 && ?c != <http://www.w3.org/2000/01/rdf-schema#Literal>
                 && ?c != <http://www.w3.org/2000/01/rdf-schema#Class>
-                && ?c != <http://www.w3.org/2002/07/owl#Class>)
+                && ?c != <http://www.w3.org/2002/07/owl#Class>
+                && !STRSTARTS(STR(?c), \"http://www.w3.org/2001/XMLSchema#\")
+                && ?c NOT IN (
+                    <http://www.w3.org/1999/02/22-rdf-syntax-ns#langString>,
+                    <http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString>,
+                    <http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral>,
+                    <http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral>,
+                    <http://www.w3.org/1999/02/22-rdf-syntax-ns#HTML>,
+                    <http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON>))
+            FILTER NOT EXISTS { ?c a <http://www.w3.org/2000/01/rdf-schema#Datatype> }
         }";
         // Count properties: explicit type + implicit (subPropertyOf, domain/range subjects)
         let prop_query = "SELECT (COUNT(DISTINCT ?p) AS ?count) WHERE {

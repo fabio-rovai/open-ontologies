@@ -105,6 +105,43 @@ const DECLARATION_TYPES: &[&str] = &[
     "http://www.w3.org/2002/07/owl#DataRange",
 ];
 
+/// The [`DECLARATION_TYPES`] members an ontology puts in a class axiom.
+///
+/// `x rdf:type rdf:Property` is read as a declaration, and a builtin never
+/// enters the working signature, so `ex:Prop owl:equivalentClass rdf:Property`
+/// looked `⊥`-local against every signature and was dropped. The rule table
+/// does not see a declaration: it reads that triple as a class assertion and
+/// carries it through the equivalence (`scm-eqc1`, then `rdfs9`) to every
+/// superclass of `ex:Prop`, and verification counts every builtin as inside
+/// the signature, so the module lost conclusions over its own signature
+/// (#442). schema.org is built this way: `schema:Property owl:equivalentClass
+/// rdf:Property`, with every property typed `rdf:Property`.
+///
+/// Such a class is put in the working signature from the start, as
+/// verification already assumes. The `rdf:type` triples naming it stay
+/// declarations, so a module still takes only the ones whose subject is in
+/// the signature, and an ontology that never uses the class in a class axiom
+/// is extracted exactly as before. `owl:Thing` is left out: it is read as `⊤`
+/// wherever it occurs and is never a signature question.
+fn reserved_classes_used_as_classes(triples: &[Spelled]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for (s, p, o) in triples {
+        let Some(pi) = iri_of(p) else { continue };
+        if !(rdfs_is(pi, "subClassOf") || owl_is(pi, "equivalentClass") || owl_is(pi, "disjointWith")) {
+            continue;
+        }
+        for term in [s, o] {
+            if let Some(i) = iri_of(term)
+                && DECLARATION_TYPES.contains(&i)
+                && !owl_is(i, "Thing")
+            {
+                out.insert(i.to_string());
+            }
+        }
+    }
+    out
+}
+
 fn iri_of(term: &str) -> Option<&str> {
     term.strip_prefix('<').and_then(|t| t.strip_suffix('>'))
 }
@@ -426,6 +463,11 @@ struct Index {
     /// declaring a domain, a range, a superproperty or an equivalent for them.
     /// Assertions over these are read as property assertions, not annotations.
     loaded_annotation_predicates: BTreeSet<String>,
+    /// Members of [`DECLARATION_TYPES`] that this ontology also uses AS a
+    /// class, as the subject or object of `rdfs:subClassOf`,
+    /// `owl:equivalentClass` or `owl:disjointWith`. See
+    /// [`reserved_classes_used_as_classes`].
+    reserved_classes_used_as_classes: BTreeSet<String>,
 }
 
 impl Index {
@@ -451,7 +493,14 @@ impl Index {
                 loaded_annotation_predicates.insert(si.to_string());
             }
         }
-        Ok(Index { triples, by_subject, object_terms, loaded_annotation_predicates })
+        let reserved_classes_used_as_classes = reserved_classes_used_as_classes(&triples);
+        Ok(Index {
+            triples,
+            by_subject,
+            object_terms,
+            loaded_annotation_predicates,
+            reserved_classes_used_as_classes,
+        })
     }
 
     /// Triple indices with this subject. Elision ties the borrow to `&self`,
@@ -1017,6 +1066,13 @@ pub struct ModuleReport {
     /// module over a misspelled IRI is empty and correct, which is the most
     /// expensive way to learn about a typo.
     pub signature_not_in_ontology: Vec<String>,
+    /// Reserved classes (`rdf:Property`, `rdfs:Class`, `owl:Class` and the
+    /// other declaration types) that this ontology uses as a class in a
+    /// `subClassOf`, `equivalentClass` or `disjointWith` axiom. They are added
+    /// to the requested signature, because the rule table reads a triple typed
+    /// with one as a class assertion and verification counts every builtin as
+    /// in the signature. Empty for an ontology that only declares with them.
+    pub reserved_classes_in_signature: Vec<String>,
     /// `Σ ∪ sig(M)`: everything the module's guarantee actually ranges over.
     pub signature_closure: Vec<String>,
     pub signature_closure_size: usize,
@@ -1110,10 +1166,14 @@ pub fn extract_module(
     let ix = Index::build(store)?;
     let axioms = axioms_of(&ix);
 
-    let sigma: Sig = opts.signature.iter().cloned().collect();
+    let requested: Sig = opts.signature.iter().cloned().collect();
     let present: BTreeSet<String> = signature_of(&ix.triples);
     let signature_not_in_ontology: Vec<String> =
-        sigma.iter().filter(|s| !present.contains(*s)).cloned().collect();
+        requested.iter().filter(|s| !present.contains(*s)).cloned().collect();
+    // A reserved class the ontology uses as a class is in the signature from
+    // the start, as verification assumes for every builtin (#442).
+    let mut sigma: Sig = requested;
+    sigma.extend(ix.reserved_classes_used_as_classes.iter().cloned());
 
     let all: Vec<usize> = (0..axioms.len()).collect();
     let (module, rounds) = match opts.locality {
@@ -1219,6 +1279,7 @@ pub fn extract_module(
         unclassified_total,
         signature_requested: opts.signature.clone(),
         signature_not_in_ontology,
+        reserved_classes_in_signature: ix.reserved_classes_used_as_classes.iter().cloned().collect(),
         signature_closure_size: closure.len(),
         signature_closure: closure.into_iter().collect(),
         ontology_axioms: axioms.len(),

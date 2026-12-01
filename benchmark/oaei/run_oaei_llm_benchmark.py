@@ -15,6 +15,7 @@ Requirements: pip install mcp anthropic
 """
 import asyncio
 import json
+import re
 import os
 import sys
 import time
@@ -118,6 +119,18 @@ If none match, respond with [].
 """
 
 
+def literal_value(term: str) -> str:
+    """The lexical value of an N-Triples literal as onto_query returns it.
+
+    `"heart"@en` and `"heart"^^<...#string>` both give `heart`; stripping the
+    quotes alone left `heart"@en`.
+    """
+    m = re.match(r'^"((?:[^"\\]|\\.)*)"', term)
+    if not m:
+        return term
+    return m.group(1).replace('\\"', '"').replace("\\\\", "\\")
+
+
 async def llm_adjudicate(client: anthropic.Anthropic, pairs: list) -> list:
     """Send uncertain pairs to Claude for adjudication. Returns indices of accepted pairs."""
     accepted = []
@@ -129,11 +142,14 @@ async def llm_adjudicate(client: anthropic.Anthropic, pairs: list) -> list:
 
         try:
             response = client.messages.create(
-                model="claude-sonnet-4-20250514",
+                model="claude-sonnet-5-5",
                 max_tokens=1024,
+                thinking={"type": "between_tools"},
                 messages=[{"role": "user", "content": prompt}],
             )
-            text = response.content[0].text.strip()
+            text = "".join(
+                block.text for block in response.content if block.type == "text"
+            ).strip()
 
             # Parse JSON array from response
             # Handle cases where Claude wraps in markdown
@@ -225,8 +241,8 @@ async def main():
                 """
             })
             for row in json.loads(r).get("results", []):
-                iri = row.get("class", "").strip("<>")
-                label = row.get("label", "").strip('"')
+                iri = row.get("c", "").strip("<>")
+                label = literal_value(row.get("label", ""))
                 if iri:
                     mouse_labels[iri] = label
 
@@ -243,8 +259,8 @@ async def main():
                 """
             })
             for row in json.loads(r).get("results", []):
-                iri = row.get("class", "").strip("<>")
-                label = row.get("label", "").strip('"')
+                iri = row.get("c", "").strip("<>")
+                label = literal_value(row.get("label", ""))
                 if iri:
                     human_labels[iri] = label
 

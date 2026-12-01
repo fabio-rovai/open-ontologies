@@ -625,6 +625,11 @@ jobs:
       - name: Type-check
         working-directory: studio
         run: npx tsc --noEmit
+      # The vitest suite (studio/src/**/__tests__) ran only on a developer's
+      # machine, so a Studio change could break it and stay green here.
+      - name: Unit tests
+        working-directory: studio
+        run: npx vitest run
 
   # The Lean certificate layer. `lean/` holds a checker for the reasoner's
   # derivation certificates with a machine-checked soundness proof. Building

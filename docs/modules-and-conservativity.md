@@ -139,9 +139,9 @@ An unrecognised predicate in a USER namespace is a different decision: `ex:a ex:
 `ObjectPropertyAssertion` under OWL 2 semantics, so it is `⊤`-local and may go. If every unknown
 predicate were kept, the module would be the ontology and the guarantee would be free.
 
-### Three places the direct semantics and this engine disagree
+### Four places the direct semantics and this engine disagree
 
-Resolved towards the rule table in all three, because the module has to satisfy both readings.
+Resolved towards the rule table in all four, because the module has to satisfy both readings.
 
 - **`X rdf:type owl:Class`** is logically vacuous in OWL 2 and is a PREMISE of OWL 2 RL's `scm-cls`.
   Kept whenever the declared term is in the working signature.
@@ -152,6 +152,18 @@ Resolved towards the rule table in all three, because the module has to satisfy 
 - **A datatype is not an external class name.** Replacing `xsd:integer` by `⊥` makes
   `∃hasAge.xsd:integer` look `⊥`-equivalent and drops the axiom, and the module still parses, so
   nothing looks broken. Data ranges are neither `⊥`- nor `⊤`-equivalent under any signature.
+- **A reserved class can be used as a class.** `X rdf:type rdf:Property` is read as a declaration,
+  and builtins never enter the working signature, so `ex:Prop owl:equivalentClass rdf:Property`
+  looked `⊥`-local and was dropped. The rule table reads the same `rdf:type` triple as a class
+  assertion and carries it through the equivalence (`scm-eqc1`, then `rdfs9`) to every superclass of
+  `ex:Prop`, and verification counts every builtin as inside the signature, so the module lost
+  conclusions over its own signature (#442). schema.org is built this way. A declaration type the
+  ontology puts in a `subClassOf`, `equivalentClass` or `disjointWith` axiom is now in the working
+  signature from the start, and the report lists it under `reserved_classes_in_signature`. The
+  `rdf:type` triples naming it stay declarations, so only those whose subject is in the signature
+  are taken, and an ontology that only declares with these types is extracted as before. Using
+  `rdf:Property` as a class is outside OWL 2 DL, so the locality theorem does not cover such an
+  input; the measured guarantee does.
 
 ## Conservativity
 
