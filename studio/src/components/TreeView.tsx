@@ -125,10 +125,10 @@ SELECT ?p ?label WHERE {
 }`,
   individuals: `PREFIX owl: <http://www.w3.org/2002/07/owl#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?ind ?label ?type WHERE {
-  ?ind a ?type . ?type a owl:Class .
+SELECT DISTINCT ?ind ?label ?type WHERE {
+  ?ind a ?type . { ?type a owl:Class } UNION { ?type a rdfs:Class }
   OPTIONAL { ?ind rdfs:label ?label }
-  FILTER(!isBlank(?ind) && ?type != owl:Class && ?type != rdfs:Class && ?type != owl:ObjectProperty && ?type != owl:DatatypeProperty && ?type != owl:AnnotationProperty && ?type != owl:NamedIndividual)
+  FILTER(!isBlank(?ind) && ?type != owl:Class && ?type != rdfs:Class && ?type != owl:ObjectProperty && ?type != owl:DatatypeProperty && ?type != owl:AnnotationProperty && ?type != owl:NamedIndividual && ?type != <http://www.w3.org/1999/02/22-rdf-syntax-ns#Property> && ?type != rdfs:Datatype)
 } LIMIT 500`,
 };
 

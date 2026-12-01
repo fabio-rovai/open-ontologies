@@ -4,6 +4,7 @@ import dagre from 'cytoscape-dagre';
 import * as mcp from '../lib/mcp-client';
 import { onGraphChanged } from '../lib/graph-refresh';
 import { parseRows } from '../lib/sparql-rows';
+import GRAPH_QUERIES from '../lib/graph-queries.json';
 import type { Collection } from 'cytoscape';
 import {
   buildSchema, emptyInstGraph, expandInstGraph, explodeGroup, instElements, schemaElements,
@@ -24,22 +25,10 @@ PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
 `;
-const Q = {
-  classes: `${P}SELECT ?c ?label WHERE { ?c a owl:Class . FILTER(isIRI(?c)) OPTIONAL { ?c rdfs:label ?label } }`,
-  sub: `${P}SELECT ?s ?o WHERE { ?s rdfs:subClassOf ?o . ?s a owl:Class . FILTER(isIRI(?s) && isIRI(?o) && ?s != ?o) }`,
-  props: `${P}SELECT ?p ?t ?label ?code WHERE {
-  VALUES ?t { owl:ObjectProperty owl:DatatypeProperty }
-  ?p a ?t . FILTER(isIRI(?p))
-  OPTIONAL { ?p rdfs:label ?label }
-  OPTIONAL { ?p skos:notation ?code }
-}`,
-  domRange: `${P}SELECT ?p ?k ?c WHERE {
-  { ?p rdfs:domain ?c . BIND("d" AS ?k) } UNION { ?p rdfs:range ?c . BIND("r" AS ?k) }
-  UNION { ?p rdfs:domain ?u . ?u owl:unionOf ?l . ?l rdf:rest*/rdf:first ?c . BIND("d" AS ?k) }
-  UNION { ?p rdfs:range ?u . ?u owl:unionOf ?l . ?l rdf:rest*/rdf:first ?c . BIND("r" AS ?k) }
-  FILTER(isIRI(?c))
-}`,
-};
+// The schema and instance-search queries live in graph-queries.json so that
+// tests/studio_graph_queries_test.rs runs the same strings through the engine.
+// owl:Class and rdfs:Class are both classes, rdf:Property is a property (#440).
+const Q = GRAPH_QUERIES;
 const DAGRE = { name: 'dagre', rankDir: 'TB', nodeSep: 36, rankSep: 90, edgeSep: 14, animate: false, fit: false };
 
 /**
@@ -202,10 +191,7 @@ export function GraphView({ onNodeSelect, selected }: GraphViewProps) {
     const term = search.trim();
     if (mode !== 'instances' || term.length < 2) { setHits([]); return; }
     const t = setTimeout(async () => {
-      const text = await mcp.sparqlQuery(`${P}SELECT DISTINCT ?n ?label WHERE {
-  ?n a ?t . ?t a owl:Class . OPTIONAL { ?n rdfs:label ?label }
-  FILTER(isIRI(?n) && (CONTAINS(LCASE(STR(?n)), LCASE("${esc(term)}")) || CONTAINS(LCASE(STR(?label)), LCASE("${esc(term)}"))))
-} LIMIT 40`);
+      const text = await mcp.sparqlQuery(Q.instanceSearch.split('{{TERM}}').join(esc(term)));
       const seen = new Map<string, string>();
       for (const r of parseRows(text)) {
         const u = r.n?.value;

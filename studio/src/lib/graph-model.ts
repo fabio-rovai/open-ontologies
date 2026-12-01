@@ -109,11 +109,13 @@ export function buildSchema(classRows: Row[], subRows: Row[], propRows: Row[], d
   }
 
   const props = new Map<string, PropInfo>();
+  const types = new Map<string, Set<string>>();
   for (const r of propRows) {
     const uri = r.p?.value;
     if (!uri || r.p.type !== 'uri' || isCoreTerm(uri)) continue;
-    const kind = localName(r.t?.value ?? '') === 'DatatypeProperty' ? 'data' : 'object';
-    if (!props.has(uri)) props.set(uri, { uri, kind, labels: [], codes: [], domains: [], ranges: [] });
+    if (!props.has(uri)) props.set(uri, { uri, kind: 'object', labels: [], codes: [], domains: [], ranges: [] });
+    if (!types.has(uri)) types.set(uri, new Set());
+    types.get(uri)!.add(localName(r.t?.value ?? ''));
     const p = props.get(uri)!;
     if (r.label?.type === 'literal') addLabel(p.labels, r.label.value, r.label.lang);
     if (r.code?.type === 'literal' && !p.codes.includes(r.code.value)) p.codes.push(r.code.value);
@@ -129,6 +131,12 @@ export function buildSchema(classRows: Row[], subRows: Row[], propRows: Row[], d
   for (const p of props.values()) {
     p.domains = mostSpecific(dom.get(p.uri) ?? [], ancestors);
     p.ranges = mostSpecific(rng.get(p.uri) ?? [], ancestors);
+    // An OWL type decides. A property typed only rdf:Property (plain RDFS) links
+    // two cards when its range is a class, and is a field on its domain otherwise.
+    const t = types.get(p.uri)!;
+    p.kind = t.has('DatatypeProperty') ? 'data'
+      : t.has('ObjectProperty') ? 'object'
+      : p.ranges.length > 0 ? 'object' : 'data';
   }
 
   const langs = new Set<string>();
