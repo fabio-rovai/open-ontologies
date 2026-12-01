@@ -216,6 +216,17 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **The OAEI hybrid benchmark calls a model that exists, and gives it class
+  names** (#445, #446). `benchmark/oaei/run_oaei_llm_benchmark.py` called
+  `claude-sonnet-4-20250514`, retired on 15 June 2026, and `llm_adjudicate`
+  caught the 404 and printed `[LLM ERROR]`, so the run finished with no LLM
+  matches in its "hybrid" score. It now calls `claude-sonnet-5-5` with
+  `thinking: {"type": "between_tools"}` and reads the reply from its text
+  blocks (from @leninworld). The label maps it puts in the prompt were always
+  empty, because the loops read `row["class"]` from a query that selects `?c`;
+  they now read `?c` and take the literal's lexical value, so a tagged label
+  is `aorta`, not `aorta"@en`. No new benchmark score is claimed.
+
 - **`lint` reports a property with no `rdfs:range`** (#444). The CLI help and
   the `onto_lint` description promised range checks, but the lint ran a
   missing-domain query and no missing-range one, so a property without a range
