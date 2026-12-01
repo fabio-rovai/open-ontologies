@@ -422,3 +422,95 @@ fn every_axiom_kind_the_extractor_produces_is_declared_in_one_of_the_two_lists()
         );
     }
 }
+
+// ───────────────────────────────────────────────────────────────────────────
+// A reserved class the ontology uses as a class (#442)
+// ───────────────────────────────────────────────────────────────────────────
+
+/// schema.org's shape in three triples: `schema:Property owl:equivalentClass
+/// rdf:Property`, a superclass for it, and a property typed `rdf:Property`.
+/// `ex:hasPhone rdf:type rdf:Property` reads as a declaration, and builtins
+/// never enter the working signature, so `ex:Prop ≡ rdf:Property` looked
+/// `⊥`-local and was dropped while the rule table carries the type assertion
+/// through it (`scm-eqc1` then `rdfs9`) to `ex:Abstract`.
+const RESERVED_AS_CLASS: &str = r#"
+@prefix ex:   <http://ex.org/> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+ex:Prop owl:equivalentClass rdf:Property .
+ex:Prop rdfs:subClassOf ex:Abstract .
+ex:hasPhone a rdf:Property .
+"#;
+
+const RDF_PROPERTY: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#Property";
+
+fn reserved_module(signature: Vec<String>, locality: me::Locality, tag: &str) -> (me::ModuleReport, me::ModuleVerification) {
+    let store = loaded(RESERVED_AS_CLASS);
+    let r = me::extract_module(
+        &store,
+        &me::ModuleOptions { signature, locality, ..Default::default() },
+    )
+    .expect("extraction must succeed");
+    let opts = DiffOptions { out: scratch(tag), ..Default::default() };
+    let v = me::verify_module(&store, &r, &opts, 200_000).expect("verification must run");
+    (r, v)
+}
+
+#[test]
+fn a_reserved_class_used_as_a_class_keeps_its_axioms_in_the_module() {
+    for (locality, tag) in [
+        (me::Locality::Star, "reserved-star"),
+        (me::Locality::Bottom, "reserved-bottom"),
+        (me::Locality::Top, "reserved-top"),
+    ] {
+        let (r, v) = reserved_module(vec![ex("hasPhone"), ex("Abstract")], locality, tag);
+        assert_eq!(
+            v.lost_over_signature_total, 0,
+            "{tag}: nothing over the signature may be lost:\n{:#?}\nmodule:\n{}",
+            v.lost_over_signature, r.module_ttl
+        );
+        assert!(
+            r.module_ttl.contains(&format!("<{}> <http://www.w3.org/2002/07/owl#equivalentClass> <{RDF_PROPERTY}>", ex("Prop"))),
+            "{tag}: the equivalence is what carries hasPhone to Abstract:\n{}",
+            r.module_ttl
+        );
+        assert_eq!(r.reserved_classes_in_signature, vec![RDF_PROPERTY.to_string()], "{tag}");
+    }
+}
+
+#[test]
+fn the_reserved_class_conclusion_survives_without_the_property_in_the_signature() {
+    // `rdf:Property rdfs:subClassOf ex:Abstract` (scm-eqc1 then rdfs11) is over
+    // `{Abstract}` because verification counts every builtin as in the
+    // signature, so the extractor has to as well for a builtin used as a class.
+    let (r, v) = reserved_module(vec![ex("Abstract")], me::Locality::Star, "reserved-abstract");
+    assert_eq!(
+        v.lost_over_signature_total, 0,
+        "{:#?}\nmodule:\n{}",
+        v.lost_over_signature, r.module_ttl
+    );
+    assert!(
+        !r.module_ttl.contains(&ex("hasPhone")),
+        "hasPhone is outside the signature and its declaration stays out:\n{}",
+        r.module_ttl
+    );
+}
+
+#[test]
+fn a_reserved_class_only_used_to_declare_is_not_pulled_into_the_signature() {
+    let ttl = r#"
+@prefix ex:   <http://ex.org/> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+ex:hasPhone a rdf:Property ; rdfs:domain ex:Person .
+ex:hasName a rdf:Property ; rdfs:domain ex:Person .
+"#;
+    let r = me::extract_module(
+        &loaded(ttl),
+        &me::ModuleOptions { signature: vec![ex("hasPhone")], ..Default::default() },
+    )
+    .expect("extraction must succeed");
+    assert!(r.reserved_classes_in_signature.is_empty());
+    assert!(!r.module_ttl.contains(&ex("hasName")), "{}", r.module_ttl);
+}
