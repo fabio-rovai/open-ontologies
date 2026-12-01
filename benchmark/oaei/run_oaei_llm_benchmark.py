@@ -15,6 +15,7 @@ Requirements: pip install mcp anthropic
 """
 import asyncio
 import json
+import re
 import os
 import sys
 import time
@@ -116,6 +117,18 @@ Pairs:
 Respond with ONLY a JSON array of matching pair numbers, e.g. [1, 3, 5].
 If none match, respond with [].
 """
+
+
+def literal_value(term: str) -> str:
+    """The lexical value of an N-Triples literal as onto_query returns it.
+
+    `"heart"@en` and `"heart"^^<...#string>` both give `heart`; stripping the
+    quotes alone left `heart"@en`.
+    """
+    m = re.match(r'^"((?:[^"\\]|\\.)*)"', term)
+    if not m:
+        return term
+    return m.group(1).replace('\\"', '"').replace("\\\\", "\\")
 
 
 async def llm_adjudicate(client: anthropic.Anthropic, pairs: list) -> list:
@@ -228,8 +241,8 @@ async def main():
                 """
             })
             for row in json.loads(r).get("results", []):
-                iri = row.get("class", "").strip("<>")
-                label = row.get("label", "").strip('"')
+                iri = row.get("c", "").strip("<>")
+                label = literal_value(row.get("label", ""))
                 if iri:
                     mouse_labels[iri] = label
 
@@ -246,8 +259,8 @@ async def main():
                 """
             })
             for row in json.loads(r).get("results", []):
-                iri = row.get("class", "").strip("<>")
-                label = row.get("label", "").strip('"')
+                iri = row.get("c", "").strip("<>")
+                label = literal_value(row.get("label", ""))
                 if iri:
                     human_labels[iri] = label
 
