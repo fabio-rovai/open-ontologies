@@ -2329,7 +2329,7 @@ impl ShaclValidator {
                         "shape": strip_angle_brackets(&shape_iri),
                         "constraint": "sparql",
                         "reason": format!(
-                            "SHACL 5.2.1 forbids {construct} in a query that is pre-bound, so this \
+                            "SHACL Appendix A forbids {construct} in a query that is pre-bound, so this \
                              constraint cannot be evaluated and the validator must refuse rather \
                              than substitute into it"
                         ),
