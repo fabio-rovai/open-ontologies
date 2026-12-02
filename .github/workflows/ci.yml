@@ -681,7 +681,7 @@ jobs:
         # is not detected here, because the compiled code is not what this step
         # checks. The four roots are the libraries whose certificates the
         # Rust checkers consume. Measured end to end on an arm64 laptop after
-        # a `lake build`: OOCert 3m14s, Shacl.All 48s, Dl 58s, Fol 55s (5m55s
+        # a `lake build`: OOCert 4m13s, Shacl.All 49s, Dl 59s, Fol 59s (6m59s
         # total, all exit 0); 20 minutes is slack for a cold ubuntu runner,
         # not a measured limit.
         working-directory: lean

@@ -743,10 +743,11 @@ would be the same defect this project exists to attack.
    none using anything else. It reaches every library module under `lean/` except
    `AxiomAudit.lean` itself through its direct imports and their closure — the library roots, the
    declared roots `Dl` and `Fol` (which re-export the `Dl.All` / `Fol.All` aggregator modules), and
-   `OOCert/HornParse`, which the first revision missed entirely — because a walk that starts from
-   the executable roots silently misses the refutation layer and the Horn parser. The ten executable entry modules cannot be imported (Lean forbids two
-   root-level `main` declarations in one environment) and are outside this audit. So is the
-   auditor itself, which its own walk cannot reach; that exception is stated, not enforced.
+   `OOCert/HornParse`, which the first revision missed entirely. It walks the nine library roots
+   other than the auditor itself, not the ten executable entry modules: each of those declares a
+   root-level `main`, and Lean forbids two such declarations in one environment, so they cannot be
+   imported together and are outside this audit. So is the auditor itself, which its own walk
+   cannot reach; that exception is stated, not enforced.
    `tests/lean_axiom_audit_coverage_test.rs` enforces the audited set only: every library module
    except the auditor must be imported, every audited module's root must be listed, and the ten
    executable roots must stay out of the filter.

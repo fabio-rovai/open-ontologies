@@ -723,7 +723,7 @@ fn check_command(dir: &Path, target: &Target) -> String {
         ),
         Target::Inconsistency => format!(
             "cd lean && lake exe oo-refute check {a} {r}  (only when refutation is true; \
-             cax-dw is the one clash rule the checker has a semantic condition for)",
+             the file names one of the ten clash rules this engine can certify)",
             a = dir.join("asserted.tsv").display(),
             r = dir.join("refutation.tsv").display()
         ),

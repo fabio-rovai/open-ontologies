@@ -61,7 +61,11 @@ All notable changes to Open Ontologies are documented here.
   `leanprover/lean-action@v1` claims are replaced with measured values. The
   stale "only one of the seventeen clash rules" comment in
   `tests/lean_refutation_test.rs` now says ten of the seventeen are detected and
-  can be certified.
+  can be certified. The refutation layer's own declarations now match the code
+  too: `docs/trusted-computing-base.md` gives the real reason the audit walks
+  library roots rather than the executable entry modules, and `src/justify.rs`,
+  `src/reason.rs`, decision 0003 and a comment in `tests/temporal_scope_test.rs`
+  say ten certifiable clash rules rather than `cax-dw` alone.
 
 - **The Rust reasoner now runs `oo-refute` over the refutation it writes.**
   `certificate_dir` used to produce `refutation.tsv` beside `asserted.tsv` and

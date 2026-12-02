@@ -453,7 +453,7 @@ fn find_clashes(
     let mut out: Vec<Clash> = Vec::new();
 
     // cax-dw: c1 owl:disjointWith c2, x rdf:type c1, x rdf:type c2.
-    // The one rule a refutation can be written for.
+    // One of the ten rules a refutation can be written for.
     for &(c1, dw, c2) in &disjoint {
         let Some(xs) = by_class.get(&c1) else { continue };
         for &x in xs {
