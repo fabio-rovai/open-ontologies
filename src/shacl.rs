@@ -2086,24 +2086,78 @@ impl ShaclValidator {
                     provenance_var: None,
                 };
                 evaluate_property_shape(&mut ctx, prop)?;
-            }
 
-            // A property shape's sh:property applies to the values of its path;
-            // those values are the focus nodes of the nested shape. The prop
-            // loop above only walks the property shapes a target reaches
-            // directly, so a nested shape's constraints were neither evaluated
-            // nor recorded and the run came back clean.
-            validate_nested_core_property_shapes(
-                graph,
-                scope,
-                &shapes_store,
-                &shape_iri,
-                &shape_node,
-                &focus_pattern,
-                &mut violations,
-                &mut skipped,
-                &mut path_forms,
-            )?;
+                // A property shape's own sh:property applies to its value
+                // nodes. Walk that chain here, so the same loop that evaluates
+                // a root property shape also starts its nested shapes; the
+                // recursive call below evaluates each deeper link with the
+                // same `evaluate_property_shape`.
+                let prop_term = prop
+                    .get("prop")
+                    .cloned()
+                    .unwrap_or_else(|| shape_iri.clone());
+                let prop_node = match prop_term.parse::<Term>() {
+                    Ok(t) => t,
+                    Err(e) => {
+                        skipped.push(serde_json::json!({
+                            "shape": strip_angle_brackets(&shape_iri),
+                            "reason": format!("property shape term could not be read back: {e}"),
+                        }));
+                        continue;
+                    }
+                };
+                let Some(raw_path) = prop.get("path") else {
+                    continue;
+                };
+                let raw_path = strip_angle_brackets(raw_path);
+                let path = match PathResolver::new(&shapes_store).resolve(&raw_path) {
+                    Ok(p) => p,
+                    Err(reason) => {
+                        skipped.push(serde_json::json!({
+                            "shape": strip_angle_brackets(&shape_iri),
+                            "path": raw_path,
+                            "reason": format!(
+                                "unsupported property path: {reason}; the nested property shape was not evaluated"
+                            ),
+                        }));
+                        continue;
+                    }
+                };
+                path_forms.insert(path.display(), path.rdf_json());
+                let root_subquery = format!(
+                    "SELECT DISTINCT ?root WHERE {{ {{ {focus_pattern} }} BIND(?focus AS ?root) }}"
+                );
+                let child_focus = format!(
+                    "SELECT DISTINCT ?root ?focus WHERE {{ {{ {root_subquery} }} ?root {} ?focus . }}",
+                    path.sparql()
+                );
+                let children = query_solutions_bound(
+                    &shapes_store,
+                    r#"
+                    PREFIX sh: <http://www.w3.org/ns/shacl#>
+                    SELECT DISTINCT ?prop ?child WHERE { ?prop sh:property ?child }
+                    "#,
+                    "prop",
+                    &prop_node,
+                )?;
+                for child_row in &children {
+                    let Some(child) = child_row.get("child") else {
+                        continue;
+                    };
+                    validate_nested_core_property_shape(
+                        graph,
+                        scope,
+                        &shapes_store,
+                        &shape_iri,
+                        child,
+                        &child_focus,
+                        1,
+                        &mut violations,
+                        &mut skipped,
+                        &mut path_forms,
+                    )?;
+                }
+            }
         }
 
         // 5. SPARQL-based constraints (sh:sparql).
@@ -4474,77 +4528,6 @@ const MAX_NESTED_PROPERTY_DEPTH: usize = 8;
 /// is recorded in `skipped_constraints` as a whole, so a partially understood
 /// shape can never read as a pass. The focus and source shape reported are the
 /// nested shape's, not the root's, which is what SHACL 4.6.3 requires.
-#[allow(clippy::too_many_arguments)]
-fn validate_nested_core_property_shapes(
-    graph: &Arc<GraphStore>,
-    scope: &ReadScope,
-    shapes_store: &Store,
-    root_shape_iri: &str,
-    root_shape_node: &Term,
-    root_focus_pattern: &str,
-    violations: &mut Vec<serde_json::Value>,
-    skipped: &mut Vec<serde_json::Value>,
-    path_forms: &mut HashMap<String, serde_json::Value>,
-) -> anyhow::Result<()> {
-    // Keep the root focus as `?root` so two root nodes that reach the same
-    // intermediate node are both reported. `core/property/property-001`
-    // expects two results for exactly that reason; collapsing to the
-    // intermediate node would answer the gated column but lose the multiset.
-    let root_subquery = format!(
-        "SELECT DISTINCT ?root WHERE {{ {{ {root_focus_pattern} }} BIND(?focus AS ?root) }}"
-    );
-    let nested = query_solutions_bound(
-        shapes_store,
-        r#"
-        PREFIX sh: <http://www.w3.org/ns/shacl#>
-        SELECT DISTINCT ?shape ?prop ?path ?nested WHERE {
-            ?shape sh:property ?prop .
-            ?prop sh:path ?path .
-            ?prop sh:property ?nested .
-        }
-        "#,
-        "shape",
-        root_shape_node,
-    )?;
-    for row in &nested {
-        let (Some(raw_path), Some(nested_shape)) = (row.get("path"), row.get("nested")) else {
-            continue;
-        };
-        let raw_path = strip_angle_brackets(raw_path);
-        let path = match PathResolver::new(shapes_store).resolve(&raw_path) {
-            Ok(p) => p,
-            Err(reason) => {
-                skipped.push(serde_json::json!({
-                    "shape": strip_angle_brackets(root_shape_iri),
-                    "path": raw_path,
-                    "reason": format!(
-                        "unsupported property path: {reason}; the nested property shape was not evaluated"
-                    ),
-                }));
-                continue;
-            }
-        };
-        path_forms.insert(path.display(), path.rdf_json());
-        let focus_pattern = format!(
-            "SELECT DISTINCT ?root ?focus WHERE {{ {{ {root_subquery} }} ?root {} ?focus . }}",
-            path.sparql()
-        );
-        validate_nested_core_property_shape(
-            graph,
-            scope,
-            shapes_store,
-            root_shape_iri,
-            nested_shape,
-            &focus_pattern,
-            1,
-            violations,
-            skipped,
-            path_forms,
-        )?;
-    }
-    Ok(())
-}
-
 /// One nested property shape in the chain above. `focus_pattern` binds `?root`
 /// (the targeted shape's focus node) and `?focus` (this nested shape's focus
 /// node), so a result can name the intermediate node while still keeping the
