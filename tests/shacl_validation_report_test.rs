@@ -322,6 +322,81 @@ ex:S a sh:NodeShape ; sh:targetClass ex:Person ; {severity}
     }
 }
 
+/// #452: every `sh:sparql` result was `"Violation"` unless `sh:severity` sat on
+/// the constraint node itself, so a shape declared `sh:Warning` reported its
+/// advisory query as a failure. SHACL 2.1.5 makes the result's severity the
+/// shape's `sh:severity`, defaulting to `sh:Violation`, for SPARQL-based
+/// constraints as for core ones. The shape is the one carrying `sh:sparql`: a
+/// property shape reached through `sh:property` reports its own severity, not
+/// its parent's. `sh:severity` on the constraint node, which this engine
+/// already read, stays the more specific value when both are present.
+#[test]
+fn a_sparql_result_carries_the_severity_of_the_shape_that_owns_it() {
+    let node = |shape_sev: &str, constraint_sev: &str| {
+        format!(
+            r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+@prefix sev: <http://ex.org/sev#> .
+ex:S a sh:NodeShape ; sh:targetClass ex:Person ; {shape_sev}
+    sh:sparql [ {constraint_sev} sh:message "always fires" ;
+        sh:select "SELECT $this WHERE {{ $this <http://ex.org/home> ?h }}" ] .
+"#
+        )
+    };
+    let nested = |parent_sev: &str, prop_sev: &str| {
+        format!(
+            r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:S a sh:NodeShape ; sh:targetClass ex:Person ; {parent_sev}
+    sh:property [ sh:path ex:home ; {prop_sev}
+        sh:sparql [ sh:select "SELECT $this ?value WHERE {{ $this $PATH ?value }}" ] ] .
+"#
+        )
+    };
+    let cases = [
+        ("node shape, sh:Warning", node("sh:severity sh:Warning ;", ""), "Warning", "sh:Warning"),
+        ("node shape, sh:Info", node("sh:severity sh:Info ;", ""), "Info", "sh:Info"),
+        (
+            "node shape, custom IRI",
+            node("sh:severity sev:MySeverity ;", ""),
+            "http://ex.org/sev#MySeverity",
+            "<http://ex.org/sev#MySeverity>",
+        ),
+        ("node shape, none declared", node("", ""), "Violation", "sh:Violation"),
+        (
+            "constraint node overrides the shape",
+            node("sh:severity sh:Warning ;", "sh:severity sh:Info ;"),
+            "Info",
+            "sh:Info",
+        ),
+        (
+            "nested property shape, its own sh:Info",
+            nested("sh:severity sh:Warning ;", "sh:severity sh:Info ;"),
+            "Info",
+            "sh:Info",
+        ),
+        (
+            "nested property shape, none declared under a Warning parent",
+            nested("sh:severity sh:Warning ;", ""),
+            "Violation",
+            "sh:Violation",
+        ),
+    ];
+    for (case, shapes, json, rdf) in cases {
+        let j = json_report(DATA, &shapes);
+        assert_eq!(j["violation_count"], 1, "{case}: {j}");
+        assert_eq!(j["violations"][0]["constraint"], "sparql", "{case}: {j}");
+        assert_eq!(j["violations"][0]["severity"], json, "{case}: {j}");
+        let s = parsed(&rdf_report(DATA, &shapes, ReportFormat::Turtle), RdfFormat::Turtle);
+        assert!(
+            ask(&s, &format!("?x sh:sourceConstraintComponent sh:SPARQLConstraintComponent ; sh:resultSeverity {rdf}")),
+            "{case}: the RDF report must carry {rdf}"
+        );
+    }
+}
+
 /// #335, fixed in the store. W3C `core/node/maxExclusive-001` and
 /// `minExclusive-001` expect `sh:focusNode 4.0 ; sh:value 4.0`, i.e.
 /// `"4.0"^^xsd:decimal`, and the report said `"4"^^xsd:decimal`, a different

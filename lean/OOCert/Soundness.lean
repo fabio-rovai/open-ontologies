@@ -468,8 +468,9 @@ theorem certificate_sound (G : List Triple) (steps : List Step)
   · intro t ht
     simp at ht
 
-/-! The axiom tripwire. `sorryAx`, `native_decide`'s `Lean.ofReduceBool` or any
-other addition to this list fails the build. -/
+/-! The axiom tripwire. `sorryAx`, the per-declaration axiom `native_decide` adds
+(`<theorem>._native.native_decide.ax_1_1` on v4.33.1) or any other addition to
+this list fails the build. -/
 /-- info: 'OOCert.certificate_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms certificate_sound

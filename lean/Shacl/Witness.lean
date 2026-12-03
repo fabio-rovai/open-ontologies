@@ -419,4 +419,21 @@ point of the exercise, and a proof that grew a dependency would break the pin. -
 #guard_msgs in
 #print axioms zero_or_one_admits_the_focus_node
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'Shacl.the_report_is_empty_when_everything_conforms' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms the_report_is_empty_when_everything_conforms
+
+/-- info: 'Shacl.the_specification_agrees_with_both_runs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms the_specification_agrees_with_both_runs
+
+/-- info: 'Shacl.the_refused_literal_does_not_conform' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms the_refused_literal_does_not_conform
+
 end Shacl

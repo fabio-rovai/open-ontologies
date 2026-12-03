@@ -116,4 +116,35 @@ theorem respects_cons {σ : Assign} {t : Trail} {l : Lit}
   · subst h; exact hl
   · exact hr x h
 
+/-! ## Axioms, pinned
+
+Each pin below is the footprint its theorem actually has: some subset of propositional
+extensionality, choice and quotient soundness, all three from the Lean core. A `sorry` or a
+`native_decide` in any theorem pinned below, or in anything its proof reaches, changes one of
+these lines and the build fails. -/
+
+/-- info: 'Lrat.isFalse_iff' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms isFalse_iff
+
+/-- info: 'Lrat.false_of_isFalse' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms false_of_isFalse
+
+/-- info: 'Lrat.mem_unfalsified' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms mem_unfalsified
+
+/-- info: 'Lrat.conflict_sound' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms conflict_sound
+
+/-- info: 'Lrat.unit_sound' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms unit_sound
+
+/-- info: 'Lrat.respects_cons' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms respects_cons
+
 end Lrat

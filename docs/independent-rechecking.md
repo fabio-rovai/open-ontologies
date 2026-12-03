@@ -17,12 +17,14 @@ accepts a term it should not, no theorem in this repository would notice, becaus
 this repository is stated in Lean and checked by that kernel. The Isabelle side has the same
 property about Isabelle's kernel. Two independent formalisations checked by two kernels is better
 than one, but the two halves prove different theorems about different definitions, so neither
-re-checks the other's proofs. Nothing in this repository's build re-checks a Lean proof, and until
-the work recorded below nothing ever had.
+re-checks the other's proofs. Until R4 nothing in this repository's build re-checked a Lean proof,
+and the external routes below still do not; the one exception is the `leanchecker` section, whose
+binary ships in the toolchain and now runs in CI.
 
-This page is the investigation of what it would take to change that. It is an investigation and a
-recommendation, not an integration: nothing here is a dependency of this repository, and nothing
-here was added to the build.
+This page is the investigation of what it would take to change that. For every route that needs a
+new tool it is an investigation and a recommendation, not an integration: none of those tools is a
+dependency of this repository and none was added to the build. `leanchecker` is the exception — it
+needs no new dependency, and R4 added it to CI as a step, which its section records.
 
 ## What was run, and what is quoted
 
@@ -32,7 +34,8 @@ it comes from the tool's source, its repository metadata or its documentation, a
 executed here. The distinction is the point of the page and it is kept in every section.
 
 Environment for every RAN result: macOS on arm64, Lean toolchain `leanprover/lean4:v4.33.1` as
-pinned by `lean/lean-toolchain`, `lake build` in `lean/` green at 105 jobs with no warnings.
+pinned by `lean/lean-toolchain`, `lake build` in `lean/` green at 105 jobs with no warnings on
+15 September 2026 (174 jobs and no warnings on the tree R4 ships).
 
 ## Route 1: lean4export plus an external checker
 
@@ -52,9 +55,9 @@ roots then works on the first attempt:
 
 That produced 515 MB and 9,850,420 lines in about 97 seconds, with empty stderr and exit 0. The
 size is not a surprise and is worth understanding: the export is transitive, so it carries all of
-Lean core's `Init` and `Std` as well as the roughly 15,288 lines of this repository. The proofs
-this project wrote are a small fraction of what has to be re-checked, which is itself a fact about
-where the trust actually sits.
+Lean core's `Init` and `Std` as well as the roughly 15,288 lines this repository held on that date
+(24,753 today). The proofs this project wrote are a small fraction of what has to be re-checked,
+which is itself a fact about where the trust actually sits.
 
 **READ.** The export format is NDJSON version 3.1.0, and the format churn is over: the transition
 from the old whitespace-delimited format landed on 2025-12-13 and the version has been stable at
@@ -119,18 +122,18 @@ appear in the export, and nanoda dropped them because they were not on the allow
 in the export actually used one, the run would have aborted exactly as the first run aborted on
 `Lean.trustCompiler`. It did not abort. So a checker outside Lean, reading only the exported
 terms, independently confirms what entry 9 of `docs/trusted-computing-base.md` asserts from
-inside: no `sorry` and no `native_decide` anywhere under these proofs, including under the 44
-theorems the `#guard_msgs` pins do not reach.
+inside: no `sorry` and no `native_decide` in any exported proof, including the theorem
+constants no `#guard_msgs` pin names (entry 9 of the trust page counts them).
 
 That is the single most useful thing this exercise produced, and it is worth being precise about
-why it is useful. It does not depend on the pins being complete, it does not depend on reading 51
-files, and it does not depend on trusting the elaborator. It is a check over the compiled terms by
-a program with no stake in the answer.
+why it is useful. It does not depend on the pins being complete, it does not depend on reading
+every source file, and it does not depend on trusting the elaborator. It is a check over the
+compiled terms by a program with no stake in the answer.
 
 The cost is the other half of the honest report. Twenty-five minutes of wall clock and 515 MB of
-intermediate file, for a repository whose own proofs are 15,288 lines, because the export is
-transitive and Lean core dominates it. That is the number to weigh against the benefit, and it is
-why the recommendation below is what it is.
+intermediate file, for a repository whose own proofs are 24,753 lines today (15,288 when this ran),
+because the export is transitive and Lean core dominates it. That is the number to weigh against
+the benefit, and it is why the recommendation below is what it is.
 
 ### The checker this repository could run today for free: leanchecker
 
@@ -140,30 +143,50 @@ itself and now ships as `leanchecker` with every toolchain from v4.28.0.
 
 **RAN.** `leanchecker` is present in the v4.33.1 toolchain on this machine. Invoked correctly,
 from `lean/` so that elan resolves the pinned toolchain rather than the machine default, it passes
-on every root:
+on the four roots it was first run on:
 
     lake env leanchecker --fresh OOCert     exit 0
     lake env leanchecker --fresh Shacl.All  exit 0
     lake env leanchecker --fresh Dl         exit 0
     lake env leanchecker --fresh Fol        exit 0
 
+Measured end to end on that machine, after a `lake build`: OOCert 3m14s, Shacl.All 48s, Dl 58s
+and Fol 55s — 5m55s for all four, every exit 0.
+
+Those four do not reach every module. `--fresh` takes exactly one module per run, and `OOCert`,
+`Shacl.All`, `Dl` and `Fol` do not import the refutation layer (`OOCert.Refute`, behind
+`oo-refute`), `OOCert.HornParse` (behind `oo-horn`), `Lrat` (behind `oo-lrat`), `Fo` (behind
+`oo-resolution`), `MatCert`, `SelfId` or `Institution`: 25 of the 70 library modules. Without `--fresh` each name is a module prefix and every module under it is
+replayed against its imports, so one command covers the whole directory:
+
+    lake env leanchecker OOCert Shacl Dl Fol Institution Lrat Fo SelfId MatCert AxiomAudit \
+      Main HMain ShaclMain RefuteMain DlMain DlRefuteMain FolMain LratMain FoMain MatCertMain
+
+Measured on an arm64 laptop after a `lake build`, with a cargo build running alongside: every
+module under `lean/` replayed, 171 s, exit 0. Lean's own library is loaded rather than replayed
+in this mode; it is the toolchain's build, not this repository's.
 Invoked as a bare binary it fails with `incompatible header`, because it then resolves the default
-toolchain's library path, which on this machine is v4.34.0. Anyone adding this to CI must go
-through `lake env`.
+toolchain's library path, which on this machine is v4.34.0. That is why the CI step sets both
+`working-directory: lean` and `lake env`, and both are load-bearing.
 
 **What it is NOT.** `leanchecker` uses the Lean kernel. Its own source says so: "This is not an
 external verifier, simply a tool to detect 'environment hacking'." It replays the declarations in
 a compiled module through `Lean.addDecl` from a fresh environment, so it catches a metaprogram
 that built an inconsistent `Environment` behind the elaborator's back, and it catches nothing
 whatever that is a kernel bug. It also performs no axiom auditing: there is no allowlist and
-nothing is reported, so it is not a substitute for the `#guard_msgs` pins.
+nothing is reported, so it is not a substitute for the `#guard_msgs` pins or for
+`lean/AxiomAudit.lean`, which is the one that enforces the allowlist.
 
-That is still worth something this repository does not currently have. `grep` finds no mention of
-`leanchecker` anywhere in this tree, and `.github/workflows/ci.yml` runs `lean-action` and the
-Rust test suite and nothing else on the Lean side. Adding one `lake env leanchecker --fresh` step
-closes the elaborator-tampering gap named in entry 8 of
-[docs/trusted-computing-base.md](trusted-computing-base.md) at the cost of one CI line and no new
-dependency, because the binary is already in the toolchain.
+R4 added it. The `lean / certificate checker` job in `.github/workflows/ci.yml` runs the prefix
+command above in one step, immediately after the build, with `working-directory: lean` and
+`timeout-minutes: 20`. That line is the whole integration and no new dependency comes with it,
+because the binary is already in the pinned toolchain; `tests/lean_axiom_audit_coverage_test.rs`
+fails if it stops naming a root or an entry module, or gains `--fresh`. The job name is unchanged,
+so the required check `release.yml` names is unchanged too. It closes the elaborator-tampering gap
+named in entry 8 of [docs/trusted-computing-base.md](trusted-computing-base.md) for every module
+under `lean/`; R4's first version ran the four `--fresh` commands and closed it for those four
+roots only. The twenty-minute timeout is slack for a cold ubuntu runner rather than a measured
+limit.
 
 ### The checker that is only half independent: lean4lean
 
@@ -325,7 +348,7 @@ PVS, Matita, Rocq, OpenTheory and Agda, and Lean is absent from it.
 |---|---|---|---|---|
 | `lean4export` | **yes, RAN** | tag `v4.33.0` with `v4.33.1` copied over the toolchain | clone, one-line toolchain edit, `lake build` 6 jobs; export 97 s, 515 MB | the input every other route needs |
 | `nanoda` | **yes, RAN, accepted, exit 0** | master `4c544ed`, v0.4.17, Rust, no Lean runtime | `cargo build --release` 74 s; one JSON config; 25 min per run; one failed run first | an independent IMPLEMENTATION re-checking the same type theory, and a `sorry`/`native_decide` audit that does not rely on the pins |
-| `leanchecker` | **yes, RAN** | ships in the v4.33.1 toolchain | zero install, one `lake env` line per root | closes elaborator tampering, NOT an external verifier, free |
+| `leanchecker` | **yes, RAN, in CI since R4** | ships in the v4.33.1 toolchain | zero install, one `lake env` line in the CI step | closes elaborator tampering, NOT an external verifier, free |
 | `lean4lean` | probably | pins `v4.33.0-rc2`; not attempted here | unmeasured; a toolchain override plus batteries | partial independence only, by its author's own statement |
 | Dedukti via `lean2dk` | **no** | translator pins `v4.18.0-rc1`, fifteen minor versions back | porting a translator across fifteen Lean releases, plus a personal Dedukti fork | would stub what it cannot check, which is worse than nothing |
 | Logipedia | **no** | Lean 3.4.2, sites dead since 2021 to 2022 | not applicable | nothing |
@@ -333,22 +356,24 @@ PVS, Matita, Rocq, OpenTheory and Agda, and Lean is absent from it.
 
 ## Recommendation
 
-**Do not integrate any of this yet, with one cheap exception, and here is the condition under
-which the rest becomes worth doing.**
+**Do not integrate any of the external-tool routes yet, and here is the condition under which
+they become worth doing.**
 
-The exception is `leanchecker`. It is already in the toolchain, it needs no dependency, it passes
-today on all four roots, and one `lake env leanchecker --fresh` line per root in the `lean` CI job
-closes the elaborator-tampering half of entry 8 in `docs/trusted-computing-base.md`. There is no
-argument for leaving free assurance on the floor. It must be described accurately when added: it
-is not an external verifier and must never be written up as one.
+The one cheap exception is already taken. `leanchecker` is in the toolchain, needs no dependency,
+passes on every module under `lean/`, and R4 put the replay in the `lean / certificate checker` job,
+which closes the elaborator-tampering half of entry 8 in `docs/trusted-computing-base.md`. It is
+described there and here as accurately as the evidence allows: it is not an external verifier and
+must never be written up as one.
 
 Everything beyond that should wait, for a reason that has nothing to do with whether the tools
 work, because Route 1 demonstrably does. It is that the proof-side risk is currently NOT the
 largest risk in this system, and spending the next increment of effort there would be optimising
 the strongest link. `docs/trusted-computing-base.md` names two irreducible items at the
 certificate boundary, both statements about an execution that no amount of proof checking reaches,
-and entry 9 names 44 hand-written theorems that no axiom pin reaches, which is closable in a dozen
-lines. Re-checking
+and entry 9's pin gap — theorem constants no axiom pin reached — was the closable part, and R4
+closed it with pins covering every hand-written public theorem and a library-module audit
+(every library module except the auditor).
+Re-checking
 9.85 million exported lines in a second kernel, every run, to defend against a kernel bug class that
 the pinned v4.33.1 was specifically released to fix, is not where the marginal defect is.
 
@@ -362,7 +387,7 @@ Adopt Route 1 properly when any ONE of these becomes true:
    precedent and the arena is the early-warning system. If v4.33.1 acquires a known unsoundness, the
    question stops being hypothetical the same day.
 3. **The Lean layer grows past what one person can read.** The current defence is that `lean/` is
-   15,288 lines with no external package and can be read in an afternoon. Taking Mathlib, which
+   24,753 lines with no external package and can be read in an afternoon. Taking Mathlib, which
    `docs/reasoning-systems-inventory.md` already flags as a live trade for Duper and lean-smt, would
    end that defence and make an independent re-check the cheaper of the two remaining options.
 

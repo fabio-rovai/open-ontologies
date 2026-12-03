@@ -335,9 +335,11 @@ fn the_guard_passes_when_nothing_is_refuted() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("\"refuted\":false"), "{out}");
     assert_eq!(field(&out, "theorem"), "OOCert.certificate_sound", "{out}");
-    // A pass is not a consistency proof. Only one of the seventeen OWL 2 RL
-    // rules that conclude `false` is implemented, so "no clash found" is the
-    // honest wording and the report must use it.
+    // A pass is not a consistency proof. Ten of the seventeen OWL 2 RL rules
+    // that conclude `false` are detected and can be certified: twelve have a
+    // semantic condition in `OOCert.RefuteConditions`, and the producer reaches
+    // ten of those twelve. "No clash found" is the honest wording, and the
+    // report must use it.
     assert!(
         field(&out, "means").contains("not a proof of consistency"),
         "the passing verdict must not be read as consistency: {out}"

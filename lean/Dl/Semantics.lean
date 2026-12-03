@@ -98,4 +98,15 @@ def Satisfiable (A : List Axiom) : Prop := ∃ I : Interp, I ⊨ A
 
 theorem Satisfiable.intro {I : Interp} {A : List Axiom} (h : I ⊨ A) : Satisfiable A := ⟨I, h⟩
 
+/-! ## Axioms, pinned
+
+Each pin below is the footprint its theorem actually has: some subset of propositional
+extensionality, choice and quotient soundness, all three from the Lean core. A `sorry` or a
+`native_decide` in any theorem pinned below, or in anything its proof reaches, changes one of
+these lines and the build fails. -/
+
+/-- info: 'Dl.Satisfiable.intro' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms Satisfiable.intro
+
 end Dl

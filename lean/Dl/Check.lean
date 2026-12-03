@@ -218,7 +218,8 @@ theorem checkModel_complete {I : Interp} {A : List Axiom}
 
 The footprint is the one the rest of this repository carries: propositional extensionality,
 choice and quotient soundness, all three from the Lean core. A `sorry` or a `native_decide`
-anywhere above changes one of these lines and the build fails. -/
+in any theorem the pins below cover, or in anything its proof reaches, changes one of these
+lines and the build fails. -/
 
 /-- info: 'Dl.sat_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

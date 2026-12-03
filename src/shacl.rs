@@ -2228,6 +2228,28 @@ impl ShaclValidator {
                 }
             };
 
+            // SHACL 2.1.5: a result's severity is the `sh:severity` of the
+            // shape that produced it, `sh:Violation` when it has none, and a
+            // SPARQL-based constraint is no exception. Only `sh:severity` on
+            // the constraint node was read, so a shape declared `sh:Warning`
+            // reported its advisory query as a violation (#452). The shape
+            // here is the one carrying `sh:sparql`, so a property shape
+            // reached through `sh:property` reports its own severity.
+            let mut shape_severities: Vec<String> = query_solutions_bound(
+                &shapes_store,
+                r#"
+                PREFIX sh: <http://www.w3.org/ns/shacl#>
+                SELECT ?shape ?severity WHERE { ?shape sh:severity ?severity }
+                "#,
+                "shape",
+                &shape_node,
+            )?
+            .iter()
+            .filter_map(|row| row.get("severity").cloned())
+            .collect();
+            shape_severities.sort();
+            let shape_severity = shape_severities.into_iter().next();
+
             for constraint in &constraints {
                 let select_raw = match constraint.get("select") {
                     Some(s) => strip_quotes(s),
@@ -2262,9 +2284,14 @@ impl ShaclValidator {
                     .get("message")
                     .map(|m| strip_quotes(m))
                     .unwrap_or_default();
-                let severity = constraint
-                    .get("severity")
-                    .map(|s| severity_name(s))
+                // `sh:severity` on the constraint node is not in SHACL, but it
+                // was read before the shape's was, and it is the more specific
+                // of the two, so it stays first.
+                let severity_term =
+                    constraint.get("severity").cloned().or_else(|| shape_severity.clone());
+                let severity = severity_term
+                    .as_deref()
+                    .map(severity_name)
                     .unwrap_or_else(|| "Violation".to_string());
 
                 // SHACL-SPARQL 5.3.1: `$this` is pre-bound to the focus node,
@@ -2329,7 +2356,7 @@ impl ShaclValidator {
                         "shape": strip_angle_brackets(&shape_iri),
                         "constraint": "sparql",
                         "reason": format!(
-                            "SHACL 5.2.1 forbids {construct} in a query that is pre-bound, so this \
+                            "SHACL Appendix A forbids {construct} in a query that is pre-bound, so this \
                              constraint cannot be evaluated and the validator must refuse rather \
                              than substitute into it"
                         ),
@@ -2358,7 +2385,7 @@ impl ShaclValidator {
                                         }
                                     });
                                 let rdf = RdfTerms::new(
-                                    constraint.get("severity").cloned(),
+                                    severity_term.clone(),
                                     bound_message.cloned().or_else(|| {
                                         constraint
                                             .get("message")

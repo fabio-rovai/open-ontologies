@@ -499,4 +499,37 @@ info: 'OOCert.InstitutionWitness.the_translation_of_a_premise_is_first_order_ent
 #guard_msgs in
 #print axioms InstitutionWitness.the_translation_of_a_premise_is_first_order_entailed
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'OOCert.InstitutionWitness.simpleEmpty_sat' does not depend on any axioms -/
+#guard_msgs in
+#print axioms InstitutionWitness.simpleEmpty_sat
+
+/-- info: 'OOCert.InstitutionWitness.simple_has_two_distinct_models' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms InstitutionWitness.simple_has_two_distinct_models
+
+/-- info: 'OOCert.InstitutionWitness.simple_models_are_distinct' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms InstitutionWitness.simple_models_are_distinct
+
+/-- info: 'OOCert.InstitutionWitness.allTrue_models_coh' does not depend on any axioms -/
+#guard_msgs in
+#print axioms InstitutionWitness.allTrue_models_coh
+
+/-- info: 'OOCert.InstitutionWitness.allFalse_models_coh' does not depend on any axioms -/
+#guard_msgs in
+#print axioms InstitutionWitness.allFalse_models_coh
+
+/-- info: 'OOCert.InstitutionWitness.eqStruc_models_coh' does not depend on any axioms -/
+#guard_msgs in
+#print axioms InstitutionWitness.eqStruc_models_coh
+
+/-- info: 'OOCert.InstitutionWitness.institution_entails_the_universal_closure' does not depend on any axioms -/
+#guard_msgs in
+#print axioms InstitutionWitness.institution_entails_the_universal_closure
+
 end OOCert

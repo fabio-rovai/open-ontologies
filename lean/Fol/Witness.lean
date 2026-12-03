@@ -197,8 +197,8 @@ theorem employment_does_not_entail_company :
 
 /-! ## Scale
 
-The kernel's `decide`, not `native_decide`, which would add `Lean.ofReduceBool` to the footprint
-and fail the audit. A carrier of 8 at quantifier depth 3 is 512 evaluation points per formula and
+The kernel's `decide`, not `native_decide`, which on v4.33.1 adds a per-declaration axiom
+`<theorem>._native.native_decide.ax_1_1` to the footprint and fails the audit. A carrier of 8 at quantifier depth 3 is 512 evaluation points per formula and
 compiles in well under a second. If a witness ever gets slow, shrink the witness rather than
 change the tactic. -/
 

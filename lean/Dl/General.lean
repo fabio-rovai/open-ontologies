@@ -201,4 +201,33 @@ theorem no_finite_model_of_unsatisfiable {A : List Axiom} (h : Unsatisfiable A) 
     | indiv a => simp_all [GHolds, Holds]
     | nonempty c => simp_all [GHolds, Holds, gsat_ofInterp]
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'Dl.ofInterp_dom' does not depend on any axioms -/
+#guard_msgs in
+#print axioms ofInterp_dom
+
+/-- info: 'Dl.ofInterp_cext' does not depend on any axioms -/
+#guard_msgs in
+#print axioms ofInterp_cext
+
+/-- info: 'Dl.ofInterp_rext' does not depend on any axioms -/
+#guard_msgs in
+#print axioms ofInterp_rext
+
+/-- info: 'Dl.ofInterp_ind' does not depend on any axioms -/
+#guard_msgs in
+#print axioms ofInterp_ind
+
+/-- info: 'Dl.gsat_ofInterp' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms gsat_ofInterp
+
+/-- info: 'Dl.no_finite_model_of_unsatisfiable' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms no_finite_model_of_unsatisfiable
+
 end Dl

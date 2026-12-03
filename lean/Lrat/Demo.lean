@@ -22,7 +22,7 @@ def proof₁ : List Line := [⟨3, [], [1, 2]⟩]
 /-- info: true -/
 #guard_msgs in #eval check F₁ proof₁
 
-theorem F₁_unsat : Unsat F₁ := unsat_of_check (p := proof₁) (by native_decide)
+theorem F₁_unsat : Unsat F₁ := unsat_of_check (p := proof₁) (by decide)
 
 -- Four clauses over two variables: `p ∨ q`, `p ∨ ¬q`, `¬p ∨ q`, `¬p ∨ ¬q`.
 def F₂ : Formula :=
@@ -35,7 +35,7 @@ def proof₂ : List Line :=
 /-- info: true -/
 #guard_msgs in #eval check F₂ proof₂
 
-theorem F₂_unsat : Unsat F₂ := unsat_of_check (p := proof₂) (by native_decide)
+theorem F₂_unsat : Unsat F₂ := unsat_of_check (p := proof₂) (by decide)
 
 /-! ## Forgeries
 
@@ -82,5 +82,24 @@ theorem no_refutation_of_a_satisfiable_formula (prf : List Line) :
           subst this
           exact ⟨p, by simp, rfl⟩))
       (by simp)
+
+/-! ## Axioms, pinned
+
+Each pin below is the footprint its theorem actually has: some subset of propositional
+extensionality, choice and quotient soundness, all three from the Lean core. A `sorry` or a
+`native_decide` in any theorem pinned below, or in anything its proof reaches, changes one of
+these lines and the build fails. -/
+
+/-- info: 'Lrat.F₁_unsat' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms F₁_unsat
+
+/-- info: 'Lrat.F₂_unsat' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms F₂_unsat
+
+/-- info: 'Lrat.no_refutation_of_a_satisfiable_formula' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms no_refutation_of_a_satisfiable_formula
 
 end Lrat

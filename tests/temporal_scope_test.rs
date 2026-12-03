@@ -419,7 +419,7 @@ fn a_store_with_no_temporal_vocabulary_is_unaffected() {
 
 // ── The sharp end: a valid certificate about the wrong graph ────────────────
 
-/// `cax-dw` is the ONE clash rule `OOCert.RefuteConditions` has a semantic
+/// `cax-dw` is one of the clash rules `OOCert.RefuteConditions` has a semantic
 /// condition for, so before the fix the engine wrote a `refutation.tsv` that
 /// `oo-refute check` ACCEPTS: a machine-checked `unsatisfiable_under_
 /// disjointness` over a union of versions that never held at once.
