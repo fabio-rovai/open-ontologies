@@ -633,8 +633,18 @@ jobs:
 
   # The Lean certificate layer. `lean/` holds a checker for the reasoner's
   # derivation certificates with a machine-checked soundness proof. Building
-  # that directory IS the proof check: the `#guard_msgs` axiom tripwire in
-  # OOCert/Soundness.lean fails the build on any `sorry`. The Rust test then
+  # that directory IS the proof check: the `#guard_msgs` axiom pins fail the
+  # build on any `sorry` (or `native_decide`, or new `axiom`) that a pin
+  # reaches, and `lean/AxiomAudit.lean` walks `Environment.constants` and fails
+  # the same build if ANY theorem constant declared in a repository library
+  # module it imports uses an axiom outside `[propext, Classical.choice, Quot.sound]` — including the
+  # theorem constants no pin names. It imports every library module except
+  # AxiomAudit.lean itself, the auditor being outside its own walk. The ten
+  # executable entry modules are not imported (Lean forbids two root `main`
+  # declarations in one environment) and are outside this audit;
+  # `tests/lean_axiom_audit_coverage_test.rs` keeps this import list complete. `leanchecker` is the separate kernel replay
+  # of the four certificate roots, so a tampered elaborator that forged a term
+  # in one of them does not stand either. The Rust test then
   # certifies every ontology this repository ships through the built checker
   # and proves the checker can also say no. OO_REQUIRE_FIXTURES=1 turns the
   # "no lake installed" skip into a failure, so this job cannot pass by not
@@ -662,6 +672,25 @@ jobs:
       - name: Build lean/ (the proof check)
         timeout-minutes: 30
         uses: ./.github/actions/lean-build
+      - name: Replay the four certificate roots
+        # The second opinion, and a different one from `lake build`. That step
+        # runs the elaborator; this one reads the exported `.olean` proof terms
+        # back through the kernel with no elaborator, so a metaprogram that
+        # forged a term cannot survive it. It replays proof declarations only: a
+        # definition whose runtime behaviour differs under `@[implemented_by]`
+        # is not detected here, because the compiled code is not what this step
+        # checks. The four roots are the libraries whose certificates the
+        # Rust checkers consume. Measured end to end on an arm64 laptop after
+        # a `lake build`: OOCert 4m13s, Shacl.All 49s, Dl 59s, Fol 59s (6m59s
+        # total, all exit 0); 20 minutes is slack for a cold ubuntu runner,
+        # not a measured limit.
+        working-directory: lean
+        timeout-minutes: 20
+        run: |
+          lake env leanchecker --fresh OOCert
+          lake env leanchecker --fresh Shacl.All
+          lake env leanchecker --fresh Dl
+          lake env leanchecker --fresh Fol
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: 1.99.1

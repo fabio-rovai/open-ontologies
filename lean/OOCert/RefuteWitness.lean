@@ -1279,4 +1279,49 @@ theorem the_old_verdict_does_not_notice_over_w3c : ¬ W3CEntails graze rJunk := 
 #guard_msgs in
 #print axioms the_old_verdict_does_not_notice_over_w3c
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'OOCert.Der_entails' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Der_entails
+
+/-- info: 'OOCert.rejects_an_unasserted_axiom' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_an_unasserted_axiom
+
+/-- info: 'OOCert.rejects_a_predicate_that_is_not_disjointWith' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_predicate_that_is_not_disjointWith
+
+/-- info: 'OOCert.rejects_two_different_individuals' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_two_different_individuals
+
+/-- info: 'OOCert.rejects_a_forged_derivation_prefix' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_forged_derivation_prefix
+
+/-- info: 'OOCert.rejects_a_premise_that_was_never_derived' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_premise_that_was_never_derived
+
+/-- info: 'OOCert.rejects_premises_in_the_wrong_order' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_premises_in_the_wrong_order
+
+/-- info: 'OOCert.the_checker_rejects_the_attempt_on_the_consistent_graph' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms the_checker_rejects_the_attempt_on_the_consistent_graph
+
+/-- info: 'OOCert.an_ordinary_certificate_is_worthless_over_the_refuted_graph' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms an_ordinary_certificate_is_worthless_over_the_refuted_graph
+
+/-- info: 'OOCert.feed_is_not_refuted_via_the_w3c_model' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms feed_is_not_refuted_via_the_w3c_model
+
 end OOCert

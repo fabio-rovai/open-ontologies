@@ -217,4 +217,13 @@ theorem no_model_of_check {A : List Axiom} {t : Cert} (h : check A t [] = true) 
     ¬ Satisfiable A :=
   no_finite_model_of_unsatisfiable (unsatisfiable_of_check h)
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'Dl.no_model_of_check' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms no_model_of_check
+
 end Dl

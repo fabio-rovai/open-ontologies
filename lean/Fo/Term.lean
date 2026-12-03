@@ -138,4 +138,27 @@ theorem evalTs_applyTs {α : Type} (M : Struct α) (ρ : Env α) (σ : Subst) :
     rw [evalT_applyT M ρ σ t, evalTs_applyTs M ρ σ ts]
 end
 
+/-! ## Axioms, pinned
+
+Each pin below is the footprint its theorem actually has: some subset of propositional
+extensionality, choice and quotient soundness, all three from the Lean core. A `sorry` or a
+`native_decide` in any theorem pinned below, or in anything its proof reaches, changes one of
+these lines and the build fails. -/
+
+/-- info: 'Fo.Term.eq_of_beq' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Term.eq_of_beq
+
+/-- info: 'Fo.Term.eqs_of_beqs' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Term.eqs_of_beqs
+
+/-- info: 'Fo.evalT_applyT' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms evalT_applyT
+
+/-- info: 'Fo.evalTs_applyTs' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms evalTs_applyTs
+
 end Fo

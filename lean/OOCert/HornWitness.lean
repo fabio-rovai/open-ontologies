@@ -298,4 +298,81 @@ theorem demo_not_everything_entailed : ¬ EntailsR demoG demoR ⟨uA, uGp, uB⟩
 #guard_msgs in
 #print axioms demo_not_everything_entailed
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'OOCert.rejects_wrong_conclusion' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_wrong_conclusion
+
+/-- info: 'OOCert.rejects_scrambled_premise_order' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_scrambled_premise_order
+
+/-- info: 'OOCert.rejects_unknown_rule_index' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_unknown_rule_index
+
+/-- info: 'OOCert.rejects_unknown_premise' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_unknown_premise
+
+/-- info: 'OOCert.rejects_duplicate_binding_key' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_duplicate_binding_key
+
+/-- info: 'OOCert.rejects_binding_that_omits_a_rule_variable' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_binding_that_omits_a_rule_variable
+
+/-- info: 'OOCert.accepts_a_binding_for_a_variable_the_rule_never_mentions' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms accepts_a_binding_for_a_variable_the_rule_never_mentions
+
+/-- info: 'OOCert.the_repair_is_accepted' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms the_repair_is_accepted
+
+/-- info: 'OOCert.dupBind_is_dupKey_binds' does not depend on any axioms -/
+#guard_msgs in
+#print axioms dupBind_is_dupKey_binds
+
+/-- info: 'OOCert.dupBind_covers_the_rule' does not depend on any axioms -/
+#guard_msgs in
+#print axioms dupBind_covers_the_rule
+
+/-- info: 'OOCert.dupBind_is_not_wellFormed' does not depend on any axioms -/
+#guard_msgs in
+#print axioms dupBind_is_not_wellFormed
+
+/-- info: 'OOCert.no_substitution_extends_a_duplicate_key' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms no_substitution_extends_a_duplicate_key
+
+/-- info: 'OOCert.substOf_meets_the_demands_of_a_distinct_binding' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms substOf_meets_the_demands_of_a_distinct_binding
+
+/-- info: 'OOCert.partialBind_is_not_wellFormed' does not depend on any axioms -/
+#guard_msgs in
+#print axioms partialBind_is_not_wellFormed
+
+/-- info: 'OOCert.partialBind_keys_are_distinct' does not depend on any axioms -/
+#guard_msgs in
+#print axioms partialBind_keys_are_distinct
+
+/-- info: 'OOCert.otherExt_meets_the_demands' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms otherExt_meets_the_demands
+
+/-- info: 'OOCert.substOf_meets_the_demands' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms substOf_meets_the_demands
+
+/-- info: 'OOCert.two_extensions_of_an_uncovered_binding_disagree' does not depend on any axioms -/
+#guard_msgs in
+#print axioms two_extensions_of_an_uncovered_binding_disagree
+
 end OOCert

@@ -33,7 +33,7 @@ about the file we gave it. The addendum to decision 0005 draws the new line.
 | Rocq 9.2 | Proof assistant | Built, as an independent THIRD formalisation of the Horn layer only. It disagreed with the Lean too, about what a line is. Below. |
 | Dedukti, Lambdapi | Logical framework | Declined twice, for portability and for re-checking. Reasons below. |
 | lean4export, nanoda | Lean export and external checker | Investigated, RUN, not adopted. `docs/independent-rechecking.md`. |
-| leanchecker | Ships in the Lean toolchain | Passes here. Not in CI yet. Not an external verifier. |
+| leanchecker | Ships in the Lean toolchain | Passes here, and runs in CI on four roots since R4. Not an external verifier. |
 | Duper, lean-smt | Lean automation | Declined. Both require Mathlib. |
 | Aeneas with Charon | Rust to Lean | Declined. Subset does not contain this codebase. |
 | Verus, Creusot, Prusti | Rust verification | Declined. Each needs the code rewritten in its subset. |

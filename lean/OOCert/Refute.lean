@@ -804,4 +804,35 @@ the safe direction; a longer one is the alarm. -/
 #guard_msgs in
 #print axioms joint_model_of_closure
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'OOCert.herbrandP_iext' does not depend on any axioms -/
+#guard_msgs in
+#print axioms herbrandP_iext
+
+/-- info: 'OOCert.herbrandP_sat' does not depend on any axioms -/
+#guard_msgs in
+#print axioms herbrandP_sat
+
+/-- info: 'OOCert.herbrandP_cext' does not depend on any axioms -/
+#guard_msgs in
+#print axioms herbrandP_cext
+
+/-- info: 'OOCert.herbrandL_sat' does not depend on any axioms -/
+#guard_msgs in
+#print axioms herbrandL_sat
+
+/-- info: 'OOCert.herbrandL_cext' does not depend on any axioms -/
+#guard_msgs in
+#print axioms herbrandL_cext
+
+/-! One more theorem of this file, pinned the same way. -/
+
+/-- info: 'OOCert.RModel.model' does not depend on any axioms -/
+#guard_msgs in
+#print axioms RModel.model
+
 end OOCert

@@ -243,8 +243,9 @@ def mixSteps : List MStep := [.builtin mixIntStep, .horn mixHornStep]
 /-! The two facts are stated per step rather than through `checkCertM`, because
 `checkCertM` carries its derived set in a `Std.HashSet` and `Triple`'s hash runs
 through `String.hash`, which is opaque to the kernel. `decide` therefore cannot
-evaluate it, and `native_decide` is not available here: it would add
-`Lean.ofReduceBool` to the trust surface. `checkCertM` itself is exercised at
+evaluate it, and `native_decide` is not available here: it would add the
+per-declaration axiom `<theorem>._native.native_decide.ax_1_1` to the trust
+surface. `checkCertM` itself is exercised at
 run time, by `tests/lean_mixed_certificate_test.rs`. -/
 
 def mixInG : Triple → Bool := fun t => decide (t ∈ mixG)
@@ -768,5 +769,42 @@ As `Soundness.lean`, `Horn.lean` and `Witness.lean` pin theirs. A `sorry`, or a
 /-- info: 'OOCert.mix_relative_is_not_everything' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms mix_relative_is_not_everything
+
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'OOCert.rejects_a_forged_builtin_conclusion' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_forged_builtin_conclusion
+
+/-- info: 'OOCert.rejects_a_list_that_was_not_asserted' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_list_that_was_not_asserted
+
+/-- info: 'OOCert.rejects_a_forged_horn_conclusion' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_forged_horn_conclusion
+
+/-- info: 'OOCert.rejects_an_unknown_rule_index' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_an_unknown_rule_index
+
+/-- info: 'OOCert.rejects_a_binding_that_does_not_instantiate_the_body' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_binding_that_does_not_instantiate_the_body
+
+/-- info: 'OOCert.rejects_a_horn_step_before_the_builtin_step_it_needs' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_horn_step_before_the_builtin_step_it_needs
+
+/-- info: 'OOCert.mix_rules_are_satisfiable' does not depend on any axioms -/
+#guard_msgs in
+#print axioms mix_rules_are_satisfiable
+
+/-- info: 'OOCert.mix_earns_only_the_relative_verdict' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms mix_earns_only_the_relative_verdict
 
 end OOCert

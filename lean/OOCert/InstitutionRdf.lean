@@ -385,4 +385,13 @@ theorem simple_entailment_is_rl_entailment {S : Sig} {Γ : List (Sen S)} {φ : S
 
 end Rdf
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'OOCert.Rdf.reduct_sat' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Rdf.reduct_sat
+
 end OOCert

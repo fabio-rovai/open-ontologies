@@ -44,7 +44,7 @@ def refutation : Refutation :=
 #guard_msgs in #eval check F refutation
 
 /-- The clause set has no model, over any carrier. -/
-theorem F_unsat : Unsat F := unsat_of_check (p := refutation) (by native_decide)
+theorem F_unsat : Unsat F := unsat_of_check (p := refutation) (by decide)
 
 /-! ## Forgeries
 
@@ -100,5 +100,20 @@ theorem no_refutation_of_a_satisfiable_set (prf : Refutation) :
     · have : q = (2, [Pa]) := by simpa using hin
       subst this
       exact ⟨Pa, by simp, trivial⟩
+
+/-! ## Axioms, pinned
+
+Each pin below is the footprint its theorem actually has: some subset of propositional
+extensionality, choice and quotient soundness, all three from the Lean core. A `sorry` or a
+`native_decide` in any theorem pinned below, or in anything its proof reaches, changes one of
+these lines and the build fails. -/
+
+/-- info: 'Fo.F_unsat' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms F_unsat
+
+/-- info: 'Fo.no_refutation_of_a_satisfiable_set' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms no_refutation_of_a_satisfiable_set
 
 end Fo
