@@ -108,6 +108,695 @@ impl ShaclReport {
     }
 }
 
+struct PropertyEvalCtx<'a> {
+    graph: &'a Arc<GraphStore>,
+    scope: &'a ReadScope,
+    shapes_store: &'a Store,
+    shape_iri: String,
+    focus_pattern: &'a str,
+    violations: &'a mut Vec<serde_json::Value>,
+    skipped: &'a mut Vec<serde_json::Value>,
+    path_forms: &'a mut HashMap<String, serde_json::Value>,
+    not_clauses: &'a HashMap<String, Vec<String>>,
+    in_alternatives: &'a HashMap<String, Vec<String>>,
+    or_alternatives: &'a HashMap<String, Vec<String>>,
+    provenance_var: Option<&'a str>,
+}
+
+/// Evaluate the property-shape constraints carried by one `sh:property` row.
+/// The root property loop and the nested `sh:property` traversal both call
+/// this, so a constraint is evaluated in exactly one place and reports the
+/// same wording at every nesting depth.
+fn evaluate_property_shape(
+    ctx: &mut PropertyEvalCtx<'_>,
+    prop: &HashMap<String, String>,
+) -> anyhow::Result<()> {
+    let fp = ctx.focus_pattern;
+    // Identifies THIS property shape among any that share its path.
+    // sh:or, sh:in and sh:not are collected per shape and looked up
+    // by this term; keying them by path merged sibling blocks into
+    // one and returned a clean run over data that broke both.
+    let prop_key = prop.get("prop").cloned();
+    // The shape that carries these constraints, for `source_shape`.
+    // A blank property shape reports its blank label, which is what
+    // pyshacl does and is still more identity than collapsing every
+    // sibling onto the node shape's IRI.
+    let constraint_shape = prop_key.clone().unwrap_or_else(|| ctx.shape_iri.clone());
+    let raw_path = match prop.get("path") {
+        Some(p) => strip_angle_brackets(p),
+        None => return Ok(()),
+    };
+
+    // sh:path is resolved by walking the path node the shapes
+    // ctx.graph actually holds, so every SHACL 2.3.1 form is a SPARQL
+    // property path here: predicate, inverse, sequence,
+    // alternative, and the three repetition forms. What is
+    // refused is refused by the resolver with the reason it could
+    // not be read, and reaches `skipped_constraints`, which
+    // suppresses the verdict. A path this validator cannot
+    // translate must not be silently read as a direct edge or as
+    // a clean pass; the W3C `strange` cases are exactly that
+    // failure, where a sequence node also carried sh:inversePath
+    // and the old predicate test read the inverse alone.
+    let path = match PathResolver::new(ctx.shapes_store)
+        .resolve(&raw_path)
+        .map_err(|e| e.to_string())
+    {
+        Ok(p) => p,
+        Err(reason) => {
+            ctx.skipped.push(serde_json::json!({
+                "shape": strip_angle_brackets(&ctx.shape_iri),
+                "path": raw_path,
+                "reason": format!("unsupported property path: {reason}"),
+            }));
+            return Ok(());
+        }
+    };
+    ctx.path_forms.insert(path.display(), path.rdf_json());
+    let (path, path_expr) = (path.display(), path.sparql());
+
+    let message = prop
+        .get("message")
+        .map(|m| strip_quotes(m))
+        .unwrap_or_default();
+
+    // sh:severity, defaulting to sh:Violation per the SHACL spec.
+    let severity = prop
+        .get("severity")
+        .map(|s| severity_name(s))
+        .unwrap_or_else(|| "Violation".to_string());
+    let rdf = RdfTerms::new(
+        prop.get("severity").cloned(),
+        prop.get("message").cloned().filter(|_| !message.is_empty()),
+    );
+
+    // sh:minCount. A bound that is not a non-negative integer is
+    // recorded as ctx.skipped, as sh:minLength is. It used to read as 0
+    // through `unwrap_or(0)`, so `sh:minCount "one"` ran no check and
+    // a node with no value came back `conforms: true` (#321).
+    // A bound of 0 holds of every focus node, so no query is run.
+    if let Some(min_count) = prop
+        .get("minCount")
+        .and_then(|raw| count_bound(raw, "minCount", &ctx.shape_iri, Some(&path), ctx.skipped))
+        .filter(|&n| n > 0)
+    {
+        let query = format!(
+            r#"SELECT ?focus (COUNT(DISTINCT ?val) AS ?cnt) WHERE {{
+                {fp}
+                OPTIONAL {{ ?focus {path_expr} ?val }}
+            }} GROUP BY ?focus HAVING (COUNT(DISTINCT ?val) < {min_count})"#
+        );
+        let results = graph_sparql_select(ctx.graph, ctx.scope, &query)?;
+        for row in &results {
+            if let Some(focus) = row.get("focus") {
+                let msg = if message.is_empty() {
+                    format!(
+                        "Property <{}> has fewer than {} values",
+                        path, min_count
+                    )
+                } else {
+                    message.clone()
+                };
+                ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                    "severity": severity,
+                    "focus_node": strip_angle_brackets(focus),
+                    "path": path,
+                    "constraint": "minCount",
+                    "message": msg,
+                })));
+            }
+        }
+    }
+
+    // sh:maxCount. The old fallback was `u64::MAX`, a bound no count
+    // reaches, so `sh:maxCount -1` never fired (#321).
+    if let Some(max_count) = prop
+        .get("maxCount")
+        .and_then(|raw| count_bound(raw, "maxCount", &ctx.shape_iri, Some(&path), ctx.skipped))
+    {
+        let query = format!(
+            r#"SELECT ?focus (COUNT(DISTINCT ?val) AS ?cnt) WHERE {{
+                {fp}
+                ?focus {path_expr} ?val .
+            }} GROUP BY ?focus HAVING (COUNT(DISTINCT ?val) > {max_count})"#
+        );
+        let results = graph_sparql_select(ctx.graph, ctx.scope, &query)?;
+        for row in &results {
+            if let Some(focus) = row.get("focus") {
+                let msg = if message.is_empty() {
+                    format!(
+                        "Property <{}> has more than {} values",
+                        path, max_count
+                    )
+                } else {
+                    message.clone()
+                };
+                ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                    "severity": severity,
+                    "focus_node": strip_angle_brackets(focus),
+                    "path": path,
+                    "constraint": "maxCount",
+                    "message": msg,
+                })));
+            }
+        }
+    }
+
+    // sh:class. Every value node must be a SHACL instance of the class,
+    // which the specification defines as reachable by rdf:type followed by
+    // zero or more rdfs:subClassOf steps. A literal is never a SHACL
+    // instance of anything, and the anti-join below excludes literals for
+    // free because a literal cannot appear in subject position.
+    if let Some(cls_str) = prop.get("class") {
+        let cls = strip_angle_brackets(cls_str);
+        let projection = match ctx.provenance_var {
+            Some(v) => format!("?{v} ?focus ?val"),
+            None => "?focus ?val".to_string(),
+        };
+        let query = format!(
+            r#"SELECT DISTINCT {projection} WHERE {{
+                {{ {fp} }}
+                ?focus {path_expr} ?val .
+                FILTER NOT EXISTS {{
+                    ?val <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>/<http://www.w3.org/2000/01/rdf-schema#subClassOf>* <{cls}> .
+                }}
+            }}"#
+        );
+        let results = graph_sparql_select(ctx.graph, ctx.scope, &query)?;
+        for row in &results {
+            if let Some(focus) = row.get("focus") {
+                let msg = if message.is_empty() {
+                    format!("Value is not a SHACL instance of <{}>", cls)
+                } else {
+                    message.clone()
+                };
+                ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                    "severity": severity,
+                    "focus_node": strip_angle_brackets(focus),
+                    "value": row.get("val").map(|v| strip_angle_brackets(v)),
+                    "path": path,
+                    "constraint": "class",
+                    "message": msg,
+                })));
+            }
+        }
+    }
+
+    // sh:datatype
+    if let Some(dt_str) = prop.get("datatype") {
+        let dt = strip_angle_brackets(dt_str);
+        // One evaluator gave two answers to one constraint. SHACL
+        // 4.1.2 makes a literal whose lexical form is outside its
+        // datatype's lexical space a violation, `DATATYPE()` alone
+        // cannot see that, and `datatype_conforms` is the helper that
+        // can. The node-shape path above has spliced it in since it
+        // was written; this path never did. Measured over one
+        // store: `"aldi"^^xsd:integer` and `"31/02/2026"^^xsd:date`
+        // each reported one violation through a node shape and
+        // `conforms: true` through `sh:property`, so which answer a
+        // shapes ctx.graph got was decided by where its author wrote
+        // the constraint.
+        //
+        // This closed the divergence and, at the time, NOT the
+        // wider gap: the date regex was syntactic, so
+        // `"2026-02-31"^^xsd:date` matched it and a day that does
+        // not exist conformed on both paths. That is engine defect
+        // E1 and it is closed now. For `xsd:date` and
+        // `xsd:dateTime` the regex IS the calendar, leap years
+        // included (`CALENDAR_DATE`), so it judges the form the way
+        // `parseDateBody` in `lean/Shacl/Term.lean` does, and
+        // because it lives in `datatype_conforms` every site that
+        // asks the datatype question asks it in the same words. See
+        // decision 0018.
+        //
+        // The filter is the negation of `datatype_conforms`, which
+        // cannot be a type error. `DATATYPE(?val) != <dt>` was one
+        // for an IRI or blank-node value, and FILTER drops a row
+        // whose test errors, so a value that is not a literal at
+        // all passed `sh:datatype` here (#333).
+        let conforms = datatype_conforms(&dt, "val");
+        let query = format!(
+            r#"SELECT DISTINCT ?focus ?val WHERE {{
+                {fp}
+                ?focus {path_expr} ?val .
+                FILTER(!{conforms})
+            }}"#
+        );
+        let results = graph_sparql_select(ctx.graph, ctx.scope, &query)?;
+        for row in &results {
+            if let Some(focus) = row.get("focus") {
+                let msg = if message.is_empty() {
+                    format!(
+                        "Value does not have datatype <{}>",
+                        dt
+                    )
+                } else {
+                    message.clone()
+                };
+                ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                    "severity": severity,
+                    "focus_node": strip_angle_brackets(focus),
+                    "value": row.get("val").map(|v| strip_angle_brackets(v)),
+                    "path": path,
+                    "constraint": "datatype",
+                    "message": msg,
+                })));
+            }
+        }
+    }
+
+    // sh:pattern (regex over the string form of each value node,
+    // per SHACL; `sh:flags` is not supported and simply absent
+    // from real-world shapes we have seen so far).
+    if let Some(pattern_raw) = prop.get("pattern") {
+        let pattern = strip_quotes(pattern_raw);
+        let escaped = pattern.replace('\\', "\\\\").replace('"', "\\\"");
+        let query = format!(
+            r#"SELECT DISTINCT ?focus ?val WHERE {{
+                {fp}
+                ?focus {path_expr} ?val .
+                FILTER(!REGEX(STR(?val), "{escaped}"))
+            }}"#
+        );
+        let results = graph_sparql_select(ctx.graph, ctx.scope, &query)?;
+        for row in &results {
+            if let Some(focus) = row.get("focus") {
+                let msg = if message.is_empty() {
+                    format!("Value does not match pattern {}", pattern)
+                } else {
+                    message.clone()
+                };
+                ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                    "severity": severity,
+                    "focus_node": strip_angle_brackets(focus),
+                    "value": row.get("val").map(|v| strip_angle_brackets(v)),
+                    "path": path,
+                    "constraint": "pattern",
+                    "message": msg,
+                })));
+            }
+        }
+    }
+
+    // sh:or over a property shape: each value on the path must
+    // satisfy at least one member of the list. The alternatives were
+    // collected for this shape above and are keyed by path.
+    //
+    // The general form nests arbitrary shapes and is not attempted.
+    // What is evaluated is the form that occurs in practice, a list
+    // of leaf alternatives each carrying exactly one of sh:datatype,
+    // sh:class or sh:hasValue. The motivating case is a date recorded
+    // at day, month or year precision: three sh:datatype members that
+    // no single constraint can express. A list containing any other
+    // form was sent to `ctx.skipped` above rather than evaluated, because
+    // a disjunction evaluated over only the alternatives that happened
+    // to be understood is not the disjunction that was written, and
+    // would report a violation for a value the shape permits.
+    if let Some(clauses) = prop_key.as_ref().and_then(|k| ctx.or_alternatives.get(k)) {
+        let disjunction = clauses.join(" || ");
+        let query = format!(
+            r#"SELECT DISTINCT ?focus ?val WHERE {{
+                {fp}
+                ?focus {path_expr} ?val .
+                FILTER(!({disjunction}))
+            }}"#
+        );
+        let results = graph_sparql_select(ctx.graph, ctx.scope, &query)?;
+        for row in &results {
+            if let Some(focus) = row.get("focus") {
+                let msg = if message.is_empty() {
+                    "Value satisfies none of the sh:or alternatives".to_string()
+                } else {
+                    message.clone()
+                };
+                ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                    "severity": severity,
+                    "focus_node": strip_angle_brackets(focus),
+                    "value": row.get("val").map(|v| strip_angle_brackets(v)),
+                    "path": path,
+                    "constraint": "or",
+                    "message": msg,
+                })));
+            }
+        }
+    }
+
+    // sh:minLength / sh:maxLength over the string form of each value
+    // node. SHACL measures the lexical form of a literal and the
+    // string of an IRI, and makes a blank node a violation of either
+    // bound because it has no string form to measure. Both bounds are
+    // inclusive.
+    for (key, constraint, cmp, wording) in [
+        ("minLength", "minLength", "<", "shorter than"),
+        ("maxLength", "maxLength", ">", "longer than"),
+    ] {
+        let Some(bound_raw) = prop.get(key) else {
+            continue;
+        };
+        let Ok(bound) = strip_quotes(bound_raw).parse::<u64>() else {
+            ctx.skipped.push(serde_json::json!({
+                "shape": strip_angle_brackets(&ctx.shape_iri),
+                "constraint": format!("sh:{constraint}"),
+                "path": path,
+                "reason": "bound is not a non-negative integer; it was not evaluated",
+            }));
+            continue;
+        };
+        let query = format!(
+            r#"SELECT DISTINCT ?focus ?val WHERE {{
+                {fp}
+                ?focus {path_expr} ?val .
+                FILTER(isBlank(?val) || STRLEN(STR(?val)) {cmp} {bound})
+            }}"#
+        );
+        for row in &graph_sparql_select(ctx.graph, ctx.scope, &query)? {
+            if let Some(focus) = row.get("focus") {
+                let msg = if message.is_empty() {
+                    format!("Value is {wording} {bound} characters")
+                } else {
+                    message.clone()
+                };
+                ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                    "severity": severity,
+                    "focus_node": strip_angle_brackets(focus),
+                    "value": row.get("val").map(|v| strip_angle_brackets(v)),
+                    "path": path,
+                    "constraint": constraint,
+                    "message": msg,
+                })));
+            }
+        }
+    }
+
+    // sh:lessThan / sh:lessThanOrEquals compare the values of this
+    // path against the values of another property on the SAME focus
+    // node, which is why they take a predicate and not a value.
+    //
+    // SHACL 4.5.3/4.5.4: one result per failing (focus node,
+    // value node, comparison value) triple — the value node is
+    // `sh:value` and the comparison value has no result field, so
+    // `?otherVal` stays in the projection even though the report
+    // cannot show it. DISTINCT over (focus, val) alone would
+    // collapse a value node failing against two comparison values
+    // into one result, which is why lessThan-002 (1,2 against
+    // "a","b") is four results and not two.
+    //
+    // A pair that cannot be ordered (comparing a string to an
+    // integer) makes the SPARQL comparison an error rather than
+    // false. SHACL does not say an errored comparison is a pass, and
+    // a bare `FILTER(!(?val < ?otherVal))` dropped it, so such a
+    // pair went unreported and the shape came back clean. Wrapping
+    // the satisfying comparison in COALESCE(_, false) — the same
+    // template the inclusive/exclusive bounds below use — makes an
+    // errored comparison "does not return true", which is a
+    // violation.
+    for (key, constraint, ok_cmp) in [
+        ("lessThan", "lessThan", "<"),
+        ("lessThanOrEquals", "lessThanOrEquals", "<="),
+    ] {
+        let Some(other_raw) = prop.get(key) else {
+            continue;
+        };
+        let other = strip_angle_brackets(other_raw);
+        let query = format!(
+            r#"SELECT DISTINCT ?focus ?val ?otherVal WHERE {{
+                {fp}
+                ?focus {path_expr} ?val .
+                ?focus <{other}> ?otherVal .
+                FILTER(!COALESCE(?val {ok_cmp} ?otherVal, false))
+            }}"#
+        );
+        for row in &graph_sparql_select(ctx.graph, ctx.scope, &query)? {
+            if let Some(focus) = row.get("focus") {
+                let msg = if message.is_empty() {
+                    format!("Value is not {ok_cmp} the value of <{other}>")
+                } else {
+                    message.clone()
+                };
+                ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                    "severity": severity,
+                    "focus_node": strip_angle_brackets(focus),
+                    "value": row.get("val").map(|v| strip_angle_brackets(v)),
+                    "path": path,
+                    "constraint": constraint,
+                    "message": msg,
+                })));
+            }
+        }
+    }
+
+    // sh:node: every value on the path must conform to another
+    // node shape. The referenced shape is compiled into a boolean
+    // expression over the value node; if any part of it cannot be
+    // compiled the whole constraint is recorded as unevaluated,
+    // because a half-checked nested shape reads as a clean one.
+    //
+    // SHACL 4.7.1 pairs each violation with the value node that
+    // failed the referenced shape, so `?nodeval` is projected and
+    // emitted as `sh:value`. It was selected but not projected in
+    // the report before: one result per (focus, value) pair is
+    // what the specification asks for, and two values failing the
+    // same nested shape is two results, not one.
+    if let Some(node_ref) = prop.get("node") {
+        match compile_node_shape(ctx.shapes_store, node_ref.trim(), "nodeval", 0) {
+            Some(expr) => {
+                let query = format!(
+                    r#"SELECT DISTINCT ?focus ?nodeval WHERE {{
+                        {fp}
+                        ?focus {path_expr} ?nodeval .
+                        FILTER(!({expr}))
+                    }}"#
+                );
+                for row in &graph_sparql_select(ctx.graph, ctx.scope, &query)? {
+                    if let Some(focus) = row.get("focus") {
+                        let msg = if message.is_empty() {
+                            format!(
+                                "Value does not conform to <{}>",
+                                strip_angle_brackets(node_ref)
+                            )
+                        } else {
+                            message.clone()
+                        };
+                        ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                            "severity": severity,
+                            "focus_node": strip_angle_brackets(focus),
+                            "value": row.get("nodeval").map(|v| strip_angle_brackets(v)),
+                            "path": path,
+                            "constraint": "node",
+                            "message": msg,
+                        })));
+                    }
+                }
+            }
+            None => ctx.skipped.push(serde_json::json!({
+                "shape": strip_angle_brackets(&ctx.shape_iri),
+                "constraint": "sh:node",
+                "path": path,
+                "node_shape": strip_angle_brackets(node_ref),
+                "reason": "the referenced shape uses a form that cannot be compiled, \
+                           or nests deeper than the bound; it was not evaluated",
+            })),
+        }
+    }
+
+    // sh:not: no value on the path may satisfy the nested shape.
+    // The clauses were collected for this shape above and keyed by
+    // path; a value matching one of them is the violation, which is
+    // the sh:or filter with the negation removed rather than added.
+    if let Some(clauses) = prop_key.as_ref().and_then(|k| ctx.not_clauses.get(k)) {
+        let conjunction = clauses.join(" && ");
+        let query = format!(
+            r#"SELECT DISTINCT ?focus ?val WHERE {{
+                {fp}
+                ?focus {path_expr} ?val .
+                FILTER({conjunction})
+            }}"#
+        );
+        let results = graph_sparql_select(ctx.graph, ctx.scope, &query)?;
+        for row in &results {
+            if let Some(focus) = row.get("focus") {
+                let msg = if message.is_empty() {
+                    "Value satisfies a shape forbidden by sh:not".to_string()
+                } else {
+                    message.clone()
+                };
+                ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                    "severity": severity,
+                    "focus_node": strip_angle_brackets(focus),
+                    "value": row.get("val").map(|v| strip_angle_brackets(v)),
+                    "path": path,
+                    "constraint": "not",
+                    "message": msg,
+                })));
+            }
+        }
+    }
+
+    // sh:in: the value must be one of an enumerated list of terms.
+    // Members arrive from the shapes store in N-Triples form, which is
+    // valid SPARQL as written, so no term needs rebuilding.
+    if let Some(members) = prop_key.as_ref().and_then(|k| ctx.in_alternatives.get(k)) {
+        let list = members.join(", ");
+        let query = format!(
+            r#"SELECT DISTINCT ?focus ?val WHERE {{
+                {fp}
+                ?focus {path_expr} ?val .
+                FILTER(?val NOT IN ({list}))
+            }}"#
+        );
+        let results = graph_sparql_select(ctx.graph, ctx.scope, &query)?;
+        for row in &results {
+            if let Some(focus) = row.get("focus") {
+                let msg = if message.is_empty() {
+                    "Value is not one of the permitted sh:in terms".to_string()
+                } else {
+                    message.clone()
+                };
+                ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                    "severity": severity,
+                    "focus_node": strip_angle_brackets(focus),
+                    "value": row.get("val").map(|v| strip_angle_brackets(v)),
+                    "path": path,
+                    "constraint": "in",
+                    "message": msg,
+                })));
+            }
+        }
+    }
+
+    // sh:nodeKind. A node kind this implementation does not recognise
+    // reaches ctx.skipped rather than passing: an unrecognised kind is not
+    // a satisfied one.
+    if let Some(nk_raw) = prop.get("nodeKind") {
+        let nk = strip_angle_brackets(nk_raw);
+        let kind = nk.rsplit('#').next().unwrap_or_default();
+        let test = match kind {
+            "IRI" => Some("isIRI(?val)".to_string()),
+            "Literal" => Some("isLiteral(?val)".to_string()),
+            "BlankNode" => Some("isBlank(?val)".to_string()),
+            "BlankNodeOrIRI" => Some("(isBlank(?val) || isIRI(?val))".to_string()),
+            "IRIOrLiteral" => Some("(isIRI(?val) || isLiteral(?val))".to_string()),
+            "BlankNodeOrLiteral" => {
+                Some("(isBlank(?val) || isLiteral(?val))".to_string())
+            }
+            _ => None,
+        };
+        match test {
+            Some(t) => {
+                let query = format!(
+                    r#"SELECT DISTINCT ?focus ?val WHERE {{
+                        {fp}
+                        ?focus {path_expr} ?val .
+                        FILTER(!{t})
+                    }}"#
+                );
+                let results = graph_sparql_select(ctx.graph, ctx.scope, &query)?;
+                for row in &results {
+                    if let Some(focus) = row.get("focus") {
+                        let msg = if message.is_empty() {
+                            format!("Value is not of node kind {}", kind)
+                        } else {
+                            message.clone()
+                        };
+                        ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                            "severity": severity,
+                            "focus_node": strip_angle_brackets(focus),
+                            "value": row.get("val").map(|v| strip_angle_brackets(v)),
+                            "path": path,
+                            "constraint": "nodeKind",
+                            "message": msg,
+                        })));
+                    }
+                }
+            }
+            None => ctx.skipped.push(serde_json::json!({
+                "shape": strip_angle_brackets(&ctx.shape_iri),
+                "constraint": "sh:nodeKind",
+                "path": path,
+                "reason": "node kind not recognised; it was not evaluated",
+            })),
+        }
+    }
+
+    // sh:hasValue: every focus node must carry the exact term at
+    // least once on the path. The term arrives from the shapes
+    // store in N-Triples form (`<iri>` or `"lit"^^<dt>`), which is
+    // valid SPARQL as-is.
+    if let Some(has_value_term) = prop.get("hasValue") {
+        let term = has_value_term.trim();
+        let query = format!(
+            r#"SELECT ?focus WHERE {{
+                {fp}
+                FILTER NOT EXISTS {{ ?focus {path_expr} {term} }}
+            }}"#
+        );
+        let results = graph_sparql_select(ctx.graph, ctx.scope, &query)?;
+        for row in &results {
+            if let Some(focus) = row.get("focus") {
+                let msg = if message.is_empty() {
+                    format!("Required value {} is not present", term)
+                } else {
+                    message.clone()
+                };
+                ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                    "severity": severity,
+                    "focus_node": strip_angle_brackets(focus),
+                    "path": path,
+                    "constraint": "hasValue",
+                    "message": msg,
+                })));
+            }
+        }
+    }
+
+    // sh:minInclusive, sh:maxInclusive, sh:minExclusive and
+    // sh:maxExclusive. SHACL 4.3.1-4.3.4: a value node is a violation
+    // wherever the SATISFYING comparison does not return true. A type
+    // error (a string or date against a numeric bound) and NaN both
+    // "do not return true", so they are ctx.violations, not passes. We flag
+    // on the negated satisfying comparison wrapped in COALESCE(_, false):
+    // an errored comparison collapses to false, whose negation flags it,
+    // instead of an affirmative FILTER silently dropping the row. The
+    // bound arrives from the shapes store in N-Triples form, valid SPARQL
+    // as-is, exactly as for sh:hasValue above.
+    for (key, satisfy_op, label) in [
+        ("minInclusive", ">=", "sh:minInclusive"),
+        ("maxInclusive", "<=", "sh:maxInclusive"),
+        ("minExclusive", ">", "sh:minExclusive"),
+        ("maxExclusive", "<", "sh:maxExclusive"),
+    ] {
+        if let Some(bound_raw) = prop.get(key) {
+            let bound = bound_raw.trim();
+            let query = format!(
+                r#"SELECT DISTINCT ?focus ?val WHERE {{
+                    {fp}
+                    ?focus {path_expr} ?val .
+                    FILTER(!COALESCE(?val {satisfy_op} {bound}, false))
+                }}"#
+            );
+            let results = graph_sparql_select(ctx.graph, ctx.scope, &query)?;
+            for row in &results {
+                if let Some(focus) = row.get("focus") {
+                    let msg = if message.is_empty() {
+                        format!("Value violates {} {}", label, bound)
+                    } else {
+                        message.clone()
+                    };
+                    ctx.violations.push(attribute(&constraint_shape, &ctx.shape_iri, &rdf, serde_json::json!({
+                        "severity": severity,
+                        "focus_node": strip_angle_brackets(focus),
+                        "value": row.get("val").map(|v| strip_angle_brackets(v)),
+                        "path": path,
+                        "constraint": key,
+                        "message": msg,
+                    })));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 impl ShaclValidator {
     /// Validate the data in `graph` against SHACL shapes (inline Turtle).
     /// Returns a JSON report: `{conforms, violation_count, violations[]}`.
@@ -1382,664 +2071,21 @@ impl ShaclValidator {
 
             // 4. For each constraint, run SPARQL queries against the main graph
             for prop in &props {
-                // Identifies THIS property shape among any that share its path.
-                // sh:or, sh:in and sh:not are collected per shape and looked up
-                // by this term; keying them by path merged sibling blocks into
-                // one and returned a clean run over data that broke both.
-                let prop_key = prop.get("prop").cloned();
-                // The shape that carries these constraints, for `source_shape`.
-                // A blank property shape reports its blank label, which is what
-                // pyshacl does and is still more identity than collapsing every
-                // sibling onto the node shape's IRI.
-                let constraint_shape = prop_key.clone().unwrap_or_else(|| shape_iri.clone());
-                let raw_path = match prop.get("path") {
-                    Some(p) => strip_angle_brackets(p),
-                    None => continue,
+                let mut ctx = PropertyEvalCtx {
+                    graph,
+                    scope,
+                    shapes_store: &shapes_store,
+                    shape_iri: shape_iri.clone(),
+                    focus_pattern: &focus_pattern,
+                    violations: &mut violations,
+                    skipped: &mut skipped,
+                    path_forms: &mut path_forms,
+                    not_clauses: &not_clauses,
+                    in_alternatives: &in_alternatives,
+                    or_alternatives: &or_alternatives,
+                    provenance_var: None,
                 };
-
-                // sh:path is resolved by walking the path node the shapes
-                // graph actually holds, so every SHACL 2.3.1 form is a SPARQL
-                // property path here: predicate, inverse, sequence,
-                // alternative, and the three repetition forms. What is
-                // refused is refused by the resolver with the reason it could
-                // not be read, and reaches `skipped_constraints`, which
-                // suppresses the verdict. A path this validator cannot
-                // translate must not be silently read as a direct edge or as
-                // a clean pass; the W3C `strange` cases are exactly that
-                // failure, where a sequence node also carried sh:inversePath
-                // and the old predicate test read the inverse alone.
-                let path = match PathResolver::new(&shapes_store)
-                    .resolve(&raw_path)
-                    .map_err(|e| e.to_string())
-                {
-                    Ok(p) => p,
-                    Err(reason) => {
-                        skipped.push(serde_json::json!({
-                            "shape": strip_angle_brackets(&shape_iri),
-                            "path": raw_path,
-                            "reason": format!("unsupported property path: {reason}"),
-                        }));
-                        continue;
-                    }
-                };
-                path_forms.insert(path.display(), path.rdf_json());
-                let (path, path_expr) = (path.display(), path.sparql());
-
-                let message = prop
-                    .get("message")
-                    .map(|m| strip_quotes(m))
-                    .unwrap_or_default();
-
-                // sh:severity, defaulting to sh:Violation per the SHACL spec.
-                let severity = prop
-                    .get("severity")
-                    .map(|s| severity_name(s))
-                    .unwrap_or_else(|| "Violation".to_string());
-                let rdf = RdfTerms::new(
-                    prop.get("severity").cloned(),
-                    prop.get("message").cloned().filter(|_| !message.is_empty()),
-                );
-
-                // sh:minCount. A bound that is not a non-negative integer is
-                // recorded as skipped, as sh:minLength is. It used to read as 0
-                // through `unwrap_or(0)`, so `sh:minCount "one"` ran no check and
-                // a node with no value came back `conforms: true` (#321).
-                // A bound of 0 holds of every focus node, so no query is run.
-                if let Some(min_count) = prop
-                    .get("minCount")
-                    .and_then(|raw| count_bound(raw, "minCount", &shape_iri, Some(&path), &mut skipped))
-                    .filter(|&n| n > 0)
-                {
-                    let query = format!(
-                        r#"SELECT ?focus (COUNT(DISTINCT ?val) AS ?cnt) WHERE {{
-                            {focus_pattern}
-                            OPTIONAL {{ ?focus {path_expr} ?val }}
-                        }} GROUP BY ?focus HAVING (COUNT(DISTINCT ?val) < {min_count})"#
-                    );
-                    let results = graph_sparql_select(graph, scope, &query)?;
-                    for row in &results {
-                        if let Some(focus) = row.get("focus") {
-                            let msg = if message.is_empty() {
-                                format!(
-                                    "Property <{}> has fewer than {} values",
-                                    path, min_count
-                                )
-                            } else {
-                                message.clone()
-                            };
-                            violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                "severity": severity,
-                                "focus_node": strip_angle_brackets(focus),
-                                "path": path,
-                                "constraint": "minCount",
-                                "message": msg,
-                            })));
-                        }
-                    }
-                }
-
-                // sh:maxCount. The old fallback was `u64::MAX`, a bound no count
-                // reaches, so `sh:maxCount -1` never fired (#321).
-                if let Some(max_count) = prop
-                    .get("maxCount")
-                    .and_then(|raw| count_bound(raw, "maxCount", &shape_iri, Some(&path), &mut skipped))
-                {
-                    let query = format!(
-                        r#"SELECT ?focus (COUNT(DISTINCT ?val) AS ?cnt) WHERE {{
-                            {focus_pattern}
-                            ?focus {path_expr} ?val .
-                        }} GROUP BY ?focus HAVING (COUNT(DISTINCT ?val) > {max_count})"#
-                    );
-                    let results = graph_sparql_select(graph, scope, &query)?;
-                    for row in &results {
-                        if let Some(focus) = row.get("focus") {
-                            let msg = if message.is_empty() {
-                                format!(
-                                    "Property <{}> has more than {} values",
-                                    path, max_count
-                                )
-                            } else {
-                                message.clone()
-                            };
-                            violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                "severity": severity,
-                                "focus_node": strip_angle_brackets(focus),
-                                "path": path,
-                                "constraint": "maxCount",
-                                "message": msg,
-                            })));
-                        }
-                    }
-                }
-
-                // sh:class. Every value node must be a SHACL instance of the class,
-                // which the specification defines as reachable by rdf:type followed by
-                // zero or more rdfs:subClassOf steps. A literal is never a SHACL
-                // instance of anything, and the anti-join below excludes literals for
-                // free because a literal cannot appear in subject position.
-                if let Some(cls_str) = prop.get("class") {
-                    let cls = strip_angle_brackets(cls_str);
-                    let query = format!(
-                        r#"SELECT DISTINCT ?focus ?val WHERE {{
-                            {focus_pattern}
-                            ?focus {path_expr} ?val .
-                            FILTER NOT EXISTS {{
-                                ?val <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>/<http://www.w3.org/2000/01/rdf-schema#subClassOf>* <{cls}> .
-                            }}
-                        }}"#
-                    );
-                    let results = graph_sparql_select(graph, scope, &query)?;
-                    for row in &results {
-                        if let Some(focus) = row.get("focus") {
-                            let msg = if message.is_empty() {
-                                format!("Value is not a SHACL instance of <{}>", cls)
-                            } else {
-                                message.clone()
-                            };
-                            violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                "severity": severity,
-                                "focus_node": strip_angle_brackets(focus),
-                                "value": row.get("val").map(|v| strip_angle_brackets(v)),
-                                "path": path,
-                                "constraint": "class",
-                                "message": msg,
-                            })));
-                        }
-                    }
-                }
-
-                // sh:datatype
-                if let Some(dt_str) = prop.get("datatype") {
-                    let dt = strip_angle_brackets(dt_str);
-                    // One evaluator gave two answers to one constraint. SHACL
-                    // 4.1.2 makes a literal whose lexical form is outside its
-                    // datatype's lexical space a violation, `DATATYPE()` alone
-                    // cannot see that, and `datatype_conforms` is the helper that
-                    // can. The node-shape path above has spliced it in since it
-                    // was written; this path never did. Measured over one
-                    // store: `"aldi"^^xsd:integer` and `"31/02/2026"^^xsd:date`
-                    // each reported one violation through a node shape and
-                    // `conforms: true` through `sh:property`, so which answer a
-                    // shapes graph got was decided by where its author wrote
-                    // the constraint.
-                    //
-                    // This closed the divergence and, at the time, NOT the
-                    // wider gap: the date regex was syntactic, so
-                    // `"2026-02-31"^^xsd:date` matched it and a day that does
-                    // not exist conformed on both paths. That is engine defect
-                    // E1 and it is closed now. For `xsd:date` and
-                    // `xsd:dateTime` the regex IS the calendar, leap years
-                    // included (`CALENDAR_DATE`), so it judges the form the way
-                    // `parseDateBody` in `lean/Shacl/Term.lean` does, and
-                    // because it lives in `datatype_conforms` every site that
-                    // asks the datatype question asks it in the same words. See
-                    // decision 0018.
-                    //
-                    // The filter is the negation of `datatype_conforms`, which
-                    // cannot be a type error. `DATATYPE(?val) != <dt>` was one
-                    // for an IRI or blank-node value, and FILTER drops a row
-                    // whose test errors, so a value that is not a literal at
-                    // all passed `sh:datatype` here (#333).
-                    let conforms = datatype_conforms(&dt, "val");
-                    let query = format!(
-                        r#"SELECT DISTINCT ?focus ?val WHERE {{
-                            {focus_pattern}
-                            ?focus {path_expr} ?val .
-                            FILTER(!{conforms})
-                        }}"#
-                    );
-                    let results = graph_sparql_select(graph, scope, &query)?;
-                    for row in &results {
-                        if let Some(focus) = row.get("focus") {
-                            let msg = if message.is_empty() {
-                                format!(
-                                    "Value does not have datatype <{}>",
-                                    dt
-                                )
-                            } else {
-                                message.clone()
-                            };
-                            violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                "severity": severity,
-                                "focus_node": strip_angle_brackets(focus),
-                                "value": row.get("val").map(|v| strip_angle_brackets(v)),
-                                "path": path,
-                                "constraint": "datatype",
-                                "message": msg,
-                            })));
-                        }
-                    }
-                }
-
-                // sh:pattern (regex over the string form of each value node,
-                // per SHACL; `sh:flags` is not supported and simply absent
-                // from real-world shapes we have seen so far).
-                if let Some(pattern_raw) = prop.get("pattern") {
-                    let pattern = strip_quotes(pattern_raw);
-                    let escaped = pattern.replace('\\', "\\\\").replace('"', "\\\"");
-                    let query = format!(
-                        r#"SELECT DISTINCT ?focus ?val WHERE {{
-                            {focus_pattern}
-                            ?focus {path_expr} ?val .
-                            FILTER(!REGEX(STR(?val), "{escaped}"))
-                        }}"#
-                    );
-                    let results = graph_sparql_select(graph, scope, &query)?;
-                    for row in &results {
-                        if let Some(focus) = row.get("focus") {
-                            let msg = if message.is_empty() {
-                                format!("Value does not match pattern {}", pattern)
-                            } else {
-                                message.clone()
-                            };
-                            violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                "severity": severity,
-                                "focus_node": strip_angle_brackets(focus),
-                                "value": row.get("val").map(|v| strip_angle_brackets(v)),
-                                "path": path,
-                                "constraint": "pattern",
-                                "message": msg,
-                            })));
-                        }
-                    }
-                }
-
-                // sh:or over a property shape: each value on the path must
-                // satisfy at least one member of the list. The alternatives were
-                // collected for this shape above and are keyed by path.
-                //
-                // The general form nests arbitrary shapes and is not attempted.
-                // What is evaluated is the form that occurs in practice, a list
-                // of leaf alternatives each carrying exactly one of sh:datatype,
-                // sh:class or sh:hasValue. The motivating case is a date recorded
-                // at day, month or year precision: three sh:datatype members that
-                // no single constraint can express. A list containing any other
-                // form was sent to `skipped` above rather than evaluated, because
-                // a disjunction evaluated over only the alternatives that happened
-                // to be understood is not the disjunction that was written, and
-                // would report a violation for a value the shape permits.
-                if let Some(clauses) = prop_key.as_ref().and_then(|k| or_alternatives.get(k)) {
-                    let disjunction = clauses.join(" || ");
-                    let query = format!(
-                        r#"SELECT DISTINCT ?focus ?val WHERE {{
-                            {focus_pattern}
-                            ?focus {path_expr} ?val .
-                            FILTER(!({disjunction}))
-                        }}"#
-                    );
-                    let results = graph_sparql_select(graph, scope, &query)?;
-                    for row in &results {
-                        if let Some(focus) = row.get("focus") {
-                            let msg = if message.is_empty() {
-                                "Value satisfies none of the sh:or alternatives".to_string()
-                            } else {
-                                message.clone()
-                            };
-                            violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                "severity": severity,
-                                "focus_node": strip_angle_brackets(focus),
-                                "value": row.get("val").map(|v| strip_angle_brackets(v)),
-                                "path": path,
-                                "constraint": "or",
-                                "message": msg,
-                            })));
-                        }
-                    }
-                }
-
-                // sh:minLength / sh:maxLength over the string form of each value
-                // node. SHACL measures the lexical form of a literal and the
-                // string of an IRI, and makes a blank node a violation of either
-                // bound because it has no string form to measure. Both bounds are
-                // inclusive.
-                for (key, constraint, cmp, wording) in [
-                    ("minLength", "minLength", "<", "shorter than"),
-                    ("maxLength", "maxLength", ">", "longer than"),
-                ] {
-                    let Some(bound_raw) = prop.get(key) else {
-                        continue;
-                    };
-                    let Ok(bound) = strip_quotes(bound_raw).parse::<u64>() else {
-                        skipped.push(serde_json::json!({
-                            "shape": strip_angle_brackets(&shape_iri),
-                            "constraint": format!("sh:{constraint}"),
-                            "path": path,
-                            "reason": "bound is not a non-negative integer; it was not evaluated",
-                        }));
-                        continue;
-                    };
-                    let query = format!(
-                        r#"SELECT DISTINCT ?focus ?val WHERE {{
-                            {focus_pattern}
-                            ?focus {path_expr} ?val .
-                            FILTER(isBlank(?val) || STRLEN(STR(?val)) {cmp} {bound})
-                        }}"#
-                    );
-                    for row in &graph_sparql_select(graph, scope, &query)? {
-                        if let Some(focus) = row.get("focus") {
-                            let msg = if message.is_empty() {
-                                format!("Value is {wording} {bound} characters")
-                            } else {
-                                message.clone()
-                            };
-                            violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                "severity": severity,
-                                "focus_node": strip_angle_brackets(focus),
-                                "value": row.get("val").map(|v| strip_angle_brackets(v)),
-                                "path": path,
-                                "constraint": constraint,
-                                "message": msg,
-                            })));
-                        }
-                    }
-                }
-
-                // sh:lessThan / sh:lessThanOrEquals compare the values of this
-                // path against the values of another property on the SAME focus
-                // node, which is why they take a predicate and not a value.
-                //
-                // SHACL 4.5.3/4.5.4: one result per failing (focus node,
-                // value node, comparison value) triple — the value node is
-                // `sh:value` and the comparison value has no result field, so
-                // `?otherVal` stays in the projection even though the report
-                // cannot show it. DISTINCT over (focus, val) alone would
-                // collapse a value node failing against two comparison values
-                // into one result, which is why lessThan-002 (1,2 against
-                // "a","b") is four results and not two.
-                //
-                // A pair that cannot be ordered (comparing a string to an
-                // integer) makes the SPARQL comparison an error rather than
-                // false. SHACL does not say an errored comparison is a pass, and
-                // a bare `FILTER(!(?val < ?otherVal))` dropped it, so such a
-                // pair went unreported and the shape came back clean. Wrapping
-                // the satisfying comparison in COALESCE(_, false) — the same
-                // template the inclusive/exclusive bounds below use — makes an
-                // errored comparison "does not return true", which is a
-                // violation.
-                for (key, constraint, ok_cmp) in [
-                    ("lessThan", "lessThan", "<"),
-                    ("lessThanOrEquals", "lessThanOrEquals", "<="),
-                ] {
-                    let Some(other_raw) = prop.get(key) else {
-                        continue;
-                    };
-                    let other = strip_angle_brackets(other_raw);
-                    let query = format!(
-                        r#"SELECT DISTINCT ?focus ?val ?otherVal WHERE {{
-                            {focus_pattern}
-                            ?focus {path_expr} ?val .
-                            ?focus <{other}> ?otherVal .
-                            FILTER(!COALESCE(?val {ok_cmp} ?otherVal, false))
-                        }}"#
-                    );
-                    for row in &graph_sparql_select(graph, scope, &query)? {
-                        if let Some(focus) = row.get("focus") {
-                            let msg = if message.is_empty() {
-                                format!("Value is not {ok_cmp} the value of <{other}>")
-                            } else {
-                                message.clone()
-                            };
-                            violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                "severity": severity,
-                                "focus_node": strip_angle_brackets(focus),
-                                "value": row.get("val").map(|v| strip_angle_brackets(v)),
-                                "path": path,
-                                "constraint": constraint,
-                                "message": msg,
-                            })));
-                        }
-                    }
-                }
-
-                // sh:node: every value on the path must conform to another
-                // node shape. The referenced shape is compiled into a boolean
-                // expression over the value node; if any part of it cannot be
-                // compiled the whole constraint is recorded as unevaluated,
-                // because a half-checked nested shape reads as a clean one.
-                //
-                // SHACL 4.7.1 pairs each violation with the value node that
-                // failed the referenced shape, so `?nodeval` is projected and
-                // emitted as `sh:value`. It was selected but not projected in
-                // the report before: one result per (focus, value) pair is
-                // what the specification asks for, and two values failing the
-                // same nested shape is two results, not one.
-                if let Some(node_ref) = prop.get("node") {
-                    match compile_node_shape(&shapes_store, node_ref.trim(), "nodeval", 0) {
-                        Some(expr) => {
-                            let query = format!(
-                                r#"SELECT DISTINCT ?focus ?nodeval WHERE {{
-                                    {focus_pattern}
-                                    ?focus {path_expr} ?nodeval .
-                                    FILTER(!({expr}))
-                                }}"#
-                            );
-                            for row in &graph_sparql_select(graph, scope, &query)? {
-                                if let Some(focus) = row.get("focus") {
-                                    let msg = if message.is_empty() {
-                                        format!(
-                                            "Value does not conform to <{}>",
-                                            strip_angle_brackets(node_ref)
-                                        )
-                                    } else {
-                                        message.clone()
-                                    };
-                                    violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                        "severity": severity,
-                                        "focus_node": strip_angle_brackets(focus),
-                                        "value": row.get("nodeval").map(|v| strip_angle_brackets(v)),
-                                        "path": path,
-                                        "constraint": "node",
-                                        "message": msg,
-                                    })));
-                                }
-                            }
-                        }
-                        None => skipped.push(serde_json::json!({
-                            "shape": strip_angle_brackets(&shape_iri),
-                            "constraint": "sh:node",
-                            "path": path,
-                            "node_shape": strip_angle_brackets(node_ref),
-                            "reason": "the referenced shape uses a form that cannot be compiled, \
-                                       or nests deeper than the bound; it was not evaluated",
-                        })),
-                    }
-                }
-
-                // sh:not: no value on the path may satisfy the nested shape.
-                // The clauses were collected for this shape above and keyed by
-                // path; a value matching one of them is the violation, which is
-                // the sh:or filter with the negation removed rather than added.
-                if let Some(clauses) = prop_key.as_ref().and_then(|k| not_clauses.get(k)) {
-                    let conjunction = clauses.join(" && ");
-                    let query = format!(
-                        r#"SELECT DISTINCT ?focus ?val WHERE {{
-                            {focus_pattern}
-                            ?focus {path_expr} ?val .
-                            FILTER({conjunction})
-                        }}"#
-                    );
-                    let results = graph_sparql_select(graph, scope, &query)?;
-                    for row in &results {
-                        if let Some(focus) = row.get("focus") {
-                            let msg = if message.is_empty() {
-                                "Value satisfies a shape forbidden by sh:not".to_string()
-                            } else {
-                                message.clone()
-                            };
-                            violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                "severity": severity,
-                                "focus_node": strip_angle_brackets(focus),
-                                "value": row.get("val").map(|v| strip_angle_brackets(v)),
-                                "path": path,
-                                "constraint": "not",
-                                "message": msg,
-                            })));
-                        }
-                    }
-                }
-
-                // sh:in: the value must be one of an enumerated list of terms.
-                // Members arrive from the shapes store in N-Triples form, which is
-                // valid SPARQL as written, so no term needs rebuilding.
-                if let Some(members) = prop_key.as_ref().and_then(|k| in_alternatives.get(k)) {
-                    let list = members.join(", ");
-                    let query = format!(
-                        r#"SELECT DISTINCT ?focus ?val WHERE {{
-                            {focus_pattern}
-                            ?focus {path_expr} ?val .
-                            FILTER(?val NOT IN ({list}))
-                        }}"#
-                    );
-                    let results = graph_sparql_select(graph, scope, &query)?;
-                    for row in &results {
-                        if let Some(focus) = row.get("focus") {
-                            let msg = if message.is_empty() {
-                                "Value is not one of the permitted sh:in terms".to_string()
-                            } else {
-                                message.clone()
-                            };
-                            violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                "severity": severity,
-                                "focus_node": strip_angle_brackets(focus),
-                                "value": row.get("val").map(|v| strip_angle_brackets(v)),
-                                "path": path,
-                                "constraint": "in",
-                                "message": msg,
-                            })));
-                        }
-                    }
-                }
-
-                // sh:nodeKind. A node kind this implementation does not recognise
-                // reaches skipped rather than passing: an unrecognised kind is not
-                // a satisfied one.
-                if let Some(nk_raw) = prop.get("nodeKind") {
-                    let nk = strip_angle_brackets(nk_raw);
-                    let kind = nk.rsplit('#').next().unwrap_or_default();
-                    let test = match kind {
-                        "IRI" => Some("isIRI(?val)".to_string()),
-                        "Literal" => Some("isLiteral(?val)".to_string()),
-                        "BlankNode" => Some("isBlank(?val)".to_string()),
-                        "BlankNodeOrIRI" => Some("(isBlank(?val) || isIRI(?val))".to_string()),
-                        "IRIOrLiteral" => Some("(isIRI(?val) || isLiteral(?val))".to_string()),
-                        "BlankNodeOrLiteral" => {
-                            Some("(isBlank(?val) || isLiteral(?val))".to_string())
-                        }
-                        _ => None,
-                    };
-                    match test {
-                        Some(t) => {
-                            let query = format!(
-                                r#"SELECT DISTINCT ?focus ?val WHERE {{
-                                    {focus_pattern}
-                                    ?focus {path_expr} ?val .
-                                    FILTER(!{t})
-                                }}"#
-                            );
-                            let results = graph_sparql_select(graph, scope, &query)?;
-                            for row in &results {
-                                if let Some(focus) = row.get("focus") {
-                                    let msg = if message.is_empty() {
-                                        format!("Value is not of node kind {}", kind)
-                                    } else {
-                                        message.clone()
-                                    };
-                                    violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                        "severity": severity,
-                                        "focus_node": strip_angle_brackets(focus),
-                                        "value": row.get("val").map(|v| strip_angle_brackets(v)),
-                                        "path": path,
-                                        "constraint": "nodeKind",
-                                        "message": msg,
-                                    })));
-                                }
-                            }
-                        }
-                        None => skipped.push(serde_json::json!({
-                            "shape": strip_angle_brackets(&shape_iri),
-                            "constraint": "sh:nodeKind",
-                            "path": path,
-                            "reason": "node kind not recognised; it was not evaluated",
-                        })),
-                    }
-                }
-
-                // sh:hasValue: every focus node must carry the exact term at
-                // least once on the path. The term arrives from the shapes
-                // store in N-Triples form (`<iri>` or `"lit"^^<dt>`), which is
-                // valid SPARQL as-is.
-                if let Some(has_value_term) = prop.get("hasValue") {
-                    let term = has_value_term.trim();
-                    let query = format!(
-                        r#"SELECT ?focus WHERE {{
-                            {focus_pattern}
-                            FILTER NOT EXISTS {{ ?focus {path_expr} {term} }}
-                        }}"#
-                    );
-                    let results = graph_sparql_select(graph, scope, &query)?;
-                    for row in &results {
-                        if let Some(focus) = row.get("focus") {
-                            let msg = if message.is_empty() {
-                                format!("Required value {} is not present", term)
-                            } else {
-                                message.clone()
-                            };
-                            violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                "severity": severity,
-                                "focus_node": strip_angle_brackets(focus),
-                                "path": path,
-                                "constraint": "hasValue",
-                                "message": msg,
-                            })));
-                        }
-                    }
-                }
-
-                // sh:minInclusive, sh:maxInclusive, sh:minExclusive and
-                // sh:maxExclusive. SHACL 4.3.1-4.3.4: a value node is a violation
-                // wherever the SATISFYING comparison does not return true. A type
-                // error (a string or date against a numeric bound) and NaN both
-                // "do not return true", so they are violations, not passes. We flag
-                // on the negated satisfying comparison wrapped in COALESCE(_, false):
-                // an errored comparison collapses to false, whose negation flags it,
-                // instead of an affirmative FILTER silently dropping the row. The
-                // bound arrives from the shapes store in N-Triples form, valid SPARQL
-                // as-is, exactly as for sh:hasValue above.
-                for (key, satisfy_op, label) in [
-                    ("minInclusive", ">=", "sh:minInclusive"),
-                    ("maxInclusive", "<=", "sh:maxInclusive"),
-                    ("minExclusive", ">", "sh:minExclusive"),
-                    ("maxExclusive", "<", "sh:maxExclusive"),
-                ] {
-                    if let Some(bound_raw) = prop.get(key) {
-                        let bound = bound_raw.trim();
-                        let query = format!(
-                            r#"SELECT DISTINCT ?focus ?val WHERE {{
-                                {focus_pattern}
-                                ?focus {path_expr} ?val .
-                                FILTER(!COALESCE(?val {satisfy_op} {bound}, false))
-                            }}"#
-                        );
-                        let results = graph_sparql_select(graph, scope, &query)?;
-                        for row in &results {
-                            if let Some(focus) = row.get("focus") {
-                                let msg = if message.is_empty() {
-                                    format!("Value violates {} {}", label, bound)
-                                } else {
-                                    message.clone()
-                                };
-                                violations.push(attribute(&constraint_shape, &shape_iri, &rdf, serde_json::json!({
-                                    "severity": severity,
-                                    "focus_node": strip_angle_brackets(focus),
-                                    "value": row.get("val").map(|v| strip_angle_brackets(v)),
-                                    "path": path,
-                                    "constraint": key,
-                                    "message": msg,
-                                })));
-                            }
-                        }
-                    }
-                }
+                evaluate_property_shape(&mut ctx, prop)?;
             }
 
             // A property shape's sh:property applies to the values of its path;
@@ -4680,19 +4726,6 @@ fn validate_nested_core_property_shape(
     .first()
     .cloned()
     .unwrap_or_default();
-    let message_text = message
-        .get("message")
-        .map(|m| strip_quotes(m))
-        .unwrap_or_default();
-    let severity = message
-        .get("severity")
-        .map(|s| severity_name(s))
-        .unwrap_or_else(|| "Violation".to_string());
-    let rdf = RdfTerms::new(
-        message.get("severity").cloned(),
-        message.get("message").cloned().filter(|_| !message_text.is_empty()),
-    );
-
     let classes = query_solutions_bound(
         shapes_store,
         r#"
@@ -4714,35 +4747,34 @@ fn validate_nested_core_property_shape(
             }));
             continue;
         }
-        let class = strip_angle_brackets(class);
-        let query = format!(
-            r#"SELECT DISTINCT ?root ?focus ?val WHERE {{
-                {{ {focus_pattern} }}
-                ?focus {} ?val .
-                FILTER NOT EXISTS {{
-                    ?val <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>/<http://www.w3.org/2000/01/rdf-schema#subClassOf>* <{class}>
-                }}
-            }}"#,
-            path.sparql()
-        );
-        for row in &graph_sparql_select(graph, scope, &query)? {
-            let (Some(focus), Some(val)) = (row.get("focus"), row.get("val")) else {
-                continue;
-            };
-            let msg = if message_text.is_empty() {
-                format!("Value does not have class <{class}>")
-            } else {
-                message_text.clone()
-            };
-            violations.push(attribute(shape_term, root_shape_iri, &rdf, serde_json::json!({
-                "severity": severity,
-                "focus_node": strip_angle_brackets(focus),
-                "value": strip_angle_brackets(val),
-                "path": path.display(),
-                "constraint": "class",
-                "message": msg,
-            })));
+        let mut nested_prop = HashMap::new();
+        nested_prop.insert("prop".to_string(), shape_term.to_string());
+        nested_prop.insert("path".to_string(), raw_paths[0].clone());
+        nested_prop.insert("class".to_string(), class.clone());
+        if let Some(m) = message.get("message") {
+            nested_prop.insert("message".to_string(), m.clone());
         }
+        if let Some(s) = message.get("severity") {
+            nested_prop.insert("severity".to_string(), s.clone());
+        }
+        let empty_not = HashMap::new();
+        let empty_in = HashMap::new();
+        let empty_or = HashMap::new();
+        let mut ctx = PropertyEvalCtx {
+            graph,
+            scope,
+            shapes_store,
+            shape_iri: root_shape_iri.to_string(),
+            focus_pattern,
+            violations: &mut *violations,
+            skipped: &mut *skipped,
+            path_forms: &mut *path_forms,
+            not_clauses: &empty_not,
+            in_alternatives: &empty_in,
+            or_alternatives: &empty_or,
+            provenance_var: Some("root"),
+        };
+        evaluate_property_shape(&mut ctx, &nested_prop)?;
     }
 
     // The next link in the chain. Its focus nodes are this shape's value nodes.
