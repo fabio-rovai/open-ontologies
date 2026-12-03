@@ -2041,6 +2041,23 @@ impl ShaclValidator {
                     }
                 }
             }
+
+            // A property shape's sh:property applies to the values of its path;
+            // those values are the focus nodes of the nested shape. The prop
+            // loop above only walks the property shapes a target reaches
+            // directly, so a nested shape's constraints were neither evaluated
+            // nor recorded and the run came back clean.
+            validate_nested_core_property_shapes(
+                graph,
+                scope,
+                &shapes_store,
+                &shape_iri,
+                &shape_node,
+                &focus_pattern,
+                &mut violations,
+                &mut skipped,
+                &mut path_forms,
+            )?;
         }
 
         // 5. SPARQL-based constraints (sh:sparql).
@@ -4391,6 +4408,381 @@ fn nested_sparql_property_shapes(store: &Store, shape: &str) -> anyhow::Result<V
     out.sort();
     out.dedup();
     Ok(out)
+}
+
+/// How deep a chain of nested `sh:property` shapes this pass follows before
+/// recording a skip. A shapes graph may reference itself, and a pass that
+/// follows it has no natural stopping point.
+const MAX_NESTED_PROPERTY_DEPTH: usize = 8;
+
+/// Evaluate the core constraints of property shapes reached through a chain of
+/// `sh:property` from a targeted shape.
+///
+/// A property shape's `sh:property` constraint applies to every value node of
+/// its path: those values become the focus nodes of the nested shape. The main
+/// property loop only walks the property shapes a target reaches directly, so a
+/// nested shape's constraints were neither evaluated nor recorded and the run
+/// came back clean. That is the failure mode the module exists to prevent.
+///
+/// This pass evaluates `sh:class`. A nested shape carrying any other constraint
+/// is recorded in `skipped_constraints` as a whole, so a partially understood
+/// shape can never read as a pass. The focus and source shape reported are the
+/// nested shape's, not the root's, which is what SHACL 4.6.3 requires.
+#[allow(clippy::too_many_arguments)]
+fn validate_nested_core_property_shapes(
+    graph: &Arc<GraphStore>,
+    scope: &ReadScope,
+    shapes_store: &Store,
+    root_shape_iri: &str,
+    root_shape_node: &Term,
+    root_focus_pattern: &str,
+    violations: &mut Vec<serde_json::Value>,
+    skipped: &mut Vec<serde_json::Value>,
+    path_forms: &mut HashMap<String, serde_json::Value>,
+) -> anyhow::Result<()> {
+    // Keep the root focus as `?root` so two root nodes that reach the same
+    // intermediate node are both reported. `core/property/property-001`
+    // expects two results for exactly that reason; collapsing to the
+    // intermediate node would answer the gated column but lose the multiset.
+    let root_subquery = format!(
+        "SELECT DISTINCT ?root WHERE {{ {{ {root_focus_pattern} }} BIND(?focus AS ?root) }}"
+    );
+    let nested = query_solutions_bound(
+        shapes_store,
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        SELECT DISTINCT ?shape ?prop ?path ?nested WHERE {
+            ?shape sh:property ?prop .
+            ?prop sh:path ?path .
+            ?prop sh:property ?nested .
+        }
+        "#,
+        "shape",
+        root_shape_node,
+    )?;
+    for row in &nested {
+        let (Some(raw_path), Some(nested_shape)) = (row.get("path"), row.get("nested")) else {
+            continue;
+        };
+        let raw_path = strip_angle_brackets(raw_path);
+        let path = match PathResolver::new(shapes_store).resolve(&raw_path) {
+            Ok(p) => p,
+            Err(reason) => {
+                skipped.push(serde_json::json!({
+                    "shape": strip_angle_brackets(root_shape_iri),
+                    "path": raw_path,
+                    "reason": format!(
+                        "unsupported property path: {reason}; the nested property shape was not evaluated"
+                    ),
+                }));
+                continue;
+            }
+        };
+        path_forms.insert(path.display(), path.rdf_json());
+        let focus_pattern = format!(
+            "SELECT DISTINCT ?root ?focus WHERE {{ {{ {root_subquery} }} ?root {} ?focus . }}",
+            path.sparql()
+        );
+        validate_nested_core_property_shape(
+            graph,
+            scope,
+            shapes_store,
+            root_shape_iri,
+            nested_shape,
+            &focus_pattern,
+            1,
+            violations,
+            skipped,
+            path_forms,
+        )?;
+    }
+    Ok(())
+}
+
+/// One nested property shape in the chain above. `focus_pattern` binds `?root`
+/// (the targeted shape's focus node) and `?focus` (this nested shape's focus
+/// node), so a result can name the intermediate node while still keeping the
+/// root that reached it.
+#[allow(clippy::too_many_arguments)]
+fn validate_nested_core_property_shape(
+    graph: &Arc<GraphStore>,
+    scope: &ReadScope,
+    shapes_store: &Store,
+    root_shape_iri: &str,
+    shape_term: &str,
+    focus_pattern: &str,
+    depth: usize,
+    violations: &mut Vec<serde_json::Value>,
+    skipped: &mut Vec<serde_json::Value>,
+    path_forms: &mut HashMap<String, serde_json::Value>,
+) -> anyhow::Result<()> {
+    if depth > MAX_NESTED_PROPERTY_DEPTH {
+        skipped.push(serde_json::json!({
+            "shape": strip_angle_brackets(shape_term),
+            "reason": format!(
+                "nested sh:property chain is deeper than {MAX_NESTED_PROPERTY_DEPTH}; it was not evaluated"
+            ),
+        }));
+        return Ok(());
+    }
+    let shape_node = match shape_term.parse::<Term>() {
+        Ok(t) => t,
+        Err(e) => {
+            skipped.push(serde_json::json!({
+                "shape": strip_angle_brackets(shape_term),
+                "reason": format!("nested shape term could not be read back: {e}"),
+            }));
+            return Ok(());
+        }
+    };
+
+    // sh:deactivated is not implemented: the validator evaluates a deactivated
+    // shape anyway, so the predicate must reach skipped rather than silently
+    // switch the shape off. Reading it by value keeps "0"^^xsd:boolean false.
+    let deactivated = query_solutions_bound(
+        shapes_store,
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        SELECT ?shape ?v WHERE { ?shape sh:deactivated ?v }
+        "#,
+        "shape",
+        &shape_node,
+    )?;
+    if deactivated
+        .iter()
+        .filter_map(|row| row.get("v"))
+        .any(|v| strip_quotes(v).eq_ignore_ascii_case("true"))
+    {
+        skipped.push(serde_json::json!({
+            "shape": strip_angle_brackets(shape_term),
+            "constraint": "sh:deactivated",
+            "reason": "the validator does not implement sh:deactivated; the shape was not evaluated",
+        }));
+        return Ok(());
+    }
+
+    // Every sh: predicate on the nested shape is either one this pass
+    // understands or one it records. A partially understood shape must not
+    // answer for the whole shape: that is the false clean again, one level
+    // down.
+    let predicates = query_solutions_bound(
+        shapes_store,
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        SELECT DISTINCT ?shape ?pred WHERE {
+            ?shape ?pred ?o .
+            FILTER(STRSTARTS(STR(?pred), "http://www.w3.org/ns/shacl#"))
+        }
+        "#,
+        "shape",
+        &shape_node,
+    )?;
+    let allowed: HashSet<&str> = [
+        "path",
+        "class",
+        "message",
+        "severity",
+        "name",
+        "description",
+        "order",
+        "group",
+        "deactivated",
+        "property",
+        "targetClass",
+        "targetNode",
+        "targetSubjectsOf",
+        "targetObjectsOf",
+    ]
+    .into_iter()
+    .collect();
+    let mut unsupported: Vec<String> = Vec::new();
+    for row in &predicates {
+        let Some(pred) = row.get("pred") else {
+            continue;
+        };
+        let local = strip_angle_brackets(pred)
+            .rsplit('#')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        if !allowed.contains(local.as_str()) {
+            unsupported.push(local);
+        }
+    }
+    if !unsupported.is_empty() {
+        unsupported.sort();
+        unsupported.dedup();
+        for pred in unsupported {
+            skipped.push(serde_json::json!({
+                "shape": strip_angle_brackets(shape_term),
+                "constraint": format!("sh:{pred}"),
+                "reason": "constraint on a nested property shape is not implemented; the shape was not evaluated",
+            }));
+        }
+        return Ok(());
+    }
+
+    // The nested shape's own sh:path. A chain step without exactly one path is
+    // not a property shape, and guessing one would validate against the wrong
+    // edge.
+    let paths = query_solutions_bound(
+        shapes_store,
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        SELECT ?shape ?path WHERE { ?shape sh:path ?path }
+        "#,
+        "shape",
+        &shape_node,
+    )?;
+    let mut raw_paths: Vec<String> = paths
+        .iter()
+        .filter_map(|row| row.get("path").cloned())
+        .collect();
+    raw_paths.sort();
+    raw_paths.dedup();
+    if raw_paths.len() != 1 {
+        skipped.push(serde_json::json!({
+            "shape": strip_angle_brackets(shape_term),
+            "constraint": "sh:path",
+            "reason": format!(
+                "a nested property shape must carry exactly one sh:path; this one carries {}",
+                raw_paths.len()
+            ),
+        }));
+        return Ok(());
+    }
+    let raw_path = strip_angle_brackets(&raw_paths[0]);
+    let path = match PathResolver::new(shapes_store).resolve(&raw_path) {
+        Ok(p) => p,
+        Err(reason) => {
+            skipped.push(serde_json::json!({
+                "shape": strip_angle_brackets(shape_term),
+                "path": raw_path,
+                "reason": format!("unsupported property path: {reason}"),
+            }));
+            return Ok(());
+        }
+    };
+    path_forms.insert(path.display(), path.rdf_json());
+
+    let message = query_solutions_bound(
+        shapes_store,
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        SELECT ?shape ?message ?severity WHERE {
+            OPTIONAL { ?shape sh:message ?message }
+            OPTIONAL { ?shape sh:severity ?severity }
+        }
+        "#,
+        "shape",
+        &shape_node,
+    )?
+    .first()
+    .cloned()
+    .unwrap_or_default();
+    let message_text = message
+        .get("message")
+        .map(|m| strip_quotes(m))
+        .unwrap_or_default();
+    let severity = message
+        .get("severity")
+        .map(|s| severity_name(s))
+        .unwrap_or_else(|| "Violation".to_string());
+    let rdf = RdfTerms::new(
+        message.get("severity").cloned(),
+        message.get("message").cloned().filter(|_| !message_text.is_empty()),
+    );
+
+    let classes = query_solutions_bound(
+        shapes_store,
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        SELECT DISTINCT ?shape ?class WHERE { ?shape sh:class ?class }
+        "#,
+        "shape",
+        &shape_node,
+    )?;
+    for class_row in &classes {
+        let Some(class) = class_row.get("class") else {
+            continue;
+        };
+        if !class.trim().starts_with('<') {
+            skipped.push(serde_json::json!({
+                "shape": strip_angle_brackets(shape_term),
+                "constraint": "sh:class",
+                "reason": format!("sh:class value {class} is not an IRI, so it was not evaluated"),
+            }));
+            continue;
+        }
+        let class = strip_angle_brackets(class);
+        let query = format!(
+            r#"SELECT DISTINCT ?root ?focus ?val WHERE {{
+                {{ {focus_pattern} }}
+                ?focus {} ?val .
+                FILTER NOT EXISTS {{
+                    ?val <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>/<http://www.w3.org/2000/01/rdf-schema#subClassOf>* <{class}>
+                }}
+            }}"#,
+            path.sparql()
+        );
+        for row in &graph_sparql_select(graph, scope, &query)? {
+            let (Some(focus), Some(val)) = (row.get("focus"), row.get("val")) else {
+                continue;
+            };
+            let msg = if message_text.is_empty() {
+                format!("Value does not have class <{class}>")
+            } else {
+                message_text.clone()
+            };
+            violations.push(attribute(shape_term, root_shape_iri, &rdf, serde_json::json!({
+                "severity": severity,
+                "focus_node": strip_angle_brackets(focus),
+                "value": strip_angle_brackets(val),
+                "path": path.display(),
+                "constraint": "class",
+                "message": msg,
+            })));
+        }
+    }
+
+    // The next link in the chain. Its focus nodes are this shape's value nodes.
+    let children = query_solutions_bound(
+        shapes_store,
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        SELECT DISTINCT ?shape ?child WHERE { ?shape sh:property ?child }
+        "#,
+        "shape",
+        &shape_node,
+    )?;
+    for child_row in &children {
+        let Some(child) = child_row.get("child") else {
+            continue;
+        };
+        let child_pattern = format!(
+            r#"SELECT DISTINCT ?root ?focus WHERE {{
+                {{ SELECT DISTINCT ?root ?parentFocus WHERE {{
+                    {{ {focus_pattern} }}
+                    BIND(?focus AS ?parentFocus)
+                }} }}
+                ?parentFocus {} ?focus .
+            }}"#,
+            path.sparql()
+        );
+        validate_nested_core_property_shape(
+            graph,
+            scope,
+            shapes_store,
+            root_shape_iri,
+            child,
+            &child_pattern,
+            depth + 1,
+            violations,
+            skipped,
+            path_forms,
+        )?;
+    }
+    Ok(())
 }
 
 /// Whether the query puts the variable `PATH` in a predicate position, the one
