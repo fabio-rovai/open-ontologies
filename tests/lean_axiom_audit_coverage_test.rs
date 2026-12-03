@@ -106,12 +106,22 @@ fn modules() -> BTreeMap<String, PathBuf> {
 /// Blank Lean block comments (`/- ... -/`, nested) and line comments, preserving
 /// newlines. Only the import parser consumes this; it is deliberately not a
 /// source lexer for declarations.
+///
+/// A doc comment is not a comment to Lean's lexer. `/--` and `/-!` at the top
+/// level are tokens, so the header ends there: the output stops at the opener,
+/// which is kept as text so `parse_imports` sees a non-import and returns.
+/// Blanking one as whitespace let `/--/` close at once and read the imports
+/// written inside it, which Lean never imports.
 fn strip_comments(source: &str) -> String {
     let chars: Vec<char> = source.chars().collect();
     let mut out = String::with_capacity(source.len());
     let mut i = 0usize;
     while i < chars.len() {
         if chars[i] == '/' && chars.get(i + 1) == Some(&'-') {
+            if matches!(chars.get(i + 2), Some('-' | '!')) {
+                out.push_str("/--");
+                break;
+            }
             let mut depth = 1usize;
             i += 2;
             while i < chars.len() && depth > 0 {
@@ -336,6 +346,23 @@ mod import_tests {
     fn trailing_comment_after_an_import_does_not_end_the_header() {
         let source = "import Fol -- a trailing comment\nimport Dl\n";
         assert_eq!(parse_imports(source), ["Fol", "Dl"]);
+    }
+
+    #[test]
+    fn a_doc_comment_ends_the_header() {
+        // Lean lexes `/--` and `/-!` as doc-comment TOKENS, not whitespace, so
+        // the header ends at them. The review's repro: `/--/` was blanked as a
+        // complete comment, the import inside the doc comment was read as
+        // real, and a module Lean never imported counted as audited.
+        let decoy = "import OOCert.Visible\n/--/\nimport Shacl.Orphan\n-/\ndef dummy : Nat := 1\n";
+        assert_eq!(parse_imports(decoy), ["OOCert.Visible"]);
+        let module_doc = "import OOCert.Visible\n/-! notes -/\nimport Shacl.Orphan\n";
+        assert_eq!(parse_imports(module_doc), ["OOCert.Visible"]);
+        let same_line = "import OOCert.Visible /-- doc -/ def x : Nat := 1\n";
+        assert_eq!(parse_imports(same_line), ["OOCert.Visible"]);
+        // Nested inside a plain comment, `/--/` is an opener and a closer, as
+        // in Lean's lexer, so the plain comment still ends where it says.
+        assert_eq!(parse_imports("/- /--/ -/\nimport Dl\n"), ["Dl"]);
     }
 
     #[test]
