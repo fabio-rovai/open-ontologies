@@ -216,6 +216,16 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **An `sh:sparql` result carries the severity its shape declares** (#452).
+  Only `sh:severity` on the `sh:sparql` constraint node was read, so a shape
+  declared `sh:Warning` or `sh:Info` reported its query's results as
+  `"Violation"`, and the Turtle report wrote `sh:resultSeverity sh:Violation`.
+  SHACL 2.1.5 makes the result's severity the shape's `sh:severity`, with
+  `sh:Violation` only when the shape has none. The shape is the one carrying
+  `sh:sparql`, so a property shape reached through `sh:property` reports its
+  own severity, not its parent's. `sh:severity` on the constraint node is
+  still read and still wins when both are present.
+
 - **An `sh:sparql` constraint under `sh:property` is evaluated, and a node
   shape's `$PATH` query is refused** (#447, #448). The `sh:sparql` pass walked
   only shapes with targets of their own, so a constraint on a property shape
