@@ -4,10 +4,11 @@
 `#print axioms` pins are exact-text checks on the theorems a file names. They
 cannot see a theorem nobody pinned, and a theorem added tomorrow is unpinned by
 default. This module is the belt to the pins' braces: it walks every theorem
-constant declared in a **library** module it imports — every library module
-under `lean/` except this file — and checks the axiom set directly, so a `sorry` in a
-library theorem, a `native_decide` in a library theorem, or a new `axiom` used
-by one fails `lake build` whether or not a pin reaches it.
+and definition constant declared in a **library** module it imports — every
+library module under `lean/` except this file — and checks the axiom set
+directly, so a `sorry` in a library theorem or definition, a `native_decide`
+there, or a new `axiom` used by one fails `lake build` whether or not a pin
+reaches it.
 
 It runs at elaboration (`#eval` over `Lean.collectAxioms`). The `AxiomAudit`
 library is listed in `lakefile.toml`'s `defaultTargets`, so a bare `lake build`
@@ -39,8 +40,8 @@ They are outside this audit: their declarations are not axiom-audited here.
 `tests/lean_axiom_audit_coverage_test.rs` fails if a library module is added
 and not imported here; it does not check the executable entry points.
 
-What it proves and what it does not: every theorem constant declared in a
-library module of this repository uses no axiom outside `[propext,
+What it proves and what it does not: every theorem and definition constant
+declared in a library module of this repository uses no axiom outside `[propext,
 Classical.choice, Quot.sound]`. Selection is by the MODULE a constant is
 declared in, not by its name, so private declarations (whose names begin
 `_private.<module>`) are audited too; a prefix filter on the constant name
@@ -119,13 +120,20 @@ def r4Bump (counts : List (Name × Nat)) (a : Name) : List (Name × Nat) :=
   else
     counts ++ [(a, 1)]
 
+/- Definitions are walked as well as theorems. A `def` (or the `opaque` a
+`partial def` becomes) proved or computed by `sorry`, and reached by no
+theorem, was outside the first revision of this walk: `def x : Nat := sorry`
+built green. Their uses are checked against the same allowlist but counted
+separately, so the theorem figures above stay what they measure. -/
 #eval show CoreM Unit from do
   let env ← getEnv
   let mut audited : Nat := 0
+  let mut definitions : Nat := 0
   let mut outside : Nat := 0
   let mut counts : List (Name × Nat) := []
   for (n, ci) in env.constants.toList do
-    if r4InRepoModule env n && ci matches .thmInfo _ then
+    unless r4InRepoModule env n do continue
+    if ci matches .thmInfo _ then
       audited := audited + 1
       for a in (← Lean.collectAxioms n) do
         if r4AllowedAxioms.contains a then
@@ -133,9 +141,16 @@ def r4Bump (counts : List (Name × Nat)) (a : Name) : List (Name × Nat) :=
         else
           IO.println s!"axiom audit: theorem '{n}' uses axiom '{a}', which is outside the allowlist"
           outside := outside + 1
+    else if ci matches .defnInfo _ || ci matches .opaqueInfo _ then
+      definitions := definitions + 1
+      for a in (← Lean.collectAxioms n) do
+        unless r4AllowedAxioms.contains a do
+          IO.println s!"axiom audit: definition '{n}' uses axiom '{a}', which is outside the allowlist"
+          outside := outside + 1
   if outside > 0 then
     throwError "axiom audit failed: {outside} axiom use(s) outside [propext, Classical.choice, Quot.sound]"
   IO.println s!"axiom audit: {audited} library theorem constants"
   for (a, c) in counts do
     IO.println s!"axiom audit: {a} used by {c}"
+  IO.println s!"axiom audit: {definitions} library definition constants"
   IO.println "axiom audit: no axiom outside [propext, Classical.choice, Quot.sound]"

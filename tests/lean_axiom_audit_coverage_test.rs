@@ -289,6 +289,59 @@ fn every_library_module_is_imported_by_the_axiom_audit() {
     }
 }
 
+/// The audit is a gate only while three things hold that no Lean build checks:
+/// `lake build` runs it, its allowlist is the three standard axioms, and the
+/// CI kernel replay names every module the audit cannot (the executables) as
+/// well as every one it can. `leanchecker` without `--fresh` reads each name as
+/// a module prefix, so a root covers its modules; with `--fresh` it takes one
+/// exact module per run, which is how the first version of the step replayed
+/// four roots and missed the refutation layer, Lrat and Fo.
+#[test]
+fn the_audit_runs_by_default_and_ci_replays_every_module() {
+    let lakefile = fs::read_to_string(lean_root().join("lakefile.toml")).expect("read lakefile");
+    let defaults = lakefile
+        .lines()
+        .find(|l| l.trim_start().starts_with("defaultTargets"))
+        .expect("lakefile.toml declares defaultTargets");
+    assert!(
+        defaults.contains("\"AxiomAudit\""),
+        "AxiomAudit must stay in defaultTargets, or a bare `lake build` (what CI runs) skips the audit: {defaults}"
+    );
+
+    let audit = fs::read_to_string(lean_root().join("AxiomAudit.lean")).expect("read AxiomAudit.lean");
+    let allow = audit
+        .lines()
+        .find(|l| l.starts_with("def r4AllowedAxioms"))
+        .expect("AxiomAudit.lean declares r4AllowedAxioms");
+    assert_eq!(
+        allow.trim(),
+        "def r4AllowedAxioms : List Name := [`propext, `Classical.choice, `Quot.sound]",
+        "the allowlist is the trust base; widening it is a decision, not an edit"
+    );
+
+    let ci = fs::read_to_string(manifest_dir().join(".github/workflows/ci.yml")).expect("read ci.yml");
+    let replay: Vec<&str> = ci
+        .lines()
+        .filter_map(|l| l.split_once("lake env leanchecker").map(|(_, rest)| rest))
+        .flat_map(str::split_whitespace)
+        .collect();
+    assert!(!replay.is_empty(), "ci.yml no longer runs `lake env leanchecker`");
+    assert!(
+        !replay.contains(&"--fresh"),
+        "`--fresh` replays exactly one module per name, so a root name would cover one file: {replay:?}"
+    );
+    let named: BTreeSet<&str> = replay.into_iter().collect();
+    let missing: Vec<String> = repo_roots(&audit)
+        .into_iter()
+        .chain(EXECUTABLE_MODULES.iter().map(|m| m.to_string()))
+        .filter(|m| !named.contains(m.as_str()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "the CI leanchecker replay does not name {missing:?}; their modules would not be replayed"
+    );
+}
+
 #[cfg(test)]
 mod import_tests {
     use super::*;

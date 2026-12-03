@@ -652,7 +652,7 @@ would be the same defect this project exists to attack.
    functions totalling about sixty lines. That is the correct proportion to report: this work
    verified the joint, not the machine.
 7. **The Lean 4 kernel's soundness.** `lean/lean-toolchain` pins `leanprover/lean4:v4.33.1`. Every
-   theorem in `lean/`, all 24,735 lines of it across 81 files, is a claim only under the assumption
+   theorem in `lean/`, all 24,753 lines of it across 81 files, is a claim only under the assumption
    that that kernel accepts exactly the proofs that are proofs. Nothing in this repository checks
    the kernel. The kernel is a C++ program of several thousand lines implementing a type theory
    whose metatheory is studied but whose implementation carries no machine-checked correctness
@@ -687,11 +687,11 @@ would be the same defect this project exists to attack.
    installs the toolchain `lean-toolchain` names, then runs a bare `lake build`; it restores and
    saves `lean/.lake` under a cache key built from the toolchain file, the manifest and the commit,
    so the step still runs from a cache this repository does not hash.
-   *To close it:* the elaboration gap is closed by replaying the compiled environment through the
-   kernel from a clean state, which is what the `leanchecker` binary shipped in the toolchain does.
-   That replay now runs in CI, in the `lean / certificate checker` job immediately after the build,
-   once per library root (`OOCert`, `Shacl.All`, `Dl`, `Fol`), in a step with a twenty-minute
-   timeout; `docs/independent-rechecking.md` gives the measured wall times and the limits. The
+   *To close it:* the elaboration gap is closed by replaying the compiled declarations through the
+   kernel, which is what the `leanchecker` binary shipped in the toolchain does. That replay now
+   runs in CI, in the `lean / certificate checker` job immediately after the build, over every
+   module under `lean/` (each repository root and the ten executable entry modules, named as
+   prefixes), in a step with a twenty-minute timeout; `docs/independent-rechecking.md` gives the measured wall times and the limits. The
    toolchain-bytes gap would be closed by hash-pinning the toolchain, which the elan step does for
    elan's own archive and nothing here does for the downloaded toolchain.
 9. **The axiom footprint, and the theorem constants no pin names.** The repository standardises
@@ -735,10 +735,14 @@ would be the same defect this project exists to attack.
    Closing that list did not close the class, so the class is closed by a different instrument.
    `lean/AxiomAudit.lean` walks `Environment.constants`, selects every theorem constant declared in
    a repository library module the audit imports — public or private, pinned or not, including the generated
-   `match` equations and `eq_` lemmas — and calls `Lean.collectAxioms` on it. If any of them uses an
-   axiom outside the three, it prints the theorem and the axiom and aborts elaboration with
+   `match` equations and `eq_` lemmas — and every definition and `opaque` constant declared there,
+   and calls `Lean.collectAxioms` on each. If any of them uses an
+   axiom outside the three, it prints the constant and the axiom and aborts elaboration with
    `throwError`, so `lake build` fails. It is listed in `lakefile.toml`'s `defaultTargets`, so a bare
-   `lake build` runs it, and a `sorry` the pins miss cannot be green in a library module the audit imports. Measured on this tree: 2,660
+   `lake build` runs it, and a `sorry` the pins miss, in a theorem or in a definition, cannot be green
+   in a library module the audit imports. The first revision walked theorems only, so
+   `def x : Nat := sorry` reached by no theorem built green; definitions are walked now and counted
+   separately (3,051 on this tree, none outside the three). Measured on this tree: 2,660
    theorem constants, 1,068 using `propext`, 251 using `Classical.choice`, 380 using `Quot.sound`,
    none using anything else. It reaches every library module under `lean/` except
    `AxiomAudit.lean` itself through its direct imports and their closure — the library roots, the
@@ -760,8 +764,11 @@ would be the same defect this project exists to attack.
    library theorem constants, pinned or not, returns zero theorems using anything outside the three. An
    independent Rust checker reached the same verdict from the other side and by a different route,
    on 15 September 2026: given the whole export and an allowlist, it reported `sorryAx` and
-   `Lean.ofReduceBool` among the axioms it SKIPPED as declared-but-unused, and accepted. So the hole
-   was latent, not live, before it was closed.
+   `Lean.ofReduceBool` among the axioms it SKIPPED as declared-but-unused, and accepted. The
+   `sorry` half of the hole was latent. The `native_decide` half was live: at the base commit R4
+   started from, `Fo.F_unsat`, `Lrat.F₁_unsat` and `Lrat.F₂_unsat` were proved by `native_decide`,
+   whose per-declaration `._native.native_decide.ax_1_1` axiom is outside the three. The audit
+   found them, and they are proved by `decide` now; the zero above is measured after that change.
    One trap found while measuring this, recorded because it is the lakefile's own lesson repeating.
    `lean/OOCert.lean` does not import `OOCert.Refute`, `OOCert.RefuteWitness`,
    `OOCert.Comorphism`, `OOCert.Institution`, `OOCert.InstitutionRdf` or
@@ -773,7 +780,8 @@ would be the same defect this project exists to attack.
    roots (`OOCert`, `Shacl.All`, `Dl`, `Fol`) miss 108 of the 302. That is what happened on the
    first pass here.
    *To close it:* done in R4. The 135 listed theorems are pinned and the library-module audit is
-   in the default build, so no theorem constant in an imported library module is outside the check,
+   in the default build, so no theorem or definition constant in an imported library module is
+   outside the check,
    and the one library module not imported, `AxiomAudit.lean`, is outside the audit by
    definition: its own walk cannot reach it. What remains is not a hole but two standing obligations: keep the allowlist in `AxiomAudit.lean` and the pin text in step when
    theorems move, and accept that nothing here closes the trust in the three axioms themselves.

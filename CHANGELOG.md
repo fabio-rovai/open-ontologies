@@ -49,9 +49,10 @@ All notable changes to Open Ontologies are documented here.
   page says it is, and the eight comments that named `Lean.ofReduceBool` name
   the measured axiom instead.
 
-  CI now runs `lake env leanchecker --fresh` over `OOCert`, `Shacl.All`, `Dl` and
-  `Fol` in the existing `lean / certificate checker` job, after the build, with
-  a 20-minute step timeout; no new job, no new dependency, no change to the
+  CI now replays every module under `lean/` through `lake env leanchecker`
+  (prefix mode, every root in `r4RepoRoots` and the ten executable entry
+  modules) in the existing `lean / certificate checker` job, after the build,
+  with a 20-minute step timeout; no new job, no new dependency, no change to the
   required-check name. `docs/trusted-computing-base.md`,
   `docs/independent-rechecking.md`, `docs/reasoning-systems-inventory.md`, the
   `lean` job comment and the `Dl`/`Fol` root-module headers now say "wherever a
@@ -286,6 +287,27 @@ All notable changes to Open Ontologies are documented here.
   `sh:sparql`, so a property shape reached through `sh:property` reports its
   own severity, not its parent's. `sh:severity` on the constraint node is
   still read and still wins when both are present.
+
+- **The Lean kernel replay and the axiom audit cover what the docs say they
+  cover** (review follow-up to #451). The CI `leanchecker` step ran `--fresh`
+  on `OOCert`, `Shacl.All`, `Dl` and `Fol`; `--fresh` takes one module per
+  run, and those four do not import `OOCert.Refute` (behind `oo-refute`),
+  `OOCert.HornParse` (`oo-horn`), `Lrat` (`oo-lrat`), `Fo` (`oo-resolution`),
+  `MatCert`, `SelfId` or `Institution`: 25 of the 70 library modules, holding
+  108 of the 302 pinned theorems. The step now names
+  every root and the ten executable entry modules in prefix mode, so every
+  module under `lean/` is replayed: 171 s on a laptop, against 6m59s for the
+  four. `AxiomAudit` walked theorems only, so `def x : Nat := sorry` reached by
+  no theorem built green; it now walks definitions and `opaque` constants too
+  (3,051 on this tree, none outside the three axioms), and the theorem figures
+  are unchanged. The coverage test blanked `/--/` as a complete comment, so an
+  import written inside a doc comment counted as imported; Lean ends the header
+  at a doc comment, and so does the test now. A new test fails if `AxiomAudit`
+  leaves `defaultTargets`, the allowlist changes, or the CI replay drops a root
+  or an entry module or gains `--fresh`. `docs/trusted-computing-base.md` no
+  longer calls the hole latent: the three `native_decide` demo theorems made it
+  live. `docs/lean-certificates.md` again lists node merging and cardinality
+  bounds above zero as outside the refutation format.
 
 - **An `sh:sparql` constraint under `sh:property` is evaluated, and a node
   shape's `$PATH` query is refused** (#447, #448). The `sh:sparql` pass walked

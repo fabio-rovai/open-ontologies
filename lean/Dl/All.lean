@@ -14,8 +14,8 @@ import Dl.TableauDemo
 
 The root module. Importing this builds every proof in the directory, including the axiom
 pins, so a `sorry` or a changed axiom footprint that a pin reaches fails `lake build`.
-`lean/AxiomAudit.lean`, in the default build, audits every theorem constant in the imported
-library modules (the ten executable entry modules and `AxiomAudit.lean` itself are outside the
+`lean/AxiomAudit.lean`, in the default build, audits every theorem and definition constant in the
+imported library modules (the ten executable entry modules and `AxiomAudit.lean` itself are outside the
 audit), so one that no pin names is caught too.
 
 * `Dl/Syntax.lean` the fragment, the interpretation, the file format, and a list of what is

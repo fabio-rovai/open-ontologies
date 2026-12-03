@@ -153,10 +153,10 @@ name = "oo-matcert"
 root = "MatCertMain"
 
 # The axiom audit for the library. `#print axioms` pins are exact-text checks
-# on the theorems a file names; this walks every theorem constant declared in a
-# repository library module it imports instead (every library module except
-# AxiomAudit.lean, which its own walk cannot reach), so a `sorry` in
-# such a theorem, a `native_decide` there, or a new `axiom` it uses fails
+# on the theorems a file names; this walks every theorem and definition constant
+# declared in a repository library module it imports instead (every library
+# module except AxiomAudit.lean, which its own walk cannot reach), so a `sorry`
+# in such a constant, a `native_decide` there, or a new `axiom` it uses fails
 # `lake build` even if no pin reaches it. The ten executable entry modules cannot
 # enter one environment (each declares a root-level `main`) and are outside this
 # audit; tests/lean_axiom_audit_coverage_test.rs fails if a library module is
