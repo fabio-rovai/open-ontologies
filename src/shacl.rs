@@ -2112,16 +2112,9 @@ impl ShaclValidator {
                 let raw_path = strip_angle_brackets(raw_path);
                 let path = match PathResolver::new(&shapes_store).resolve(&raw_path) {
                     Ok(p) => p,
-                    Err(reason) => {
-                        skipped.push(serde_json::json!({
-                            "shape": strip_angle_brackets(&shape_iri),
-                            "path": raw_path,
-                            "reason": format!(
-                                "unsupported property path: {reason}; the nested property shape was not evaluated"
-                            ),
-                        }));
-                        continue;
-                    }
+                    // `evaluate_property_shape` already recorded the skip for
+                    // this path; do not add a second entry for the same shape.
+                    Err(_) => continue,
                 };
                 path_forms.insert(path.display(), path.rdf_json());
                 let root_subquery = format!(
