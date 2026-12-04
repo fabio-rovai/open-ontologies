@@ -703,7 +703,11 @@ fn no_two_labels_sit_on_top_of_each_other() {
 
 /// Both published figures. The Chinese one is laid out by the same code with
 /// wider strings, so it is where a badge runs out of room first.
-const FIGURES: [&str; 2] = ["knowledge-graph.svg", "knowledge-graph.zh-CN.svg"];
+const FIGURES: [&str; 3] = [
+    "knowledge-graph.svg",
+    "knowledge-graph.zh-CN.svg",
+    "knowledge-graph.ko.svg",
+];
 
 fn figure(name: &str) -> String {
     std::fs::read_to_string(repo().join("docs/assets").join(name))
@@ -906,7 +910,7 @@ struct Variant {
     readme: &'static str,
 }
 
-const VARIANTS: [Variant; 2] = [
+const VARIANTS: [Variant; 3] = [
     Variant {
         svg: "knowledge-graph.svg",
         scene: "knowledge-graph.scene.json",
@@ -919,6 +923,12 @@ const VARIANTS: [Variant; 2] = [
         webp: "knowledge-graph.zh-CN.webp",
         readme: "README.zh-CN.md",
     },
+    Variant {
+        svg: "knowledge-graph.ko.svg",
+        scene: "knowledge-graph.ko.scene.json",
+        webp: "knowledge-graph.ko.webp",
+        readme: "README.ko.md",
+    },
 ];
 
 fn asset(name: &str) -> Vec<u8> {
@@ -927,7 +937,7 @@ fn asset(name: &str) -> Vec<u8> {
 }
 
 /// Every variant is checked the same way. The legend counts are compared with
-/// the ENGLISH SVG's for both languages: the labels are translated, the numbers
+/// the ENGLISH SVG's for every language: the labels are translated, the numbers
 /// are not, and both scenes come from the same run.
 #[test]
 fn the_hand_drawn_animation_is_drawn_from_the_svgs_own_scene() {
@@ -1249,6 +1259,8 @@ fn the_red_edge_is_forged_beside_the_certified_ones_and_refused_by_a_real_run() 
         let md = std::fs::read_to_string(repo().join(v.readme)).expect("README");
         let named = if v.readme.contains("zh-CN") {
             format!("规则（{rule}）")
+        } else if v.readme.contains(".ko.") {
+            format!("규칙({rule})")
         } else {
             format!("named the rule ({rule})")
         };

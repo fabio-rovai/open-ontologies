@@ -6,6 +6,23 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **The front page has a Korean translation, `README.ko.md`, held to the
+  English page by the same tests as the Chinese one.** It carries the same 20
+  headings, and the three figures are drawn in Korean by the same generators:
+  `knowledge-graph.ko.svg` from a live certified run over `ies-core.ttl` (243
+  nodes, 420 asserted and 257 derived edges, the forged line refused under
+  rdfs11), `hqdm-audit.ko.svg` and `certified-claims.ko.svg`. The hand-drawn
+  animation `knowledge-graph.ko.webp` is rendered from its own scene in a
+  subset of the OFL font Gaegu, and `hero.js` now sets any Hangul string in the
+  hand for the scene's language. The parity, count, caption, figure and
+  scene-digest tests that covered `README.zh-CN.md` now loop over both
+  translations, and a new test requires each of the three pages to link the
+  other two. Each new gate was watched failing first: 9 tests failed with no
+  Korean file present, and five mutations (a dropped switcher link, a changed
+  count, a changed rule caption, the English WebP in place of the Korean one,
+  the English figure on the Korean page) each failed the test written for it.
+  The English and Chinese figures regenerate byte-identical from the same run.
+
 - **Every hand-written public theorem in `lean/` is now covered by an axiom
   pin, and a library-module audit covers the theorem constants no pin
   names.** The trust page said 44 hand-written theorems were unpinned; the first

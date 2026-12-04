@@ -175,6 +175,7 @@ fn the_retired_words_do_not_come_back() {
     };
     walk(&repo().join("README.md"));
     walk(&repo().join("README.zh-CN.md"));
+    walk(&repo().join("README.ko.md"));
     let docs = repo().join("docs");
     let mut stack = vec![docs];
     while let Some(d) = stack.pop() {
