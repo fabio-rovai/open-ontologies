@@ -15,9 +15,9 @@
 //! project does not hold. The README says the same thing in its own words, so a
 //! reader is told the limit of the claim rather than left to assume it.
 //!
-//! The Chinese page is checked for a different property, in
+//! The translated pages are checked for a different property, in
 //! `the_translated_page_carries_the_same_structure`: word counts mean nothing in
-//! Chinese, so it is held to structural parity with the English instead.
+//! Chinese or Korean, so each is held to structural parity with the English instead.
 
 use std::path::PathBuf;
 
@@ -269,81 +269,118 @@ fn the_language_claim_states_its_own_limit() {
     );
 }
 
+/// Every translation of the front page, by file and by the tag its figures carry.
+///
+/// A third language is one row here. Each check below runs once for each row,
+/// so a translation added without its figures, or without the numbers, fails
+/// the same way the Chinese page would.
+const TRANSLATIONS: [(&str, &str); 2] = [("README.zh-CN.md", "zh-CN"), ("README.ko.md", "ko")];
+
 /// The translated page is the same product, not a shorter one.
 ///
 /// `README.zh-CN.md` used to be a stub: it carried the banners and lost the
-/// argument. Word counts do not transfer between the two languages, so this
-/// holds the pages to STRUCTURE: the same headings in the same order, the same
+/// argument. Word counts do not transfer between languages, so this holds each
+/// translated page to STRUCTURE: the same headings in the same order, the same
 /// figures, and the same numbers.
 #[test]
 fn the_translated_page_carries_the_same_structure() {
     let en = read("README.md");
-    let zh = read("README.zh-CN.md");
-
     let heads = |s: &str| -> usize { s.lines().filter(|l| l.starts_with("## ")).count() };
-    let (he, hz) = (heads(&en), heads(&zh));
-    assert!(
-        hz + 1 >= he,
-        "the English page has {he} sections and the translated page has {hz}. The \
-         translation is a different product, not the same one in another language."
-    );
-
-    // Each figure, by stem: the translated page is expected to use the
-    // TRANSLATED variant where one exists, and the same file where it does not.
-    for (stem, translated) in [
-        ("knowledge-graph", true),
-        ("hqdm-audit", true),
-        ("certified-claims", true),
-        ("demo-certify", false),
-        ("logo.png", false),
-    ] {
+    let he = heads(&en);
+    for (file, tag) in TRANSLATIONS {
+        let tr = read(file);
+        let ht = heads(&tr);
         assert!(
-            zh.contains(stem),
-            "the translated page is missing the figure {stem:?}. Both pages show the same \
-             front page, or the translation is a different product."
+            ht + 1 >= he,
+            "the English page has {he} sections and {file} has {ht}. The translation \
+             is a different product, not the same one in another language."
         );
-        if translated {
-            let zh_file = format!("{stem}.zh-CN.svg");
+
+        // Each figure, by stem: the translated page is expected to use the
+        // TRANSLATED variant where one exists, and the same file where it does not.
+        for (stem, translated) in [
+            ("knowledge-graph", true),
+            ("hqdm-audit", true),
+            ("certified-claims", true),
+            ("demo-certify", false),
+            ("logo.png", false),
+        ] {
             assert!(
-                std::path::Path::new(&repo().join("docs/assets").join(&zh_file)).exists(),
-                "{zh_file} does not exist, and the translated page is expected to use it"
+                tr.contains(stem),
+                "{file} is missing the figure {stem:?}. Every page shows the same front \
+                 page, or the translation is a different product."
             );
-            assert!(
-                zh.contains(&zh_file),
-                "the translated page uses the English {stem:?} figure. The generator emits a \
-                 Chinese one, and a page that shows English words inside a Chinese figure is \
-                 the translation that was not finished."
+            if translated {
+                let tr_file = format!("{stem}.{tag}.svg");
+                assert!(
+                    repo().join("docs/assets").join(&tr_file).exists(),
+                    "{tr_file} does not exist, and {file} is expected to use it"
+                );
+                assert!(
+                    tr.contains(&tr_file),
+                    "{file} uses the English {stem:?} figure. The generator emits a {tag} \
+                     one, and a page that shows English words inside a translated figure is \
+                     the translation that was not finished."
+                );
+                assert!(!en.contains(&tr_file), "the English page uses the {tag} figure {tr_file:?}");
+            }
+        }
+        // The translated figure must carry the SAME computed numbers as the English
+        // one. The words are translated; the counts come from the run.
+        let (en_svg, tr_svg) = (
+            read("docs/assets/hqdm-audit.svg"),
+            read(&format!("docs/assets/hqdm-audit.{tag}.svg")),
+        );
+        for n in ["23", "12", "13", "190", "39"] {
+            let needle = format!(">{n}</text>");
+            assert_eq!(
+                en_svg.matches(&needle).count(),
+                tr_svg.matches(&needle).count(),
+                "the English and {tag} HQDM figures disagree about how many times {n} \
+                 appears. Only the words are translated; every count is computed from the \
+                 same rows."
             );
+        }
+        for link in ["docs/tool-reference.md", "open-ontologies-try.vercel.app"] {
+            assert!(tr.contains(link), "{file} is missing {link:?}");
+        }
+        // The headline numbers are digits in every language, so they can be compared.
+        for n in ["420", "257", "901", "23", "12", "13", "190", "39"] {
             assert!(
-                !en.contains(&zh_file),
-                "the English page uses the Chinese figure {zh_file:?}"
+                tr.contains(n),
+                "{file} does not state {n}, and the English page does. A number that \
+                 moved on one side only is how a translation starts to lie."
             );
         }
     }
-    // The translated figure must carry the SAME computed numbers as the English
-    // one. The words are translated; the counts come from the run.
-    let (en_svg, zh_svg) = (
-        std::fs::read_to_string(repo().join("docs/assets/hqdm-audit.svg")).expect("en figure"),
-        std::fs::read_to_string(repo().join("docs/assets/hqdm-audit.zh-CN.svg")).expect("zh figure"),
-    );
-    for n in ["23", "12", "13", "190", "39"] {
-        let needle = format!(">{n}</text>");
-        assert_eq!(
-            en_svg.matches(&needle).count(),
-            zh_svg.matches(&needle).count(),
-            "the two language versions of the HQDM figure disagree about how many times {n} \
-             appears. Only the words are translated; every count is computed from the same rows."
-        );
-    }
-    for link in ["docs/tool-reference.md", "open-ontologies-try.vercel.app"] {
-        assert!(zh.contains(link), "the translated page is missing {link:?}");
-    }
-    // The headline numbers are digits in both languages, so they can be compared.
-    for n in ["420", "257", "901", "23", "12", "13", "190", "39"] {
+}
+
+/// A reader who lands on one language can reach the others.
+///
+/// Each page carries the same switcher: its own language in bold, and a link to
+/// every other page. A page that nobody links to is a page nobody finds, and a
+/// switcher that forgets one language hides that translation.
+#[test]
+fn every_front_page_links_every_other_language() {
+    let pages = [
+        ("README.md", "English"),
+        ("README.zh-CN.md", "简体中文"),
+        ("README.ko.md", "한국어"),
+    ];
+    for (file, own) in pages {
+        let md = read(file);
         assert!(
-            zh.contains(n),
-            "the translated page does not state {n}, and the English page does. A number \
-             that moved on one side only is how a translation starts to lie."
+            md.contains(&format!("<strong>{own}</strong>")),
+            "{file} does not name its own language, {own}, in the switcher"
         );
+        for (other, name) in pages {
+            if other == file {
+                continue;
+            }
+            assert!(
+                md.contains(&format!("<a href=\"{other}\">{name}</a>")),
+                "{file} does not link {other} as {name:?}"
+            );
+        }
     }
 }
