@@ -556,7 +556,7 @@ looked for once, after the fixpoint.
 | `prp-asyp` (`owl:AsymmetricProperty`) | yes | **yes** |
 | `prp-pdw` (`owl:propertyDisjointWith`) | yes | **yes** |
 | `prp-npa1`, `prp-npa2` (negative property assertions) | yes | **yes** |
-| `cax-adc`, `prp-adp`, `eq-diff2`, `eq-diff3` | no, they read an RDF list | no condition in the checker |
+| `cax-adc`, `prp-adp`, `eq-diff2`, `eq-diff3` | yes, the detector reads the RDF list (#454) | no, the step format carries no list, so the clash is this engine's finding |
 | `cls-maxqc1`, `cls-maxqc2` | no, qualified cardinality is not implemented | condition exists, never reached here |
 | `dt-not-type` | no, an ill-typed literal needs a datatype value space | no condition in the checker |
 

@@ -195,7 +195,7 @@ fn each_twin_is_clean_so_the_fixture_is_evidence_about_its_premise() {
 /// The exclusion is real, in the pattern `tests/fixtures/horn-coverage/` set.
 ///
 /// These graphs were written to make a detector fire. Counted as corpus they
-/// would turn "the shipped corpus sweeps clean under the ten detectors" from a
+/// would turn "the shipped corpus sweeps clean under the detectors" from a
 /// measurement into a statement about this directory.
 #[test]
 fn the_fixtures_are_tracked_and_are_not_corpus() {

@@ -109,8 +109,8 @@ fn the_rule_table_adds_up() {
         .count();
 
     assert_eq!(evaluated, 29, "the figure six other files state as `29 of 78`");
-    assert_eq!(clash, 10, "ten of the seventeen false-concluding rules are detected");
-    assert_eq!(undetected, 7, "and seven are not: reason::CLASH_RULES_NOT_DETECTED");
+    assert_eq!(clash, 14, "fourteen of the seventeen false-concluding rules are detected");
+    assert_eq!(undetected, 3, "and three are not: reason::CLASH_RULES_NOT_DETECTED");
     assert_eq!(unimplemented, 32);
     assert_eq!(evaluated + clash + undetected + unimplemented, 78);
 }
@@ -449,43 +449,81 @@ fn an_unimplemented_rule_is_not_reported_as_outside_the_fragment() {
 /// is reported as such, with the engine's own reason, and not as
 /// `not_implemented`.
 ///
-/// `owl:AllDisjointClasses` is the case: it IS detected in its pairwise
-/// `owl:disjointWith` spelling and is not detected in its list spelling,
-/// because the clash detector reads no RDF lists. A reader who rewrites the
-/// axiom pairwise gets it back, and only the specific reason tells them that.
+/// `cls-maxqc1` is the case: `owl:maxQualifiedCardinality 0` is not looked for,
+/// while `owl:maxCardinality 0` is, by `cls-maxc1`. A reader who rewrites the
+/// restriction unqualified gets it back, and only the specific reason tells
+/// them that. The rule beside it that concludes a triple, `cls-maxqc3`, is a
+/// different failure and keeps the other word.
 #[test]
 fn an_undetected_clash_rule_keeps_its_own_word_and_its_own_reason() {
     let ttl = format!(
         "{PREFIXES}
+:C a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ;
+    owl:maxQualifiedCardinality \"0\"^^xsd:nonNegativeInteger ; owl:onClass :D ] .
+:D a owl:Class . :p a owl:ObjectProperty .
+"
+    );
+    let v = report(&ttl);
+    let rows = v["inside_the_fragment_but_a_rule_is_not_implemented"]["axioms"]
+        .as_array()
+        .expect("a list");
+    let missing: Vec<&serde_json::Value> = rows
+        .iter()
+        .flat_map(|a| a["rules_this_engine_does_not"].as_array().into_iter().flatten())
+        .collect();
+    let qc1 = missing
+        .iter()
+        .find(|r| r["rule"] == "cls-maxqc1")
+        .unwrap_or_else(|| panic!("cls-maxqc1 is not reported as missing: {rows:?}"));
+    assert_eq!(
+        qc1["status"], "clash_not_detected",
+        "a rule that concludes `false` and is not looked for is not the same failure as a rule \
+         nobody wrote"
+    );
+    let why = qc1["why"].as_str().unwrap_or("");
+    assert!(
+        why.contains("owl:maxCardinality 0"),
+        "the reason must name the spelling that IS detected, got {why:?}"
+    );
+    let qc3 = missing.iter().find(|r| r["rule"] == "cls-maxqc3").expect("cls-maxqc3");
+    assert_eq!(qc3["status"], "not_implemented");
+}
+
+/// #454: the list spelling of a disjointness is seen now, as the pairwise one
+/// always was. It used to sit in the not-implemented bucket under
+/// `clash_not_detected`, because the clash detector read no RDF lists.
+#[test]
+fn a_list_shaped_clash_axiom_is_seen_as_the_pairwise_one_is() {
+    let ttl = format!(
+        "{PREFIXES}
 [] a owl:AllDisjointClasses ; owl:members ( :A :B :C ) .
+[] a owl:AllDisjointProperties ; owl:members ( :p :q ) .
+[] a owl:AllDifferent ; owl:members ( :a :b ) .
 :A a owl:Class ; owl:disjointWith :B .
 :B a owl:Class . :C a owl:Class .
 "
     );
     let v = report(&ttl);
-
-    // The pairwise spelling is fully seen: cax-dw is in the clash detector.
-    assert_eq!(kind_row(&v, "owl:disjointWith")["inside_and_every_rule_implemented"], 1);
-
-    let adc = v["inside_the_fragment_but_a_rule_is_not_implemented"]["axioms"]
+    for kind in [
+        "owl:disjointWith",
+        "owl:AllDisjointClasses",
+        "owl:AllDisjointProperties",
+        "owl:AllDifferent",
+    ] {
+        assert_eq!(
+            kind_row(&v, kind)["inside_and_every_rule_implemented"], 1,
+            "{kind} is detected and the report says otherwise: {}",
+            kind_row(&v, kind)
+        );
+    }
+    let rows = v["inside_the_fragment_but_a_rule_is_not_implemented"]["axioms"]
         .as_array()
-        .expect("a list")
-        .iter()
-        .find(|a| a["axiom_type"] == "owl:AllDisjointClasses")
-        .unwrap_or_else(|| {
-            panic!("no AllDisjointClasses row: {}", v["inside_the_fragment_but_a_rule_is_not_implemented"])
-        });
-    assert_eq!(adc["standing"], "inside");
-    assert_eq!(adc["rules_this_engine_does_not"][0]["rule"], "cax-adc");
-    assert_eq!(
-        adc["rules_this_engine_does_not"][0]["status"], "clash_not_detected",
-        "a rule that concludes `false` and is not looked for is not the same failure as a rule \
-         nobody wrote"
-    );
-    let why = adc["rules_this_engine_does_not"][0]["why"].as_str().unwrap_or("");
+        .expect("a list");
     assert!(
-        why.contains("owl:disjointWith"),
-        "the reason must name the spelling that IS detected, got {why:?}"
+        !rows.iter().any(|a| a["axiom_type"]
+            .as_str()
+            .is_some_and(|k| k.starts_with("owl:All"))),
+        "a list-shaped axiom is still in the not-implemented bucket: {rows:?}"
     );
 }
 
@@ -769,8 +807,8 @@ fn the_report_carries_the_derived_rule_counts() {
     let v = report(&format!("{PREFIXES}:A a owl:Class .\n"));
     assert_eq!(v["rule_table"]["owl2_rl_rules"], 78);
     assert_eq!(v["rule_table"]["evaluated_in_the_fixpoint"], 29);
-    assert_eq!(v["rule_table"]["detected_as_a_clash"], 10);
-    assert_eq!(v["rule_table"]["concludes_false_and_not_detected"], 7);
+    assert_eq!(v["rule_table"]["detected_as_a_clash"], 14);
+    assert_eq!(v["rule_table"]["concludes_false_and_not_detected"], 3);
     assert_eq!(v["rule_table"]["not_implemented"], 32);
     let names = v["rule_table"]["not_implemented_names"].as_array().expect("a list");
     assert_eq!(names.len(), 32);

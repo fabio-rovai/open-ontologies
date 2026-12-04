@@ -1336,11 +1336,11 @@ impl DlpBoundary {
     /// The axioms stated by typing a node rather than by a predicate: the six
     /// property characteristics, and the four list-shaped forms.
     ///
-    /// The four list-shaped ones are INSIDE the fragment and are exactly where
-    /// this engine's rule table stops: `cax-adc`, `prp-adp`, `eq-diff2` and
-    /// `eq-diff3` are all in `reason::CLASH_RULES_NOT_DETECTED` because the
-    /// clash detector reads no RDF lists. The pairwise spellings of the same
-    /// three axioms ARE detected, which is the difference a reader needs.
+    /// The four list-shaped ones are INSIDE the fragment. Their rules, `cax-adc`,
+    /// `prp-adp`, `eq-diff2` and `eq-diff3`, were in
+    /// `reason::CLASH_RULES_NOT_DETECTED` until #454, when the clash detector
+    /// learned to read the RDF list; they are detected now and stay
+    /// uncertifiable, as their pairwise spellings are not.
     fn typed_axiom(s: &str, o: &str) -> Option<Classified> {
         let (kind, rules): (&'static str, Vec<&'static str>) = match o {
             OWL_ALL_DISJOINT_CLASSES => ("owl:AllDisjointClasses", vec!["cax-adc"]),
