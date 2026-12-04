@@ -198,8 +198,9 @@ the natural-looking direction is not a consequence.
 Literal values are terms like any other: two spellings of one value are two
 terms. No rule compares literals by value, so nothing is lost, but a
 consumer must not read `Entails` as datatype-aware. `owl:sameAs` is read as
-identity of denotation, which is the standard condition; only its symmetry is
-used.
+identity of denotation, which is the standard condition; only its forward
+direction is used, by `eq-sym`, `eq-trans`, `eq-rep-s`, `eq-rep-p` and
+`eq-rep-o`. `eq-ref` would need the converse and is not a rule here.
 -/
 namespace OOCert
 
@@ -251,7 +252,8 @@ structure Conditions (I : Interp) : Prop where
   symp : ∀ p, I.cext (I.ι V.symmetricProperty) p → ∀ x y, I.iext p x y → I.iext p y x
   /-- prp-inv1, prp-inv2. -/
   inv : ∀ p q, I.iext (I.ι V.inverseOf) p q → ∀ x y, (I.iext p x y ↔ I.iext q y x)
-  /-- eq-sym. owl:sameAs is identity of denotation. -/
+  /-- eq-sym, eq-trans, eq-rep-s, eq-rep-p, eq-rep-o. owl:sameAs is identity
+  of denotation. -/
   same : ∀ a b, I.iext (I.ι V.sameAs) a b → a = b
   /-- scm-eqc1, scm-eqc2. -/
   eqc : ∀ a b, I.iext (I.ι V.equivalentClass) a b → I.sc a b ∧ I.sc b a

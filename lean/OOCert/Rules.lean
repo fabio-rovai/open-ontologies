@@ -31,6 +31,10 @@ wrong order is rejected, which is a false alarm and never a false pass.
 | prp-inv1   | `p owl:inverseOf q`, `x p y`                                    | `y q x`          |
 | prp-inv2   | `p owl:inverseOf q`, `x q y`                                    | `y p x`          |
 | eq-sym     | `a owl:sameAs b`                                                | `b owl:sameAs a` |
+| eq-trans   | `x owl:sameAs y`, `y owl:sameAs z`                              | `x owl:sameAs z` |
+| eq-rep-s   | `s owl:sameAs s2`, `s p o`                                      | `s2 p o`         |
+| eq-rep-p   | `p owl:sameAs p2`, `s p o`                                      | `s p2 o`         |
+| eq-rep-o   | `o owl:sameAs o2`, `s p o`                                      | `s p o2`         |
 | scm-eqc1   | `a owl:equivalentClass b`                                       | `a sc b` or `b sc a` |
 | scm-eqp1   | `a owl:equivalentProperty b`                                    | `a sp b` or `b sp a` |
 | cls-svf1   | `r owl:onProperty p`, `r owl:someValuesFrom c`, `x p y`, `y rdf:type c` | `x rdf:type r` |
@@ -77,6 +81,7 @@ namespace OOCert
 inductive Rule
   | rdfs2 | rdfs3 | rdfs5 | rdfs7 | rdfs9 | rdfs11
   | prpTrp | prpSymp | prpInv1 | prpInv2 | eqSym
+  | eqTrans | eqRepS | eqRepP | eqRepO
   | scmEqc1 | scmEqp1
   | clsSvf1 | clsAvf | clsHv1 | clsHv2 | clsInt1 | clsInt2 | clsUni | clsOo
   | scmSvf1 | scmSvf2 | scmAvf1 | scmAvf2
@@ -88,6 +93,8 @@ def Rule.name : Rule → String
   | .rdfs9 => "rdfs9" | .rdfs11 => "rdfs11"
   | .prpTrp => "prp-trp" | .prpSymp => "prp-symp" | .prpInv1 => "prp-inv1"
   | .prpInv2 => "prp-inv2" | .eqSym => "eq-sym"
+  | .eqTrans => "eq-trans" | .eqRepS => "eq-rep-s"
+  | .eqRepP => "eq-rep-p" | .eqRepO => "eq-rep-o"
   | .scmEqc1 => "scm-eqc1" | .scmEqp1 => "scm-eqp1"
   | .clsSvf1 => "cls-svf1" | .clsAvf => "cls-avf"
   | .clsHv1 => "cls-hv1" | .clsHv2 => "cls-hv2"
@@ -101,6 +108,7 @@ def Rule.name : Rule → String
 def Rule.all : List Rule :=
   [.rdfs2, .rdfs3, .rdfs5, .rdfs7, .rdfs9, .rdfs11,
    .prpTrp, .prpSymp, .prpInv1, .prpInv2, .eqSym,
+   .eqTrans, .eqRepS, .eqRepP, .eqRepO,
    .scmEqc1, .scmEqp1,
    .clsSvf1, .clsAvf, .clsHv1, .clsHv2, .clsInt1, .clsInt2, .clsUni, .clsOo,
    .scmSvf1, .scmSvf2, .scmAvf1, .scmAvf2,
@@ -175,6 +183,20 @@ def checkStep (inG derived : Triple → Bool) (st : Step) : Bool :=
       st.conclusion = ⟨y, p, x⟩
   | .eqSym, [⟨a, sa, b⟩] =>
       sa = V.sameAs ∧ k ⟨a, sa, b⟩ ∧ st.conclusion = ⟨b, V.sameAs, a⟩
+  | .eqTrans, [⟨x, sa1, y⟩, ⟨y', sa2, z⟩] =>
+      sa1 = V.sameAs ∧ sa2 = V.sameAs ∧ y' = y ∧
+      k ⟨x, sa1, y⟩ ∧ k ⟨y', sa2, z⟩ ∧ st.conclusion = ⟨x, V.sameAs, z⟩
+  -- The three replacement rules: the sameAs premise comes first, the triple it
+  -- rewrites second, and the join is on the position being replaced.
+  | .eqRepS, [⟨s, sa, s2⟩, ⟨s', p, o⟩] =>
+      sa = V.sameAs ∧ s' = s ∧ k ⟨s, sa, s2⟩ ∧ k ⟨s', p, o⟩ ∧
+      st.conclusion = ⟨s2, p, o⟩
+  | .eqRepP, [⟨p, sa, p2⟩, ⟨s, p', o⟩] =>
+      sa = V.sameAs ∧ p' = p ∧ k ⟨p, sa, p2⟩ ∧ k ⟨s, p', o⟩ ∧
+      st.conclusion = ⟨s, p2, o⟩
+  | .eqRepO, [⟨o, sa, o2⟩, ⟨s, p, o'⟩] =>
+      sa = V.sameAs ∧ o' = o ∧ k ⟨o, sa, o2⟩ ∧ k ⟨s, p, o'⟩ ∧
+      st.conclusion = ⟨s, p, o2⟩
   | .scmEqc1, [⟨a, e, b⟩] =>
       e = V.equivalentClass ∧ k ⟨a, e, b⟩ ∧
       (st.conclusion = ⟨a, V.subClassOf, b⟩ ∨ st.conclusion = ⟨b, V.subClassOf, a⟩)

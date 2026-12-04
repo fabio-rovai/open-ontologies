@@ -195,7 +195,7 @@ from that subset. Minimality is not in the theorem and is re-run instead.
 > if `checkCert G steps = true` then for every step, `G ⊨ step.conclusion`
 
 where `G ⊨ t` is truth in every model of `G` under the semantics in `lean/OOCert/Semantics.lean`:
-the RDF-based reading of the twenty-nine rules' vocabulary, with each semantic condition the *if*
+the RDF-based reading of the thirty-three rules' vocabulary, with each semantic condition the *if*
 direction of the W3C condition or a consequence of it, never more.
 
 Weaker conditions admit more interpretations, so the result carries outward, and that transfer is
@@ -602,7 +602,7 @@ emitted from it, and the obstruction is precise rather than a matter of effort:
 
 - `oo-refute/1` can express the twelve contradiction shapes `OOCert.RefuteConditions` carries, and
   the producer reaches ten of them. Each shape's premises must be asserted or concluded by a step of
-  the 29-rule forward-chaining prefix. A clash the tableau reaches through `∃`/`∀` expansion, node
+  the 33-rule forward-chaining prefix. A clash the tableau reaches through `∃`/`∀` expansion, node
   merging or a cardinality bound above zero is outside that prefix, so there is no derivation the
   format can carry; a TBox-only clash with no individual is the same boundary. The zero bounds are
   inside it: `cls-maxc1` and `cls-maxqc1`/`cls-maxqc2` are among the twelve shapes.
@@ -650,11 +650,12 @@ inference and never the premises. The report carries a digest of the table that 
 runs can be compared, and `tests/lean_horn_certificate_test.rs` fails if a user-rule run ever
 reports the absolute verdict.
 
-Twenty-seven of the engine's rules are Horn rules and appear in the built-in table, the count
-`the_built_in_rules_are_emitted_as_data` pins. Four are not: `cls-int1`, `cls-int2`, `cls-uni` and
-`cls-oo` each read an RDF list off the graph, so the LIST is a premise and the premise count is data
-rather than fixed by the rule. They remain hardcoded arms. A user rule language stops at the same
-boundary.
+Twenty-nine of the engine's thirty-three rules are Horn rules and appear in the built-in table,
+which has thirty-one entries because `scm-eqc1` and `scm-eqp1` each license two conclusions;
+thirty-one is the count `the_built_in_rules_are_emitted_as_data` pins. Four are not: `cls-int1`,
+`cls-int2`, `cls-uni` and `cls-oo` each read an RDF list off the graph, so the LIST is a premise and
+the premise count is data rather than fixed by the rule. They remain hardcoded arms. A user rule
+language stops at the same boundary.
 
 ### What a binding must look like
 
