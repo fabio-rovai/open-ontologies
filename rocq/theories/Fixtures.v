@@ -34,12 +34,12 @@ Proof. vm_compute. reflexivity. Qed.
 
 (** ** Accepted
 
-    [good.tsv] cites [rdfs9] over [asserted.tsv]: 27 rules, 2 asserted triples,
+    [good.tsv] cites [rdfs9] over [asserted.tsv]: 31 rules, 2 asserted triples,
     1 step, and the table is the built-in one, so this run earns the absolute
     verdict. *)
 
 Theorem good_is_accepted_with_the_absolute_verdict :
-  run f_builtin_rules f_asserted f_good = Accepted true 27 2 1.
+  run f_builtin_rules f_asserted f_good = Accepted true 31 2 1.
 Proof. vm_compute. reflexivity. Qed.
 
 (** The certificate says something the graph does not. Without this the
@@ -58,36 +58,36 @@ Proof. vm_compute. reflexivity. Qed.
     Five shipped forgeries, each wrong in one place, and the deep pair. *)
 
 Theorem bad_binding_is_rejected :
-  run f_builtin_rules f_asserted f_bad_binding = Rejected 27 2 1.
+  run f_builtin_rules f_asserted f_bad_binding = Rejected 31 2 1.
 Proof. vm_compute. reflexivity. Qed.
 
 Theorem bad_conclusion_is_rejected :
-  run f_builtin_rules f_asserted f_bad_conclusion = Rejected 27 2 1.
+  run f_builtin_rules f_asserted f_bad_conclusion = Rejected 31 2 1.
 Proof. vm_compute. reflexivity. Qed.
 
-(** R-CHK-4 in action: rule index 99 into a table of 27 is a rejection and not
+(** R-CHK-4 in action: rule index 99 into a table of 31 is a rejection and not
     a parse error. The file is readable; the claim it makes is unsupported. *)
 Theorem bad_index_is_rejected :
-  run f_builtin_rules f_asserted f_bad_index = Rejected 27 2 1.
+  run f_builtin_rules f_asserted f_bad_index = Rejected 31 2 1.
 Proof. vm_compute. reflexivity. Qed.
 
 Theorem bad_premise_is_rejected :
-  run f_builtin_rules f_asserted f_bad_premise = Rejected 27 2 1.
+  run f_builtin_rules f_asserted f_bad_premise = Rejected 31 2 1.
 Proof. vm_compute. reflexivity. Qed.
 
 (** R-CHK-5, the one-step version: a step whose premise is its own conclusion. *)
 Theorem bad_self_is_rejected :
-  run f_builtin_rules f_asserted f_bad_self = Rejected 27 2 1.
+  run f_builtin_rules f_asserted f_bad_self = Rejected 31 2 1.
 Proof. vm_compute. reflexivity. Qed.
 
 Theorem deep_self_support_is_rejected :
   run f_builtin_rules f_deep_self_support_asserted f_deep_self_support_cert
-    = Rejected 27 1 1.
+    = Rejected 31 1 1.
 Proof. vm_compute. reflexivity. Qed.
 
 (** R-CHK-5, the two-step version: each step supported only by the other. *)
 Theorem deep_mutual_support_is_rejected :
-  run f_builtin_rules f_deep_mutual_asserted f_deep_mutual_cert = Rejected 27 2 2.
+  run f_builtin_rules f_deep_mutual_asserted f_deep_mutual_cert = Rejected 31 2 2.
 Proof. vm_compute. reflexivity. Qed.
 
 (** The same two steps over a graph that seeds the cycle are ACCEPTED, which is
@@ -95,7 +95,7 @@ Proof. vm_compute. reflexivity. Qed.
     A gate that rejected both would prove nothing. *)
 Theorem deep_mutual_seeded_is_accepted :
   run f_builtin_rules f_deep_mutual_seeded_asserted f_deep_mutual_cert
-    = Accepted true 27 3 2.
+    = Accepted true 31 3 2.
 Proof. vm_compute. reflexivity. Qed.
 
 (** ** The other two committed tables parse, and neither is the built-in one *)

@@ -1,4 +1,4 @@
-(** * The built-in rule table, and the twenty-seven arms that discharge it.
+(** * The built-in rule table, and the thirty-one arms that discharge it.
 
     [Sound.v] gives the relative warrant, which assumes the table. This file
     removes the assumption for ONE table, the built-in one, by deriving each of
@@ -10,8 +10,8 @@
     R-BLT-1. THE TABLE IS TRANSCRIBED FROM [tests/fixtures/horn/builtin_rules.tsv]
     AND FROM NOWHERE ELSE. [Fixtures.v] parses those committed bytes with this
     development's own parser and checks the result equals the table below, so
-    the transcription is a gate rather than a claim. Twenty-seven rows for
-    twenty-five W3C rules, because [scm-eqc1] and [scm-eqp1] each license two
+    the transcription is a gate rather than a claim. Thirty-one rows for
+    twenty-nine W3C rules, because [scm-eqc1] and [scm-eqp1] each license two
     conclusions and each therefore occupies two rows.
 
     R-BLT-2. EVERY ARM TAKES EXACTLY THE CONDITIONS IT USES, as separate
@@ -105,6 +105,24 @@ Definition r_prp_inv2 := Rule "prp-inv2"
 Definition r_eq_sym := Rule "eq-sym"
   [TP (V "a") (T owl_sameAs) (V "b")]
   (TP (V "b") (T owl_sameAs) (V "a")).
+
+Definition r_eq_trans := Rule "eq-trans"
+  [TP (V "x") (T owl_sameAs) (V "y"); TP (V "y") (T owl_sameAs) (V "z")]
+  (TP (V "x") (T owl_sameAs) (V "z")).
+
+(** The three replacement rules put a variable in predicate position, in a
+    premise for all three and in the head for [eq-rep-p], as [rdfs7] does. *)
+Definition r_eq_rep_s := Rule "eq-rep-s"
+  [TP (V "s") (T owl_sameAs) (V "s2"); TP (V "s") (V "p") (V "o")]
+  (TP (V "s2") (V "p") (V "o")).
+
+Definition r_eq_rep_p := Rule "eq-rep-p"
+  [TP (V "p") (T owl_sameAs) (V "p2"); TP (V "s") (V "p") (V "o")]
+  (TP (V "s") (V "p2") (V "o")).
+
+Definition r_eq_rep_o := Rule "eq-rep-o"
+  [TP (V "o") (T owl_sameAs) (V "o2"); TP (V "s") (V "p") (V "o")]
+  (TP (V "s") (V "p") (V "o2")).
 
 Definition r_scm_eqc1a := Rule "scm-eqc1"
   [TP (V "a") (T owl_equivalentClass) (V "b")]
@@ -203,6 +221,7 @@ Definition r_scm_rng2 := Rule "scm-rng2"
 Definition builtin : list rule :=
   [r_rdfs2; r_rdfs3; r_rdfs5; r_rdfs7; r_rdfs9; r_rdfs11;
    r_prp_trp; r_prp_symp; r_prp_inv1; r_prp_inv2; r_eq_sym;
+   r_eq_trans; r_eq_rep_s; r_eq_rep_p; r_eq_rep_o;
    r_scm_eqc1a; r_scm_eqc1b; r_scm_eqp1a; r_scm_eqp1b;
    r_cls_svf1; r_cls_avf; r_cls_hv1; r_cls_hv2;
    r_scm_svf1; r_scm_svf2; r_scm_avf1; r_scm_avf2;
@@ -228,7 +247,7 @@ Ltac prem5 B H :=
 
 (** ** The arms
 
-    Forward only. Thirteen rows. *)
+    Forward only. Seventeen rows. *)
 
 Lemma arm_rdfs2 : forall I, C_dom_fwd I -> sat_rule (itrue I) r_rdfs2.
 Proof.
@@ -282,6 +301,41 @@ Proof.
   intros I Hs. arm. prem1 Hb H1.
   apply (proj1 (Hs _ _)) in H1.
   apply (proj2 (Hs _ _)). now symmetry.
+Qed.
+
+(** The four below use [C_sameAs] and nothing else. [eq-trans] reads it both
+    ways, as [eq-sym] does: the premises become equalities and the conclusion
+    is an equality turned back into a [sameAs] pair. The three replacement arms
+    read it forwards only, turning the [sameAs] premise into an equality and
+    rewriting the other premise with it; that is the whole of what
+    "[owl:sameAs] is identity" buys, and it is enough. *)
+
+Lemma arm_eq_trans : forall I, C_sameAs I -> sat_rule (itrue I) r_eq_trans.
+Proof.
+  intros I Hs. arm. prem1 Hb H1. prem2 Hb H2.
+  apply (proj1 (Hs _ _)) in H1. apply (proj1 (Hs _ _)) in H2.
+  apply (proj2 (Hs _ _)). exact (eq_trans H1 H2).
+Qed.
+
+Lemma arm_eq_rep_s : forall I, C_sameAs I -> sat_rule (itrue I) r_eq_rep_s.
+Proof.
+  intros I Hs. arm. prem1 Hb H1. prem2 Hb H2.
+  apply (proj1 (Hs _ _)) in H1.
+  rewrite <- H1. exact H2.
+Qed.
+
+Lemma arm_eq_rep_p : forall I, C_sameAs I -> sat_rule (itrue I) r_eq_rep_p.
+Proof.
+  intros I Hs. arm. prem1 Hb H1. prem2 Hb H2.
+  apply (proj1 (Hs _ _)) in H1.
+  rewrite <- H1. exact H2.
+Qed.
+
+Lemma arm_eq_rep_o : forall I, C_sameAs I -> sat_rule (itrue I) r_eq_rep_o.
+Proof.
+  intros I Hs. arm. prem1 Hb H1. prem2 Hb H2.
+  apply (proj1 (Hs _ _)) in H1.
+  rewrite <- H1. exact H2.
 Qed.
 
 Lemma arm_cls_svf1 : forall I, C_svf I -> sat_rule (itrue I) r_cls_svf1.
@@ -475,6 +529,10 @@ Proof.
   destruct Hr as [<-|Hr]; [now apply arm_prp_inv1|].
   destruct Hr as [<-|Hr]; [now apply arm_prp_inv2|].
   destruct Hr as [<-|Hr]; [now apply arm_eq_sym|].
+  destruct Hr as [<-|Hr]; [now apply arm_eq_trans|].
+  destruct Hr as [<-|Hr]; [now apply arm_eq_rep_s|].
+  destruct Hr as [<-|Hr]; [now apply arm_eq_rep_p|].
+  destruct Hr as [<-|Hr]; [now apply arm_eq_rep_o|].
   destruct Hr as [<-|Hr]; [now apply arm_scm_eqc1a|].
   destruct Hr as [<-|Hr]; [now apply arm_scm_eqc1b|].
   destruct Hr as [<-|Hr]; [now apply arm_scm_eqp1a|].
