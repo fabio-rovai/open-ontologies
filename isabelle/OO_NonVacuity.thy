@@ -8,7 +8,7 @@
    THE WEAK WITNESS, and why it is not enough.  The one-point interpretation W (below)
    satisfies every condition, so the class is non-empty.  But W makes ICEXT constant and
    IC the whole universe, so c_sco_bwd, c_dom_bwd and c_rng_bwd -- the BACKWARD halves of
-   RBS Table 5.8, which twelve of the 27 arms depend on -- are satisfied by collapse
+   RBS Table 5.8, which twelve of the 31 arms depend on -- are satisfied by collapse
    rather than by construction.  Worse, the only triple W fails to satisfy is one whose
    subject is a LITERAL with no denotation, so the refutation turns entirely on the
    partiality of IL (M3) and says nothing about the IRI-only case, which is the
@@ -316,7 +316,7 @@ theorem M3_wf: "wf_interp M3" by (simp add: wf_interp_def)
 (* THE POINT OF M3, and its exact limit.  The Table 5.8 backward conditions are LIVE in
    it, not vacuous.  A witness with IC empty satisfies c_sco_bwd, c_dom_bwd and c_rng_bwd
    by having nothing to quantify over, and therefore provides NO evidence that those
-   conditions -- which twelve of the 27 arms depend on -- are jointly satisfiable
+   conditions -- which twelve of the 31 arms depend on -- are jointly satisfiable
    alongside the rest.  What M3 does NOT establish is stated as a theorem rather than
    left to inspection: M3_leaves_these_extensions_empty below names the thirteen extensions
    that are empty here, and M4 in section N4 is where each of them has something in it. *)
@@ -409,9 +409,13 @@ section \<open>N4: a model in which no condition holds for want of anything to c
    whose extension is {}.  A condition satisfied that way is evidence that the condition
    set is consistent with having nothing to check, and nothing more.
 
-   The same defect reaches further than the conditions.  Twelve of the twenty-seven arms
-   of the built-in table rest on those fifteen conditions, so over M3 they are supported
-   by a model that never fires them.
+   The same defect reaches further than the conditions.  Twenty-seven of the thirty-one
+   arms of the built-in table consume at least one of those fifteen conditions (every arm
+   except rdfs5, rdfs7, rdfs9 and rdfs11, by the consumption map in OO_Builtin_Sound), so
+   over M3 they are supported by a model that never fires them.  This sentence read
+   "twelve of the twenty-seven" until #454; twelve is the count of arms that consume a
+   BACKWARD half of Table 5.8, and the count of arms resting on the fifteen was
+   twenty-three before the four eq-* rows of #454, each of which consumes c_sameAs_fwd.
 
    M4 below is what exercises them.  Every one of the twenty-six conditions has a
    SATISFIED ANTECEDENT in it, stated as the block of lemmas M4_ante_*, and all fourteen

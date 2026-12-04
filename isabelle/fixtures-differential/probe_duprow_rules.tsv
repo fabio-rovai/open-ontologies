@@ -10,6 +10,10 @@ prp-symp	2	?p	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.o
 prp-inv1	2	?p	<http://www.w3.org/2002/07/owl#inverseOf>	?q	?x	?p	?y	?y	?q	?x
 prp-inv2	2	?p	<http://www.w3.org/2002/07/owl#inverseOf>	?q	?x	?q	?y	?y	?p	?x
 eq-sym	1	?a	<http://www.w3.org/2002/07/owl#sameAs>	?b	?b	<http://www.w3.org/2002/07/owl#sameAs>	?a
+eq-trans	2	?x	<http://www.w3.org/2002/07/owl#sameAs>	?y	?y	<http://www.w3.org/2002/07/owl#sameAs>	?z	?x	<http://www.w3.org/2002/07/owl#sameAs>	?z
+eq-rep-s	2	?s	<http://www.w3.org/2002/07/owl#sameAs>	?s2	?s	?p	?o	?s2	?p	?o
+eq-rep-p	2	?p	<http://www.w3.org/2002/07/owl#sameAs>	?p2	?s	?p	?o	?s	?p2	?o
+eq-rep-o	2	?o	<http://www.w3.org/2002/07/owl#sameAs>	?o2	?s	?p	?o	?s	?p	?o2
 scm-eqc1	1	?a	<http://www.w3.org/2002/07/owl#equivalentClass>	?b	?a	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	?b
 scm-eqc1	1	?a	<http://www.w3.org/2002/07/owl#equivalentClass>	?b	?b	<http://www.w3.org/2000/01/rdf-schema#subClassOf>	?a
 scm-eqp1	1	?a	<http://www.w3.org/2002/07/owl#equivalentProperty>	?b	?a	<http://www.w3.org/2000/01/rdf-schema#subPropertyOf>	?b
