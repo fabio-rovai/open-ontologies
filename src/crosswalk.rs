@@ -69,7 +69,7 @@
 //! # What is NOT checked, and is said rather than hidden
 //!
 //! This is not a proof. The comparison is over NAMED superclasses entailed by
-//! this engine's OWL 2 RL rule table, which is 29 of the profile's 78 rules,
+//! this engine's OWL 2 RL rule table, which is 33 of the profile's 78 rules,
 //! and a class whose relationship is expressible only through a construct
 //! those rules do not evaluate contributes nothing to either side. So a
 //! `certified_exact` here means "nothing this engine can see refutes it", not
@@ -401,7 +401,7 @@ pub fn report(rows: &[Certified], gaps: &[Gap]) -> serde_json::Value {
                   comparable, including a term with no hierarchy at all, is \
                   not_refuted_nothing_compared and is NOT certified. A SKOS scheme's hierarchy is \
                   its skos:broader closure. It is NOT a proof: the \
-                  comparison is over 29 of OWL 2 RL's 78 rules, and an axiom no rule fires on \
+                  comparison is over 33 of OWL 2 RL's 78 rules, and an axiom no rule fires on \
                   contributes to neither side. Run onto_dlp_boundary to see which of your \
                   axioms were invisible. No Lean checker has a theorem about SKOS match types, \
                   so nothing here is certified in this repository's sense of that word.",

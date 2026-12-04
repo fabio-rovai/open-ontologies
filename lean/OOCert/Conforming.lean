@@ -30,7 +30,7 @@ graph.
 `Conforming` carries a SUBSET of the specification's conditions. It has to: the
 Recommendation has fifteen condition tables, thirty-one rows in Table 5.2 and
 fifty-five in Table 5.3, a datatype map, facets, and the parts `LV`, `IX`,
-`IDC`, `IODP`, `IOXP` and `IOAP` of Table 5.1, and none of the twenty-nine rules
+`IDC`, `IODP`, `IOXP` and `IOAP` of Table 5.1, and none of the thirty-three rules
 consumes any of them. Rows were counted off the raw HTML on 15 September 2026.
 
 A subset is the SAFE direction and that is why it is allowed. Every condition
@@ -148,7 +148,7 @@ about those. The gap is closable and is not closed here: every term of a
 checked step's conclusion occurs in the asserted graph, so in any interpretation
 satisfying the graph every such term denotes, and the partial case reduces to
 the total one. That argument needs a term-occurrence lemma about `checkStep`,
-twenty-nine cases, which is not in this repository. Until it is, the residue is
+thirty-three cases, which is not in this repository. Until it is, the residue is
 one sentence long and it is written down here. Taking `IL` partial instead is
 not an option: the domain would then have to be `Option IR`, and `Model.int`
 quantifies over the whole domain, so an empty `owl:intersectionOf` list would
@@ -360,7 +360,7 @@ direction is written, because the converse would exclude conforming
 interpretations and no proof would fail. -/
 
 /-- The semantic conditions of an OWL 2 RDF-Based interpretation that the
-twenty-nine rules of this checker reach, together with the five axiomatic
+thirty-three rules of this checker reach, together with the five axiomatic
 triples the bridge needs. A SUBSET of the Recommendation's conditions; see the
 module docstring for why the subset runs in the safe direction. -/
 structure Conforming (I : Interpretation) : Prop where

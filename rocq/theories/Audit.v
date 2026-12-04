@@ -48,7 +48,7 @@ Print Assumptions no_substitution_extends_a_duplicate_key.
 Check two_extensions_of_an_uncovered_binding_disagree.
 Print Assumptions two_extensions_of_an_uncovered_binding_disagree.
 
-(** The twenty-seven arms, as one statement. *)
+(** The thirty-one arms, as one statement. *)
 Check builtin_sound.
 Print Assumptions builtin_sound.
 

@@ -186,7 +186,7 @@ tab inside a literal, this engine would stop writing certificates instead of wri
   because the single `emit` closure is the only path that pushes a candidate, and it records the
   first derivation of anything not already in the closure, but nothing outside that reading enforces
   it. The reading is shorter than it was: `emit` now computes the conclusion from the rule table for
-  twenty-seven of the thirty-one sites, so a site cannot push a triple its rule does not license,
+  thirty-one of the thirty-five sites, so a site cannot push a triple its rule does not license,
   and a site that passed a conclusion and premises that did not correspond is no longer expressible.
   It is still a reading of a loop plus a property test comparing conclusions against the store's
   before and after.
@@ -203,8 +203,8 @@ tab inside a literal, this engine would stop writing certificates instead of wri
   accepted by `OOCert.Rule.ofName?`. An unknown name is a parse error, so this is fail-safe, but a
   rule renamed on one side and not the other silently stops the corpus test from covering it.
 - **TCB-14 (the premise order matches the rule's arm).** `OOCert.checkStep` pattern-matches the
-  premises positionally per rule. **The emitter no longer chooses the order.** Twenty-seven of the
-  thirty-one call sites now fire as `Fired::Bound(rule, binding)`: the site supplies the terms and
+  premises positionally per rule. **The emitter no longer chooses the order.** Thirty-one of the
+  thirty-five call sites now fire as `Fired::Bound(rule, binding)`: the site supplies the terms and
   the premise list AND the conclusion are computed from that rule's row in `BUILTIN_RULES`
   (`src/reason.rs`), which is one table. A site has no order to get wrong.
   The remaining four are the list rules `cls-int1`, `cls-int2`, `cls-uni` and `cls-oo`, whose
@@ -336,7 +336,7 @@ of the code with nothing checking it. Nothing here is unbounded-verified, and a 
 | TCB-10, TCB-11 | property | proptest | conclusions compared against the store's before and after |
 | TCB-12 | property | proptest | both the built-in and the Horn path |
 | TCB-13 | property | proptest | the name list is read out of `lean/OOCert/Rules.lean` at test time |
-| TCB-14 | **enforced** | `BUILTIN_RULES`, `tests/premise_order_test.rs` | 27 of 31 sites get the order from one table; that table is compared with the `checkStep` arms parsed out of `Rules.lean`. `tests/lean_certificate_test.rs` still runs the real checker over the corpus |
+| TCB-14 | **enforced** | `BUILTIN_RULES`, `tests/premise_order_test.rs` | 31 of 35 sites get the order from one table; that table is compared with the `checkStep` arms parsed out of `Rules.lean`. `tests/lean_certificate_test.rs` still runs the real checker over the corpus |
 | TCB-15, TCB-16, TCB-17 | property, and **proved unbounded of a MODEL** | `src/reason.rs` unit property tests, `dafny/Interner.dfy` | the interner is private. Kani cannot reach these at all: a harness over `Interner` returns 5,108 of 5,109 checks undetermined on `CCRandomGenerateBytes`, which is `std`'s `HashMap` seeding `RandomState` from the OS, and fixing the hasher does not help because the obstacle is `HashMap` rather than the seed. Dafny proves all three for every string and every number of insertions, OF A REIMPLEMENTATION AND NOT OF THIS RUST, which is decision 0014 and the row means nothing without it |
 | TCB-18 | **enforced** + property | in the code, and proptest | the engine re-parses what it wrote and refuses on mismatch |
 | TCB-19, TCB-21 | property | proptest, plus the REAL checker | property against a transcription of `OOCert.HornParse` in the test file, because a Lean process per case is not a property test. The transcription's fidelity is then an assumption, so one deterministic test puts the adversarial shapes (a numeric rule name, a non-ASCII one, a `??x` variable, a literal spelled exactly like an IRI as a constant, a blank node, an empty-bodied rule) through `oo-horn check` itself and requires the conditional verdict |

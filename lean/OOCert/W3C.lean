@@ -261,7 +261,7 @@ structure at all, because over it they are theorems rather than assumptions.
 `Conditions` itself is untouched and still carries all twenty-three; `toModel`
 is what supplies them, and for those twelve it supplies a proof. -/
 
-/-- The OWL 2 RDF-Based Semantics conditions that the twenty-nine rules consume,
+/-- The OWL 2 RDF-Based Semantics conditions that the thirty-three rules consume,
 at FULL specification strength. -/
 structure W3C (I : Interp) (IP : I.D → Prop) : Prop where
   /-- RBS Table 5.8, row 1, forward. The `iff` cell carries `rowspan="4"` and
@@ -332,7 +332,9 @@ structure W3C (I : Interp) (IP : I.D → Prop) : Prop where
   > `( a₁ , a₂ ) ∈ IEXT(I(owl:sameAs))` **iff** `a₁ = a₂`
 
   The converse would force `owl:sameAs` to hold reflexively across the entire
-  universe, and `eq-sym` is the only rule that reads this condition. Weakest
+  universe, and the five rules that read this condition (`eq-sym`, `eq-trans`,
+  `eq-rep-s`, `eq-rep-p`, `eq-rep-o`) use only this direction; `eq-ref`, the
+  rule that would need the converse, is not in the checker. Weakest
   conditions: the converse is not written. -/
   same_fwd : ∀ a b, I.iext (I.ι V.sameAs) a b → a = b
   /-- RBS Table 5.12, forward direction only.

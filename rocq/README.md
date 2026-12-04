@@ -57,7 +57,7 @@ its own text, so the shape of the two well-formedness conjuncts was known before
 `Checker.v` was written, and `Determinacy.v` re-derives a property those records describe
 rather than discovering it. That part of this development corroborates; it does not
 discover. Everything else, the model theory, the premise discipline, the parser's
-decisions and all twenty-seven built-in arms, was designed from the specifications and the
+decisions and all thirty-one built-in arms, was designed from the specifications and the
 fixture data.
 
 Nothing here should ever be edited to agree with `lean/` or with `isabelle/`. If the three
@@ -70,9 +70,9 @@ disagree, that is a finding and it belongs in a report before it belongs in a pa
   conclusion of the parsed certificate is true in every world that satisfies the parsed
   graph and every parsed rule.
 * **The absolute theorem for the built-in table.** `entails_of_builtin_horn` in
-  `Builtin.v`: a certificate over exactly the built-in twenty-seven rows has conclusions
+  `Builtin.v`: a certificate over exactly the built-in thirty-one rows has conclusions
   true in every model of the asserted graph, with no rule assumed. Each of the
-  twenty-seven arms is derived from the semantic conditions of `Interp.v` and each takes
+  thirty-one arms is derived from the semantic conditions of `Interp.v` and each takes
   exactly the conditions it uses as explicit hypotheses.
 * **What the two well-formedness conjuncts buy, and what they do not.**
   `horn_certificate_sound_without_wellformedness` proves the soundness theorem with both
@@ -142,7 +142,7 @@ disagree, that is a finding and it belongs in a report before it belongs in a pa
 | `theories/Determinacy.v` | what distinct keys and coverage buy, and refutations without each. |
 | `theories/Sound.v` | `horn_certificate_sound`, and the same theorem with both conjuncts deleted. |
 | `theories/Interp.v` | RDF-based interpretations and the seventeen semantic conditions. |
-| `theories/Builtin.v` | the table as data, the twenty-seven arms, `entails_of_builtin_horn`. |
+| `theories/Builtin.v` | the table as data, the thirty-one arms, `entails_of_builtin_horn`. |
 | `theories/Parse.v` | TSV bytes to datatypes, and the rule-table comparison. |
 | `theories/Run.v` | the outcome type and `run_is_sound`, the end-to-end statement. |
 | `theories/Witness.v` | non-vacuity, and the gap between the two verdicts. |

@@ -623,10 +623,11 @@ fn the_new_rules_earn_their_place_on_the_shipped_corpus() {
     //
     // `scm-avf1` has NO fixture, and the reason is a discrepancy rather than an
     // oversight. This sweep runs the `owl-rl-ext` PROFILE and measures zero.
-    // `tools/horn_differential.py` runs the 27-row SUPPLIED TABLE in
-    // `tests/fixtures/horn/builtin_rules.tsv` and credits `scm-avf1` once, on
-    // `benchmark/reference/pizza-reference.owl`, so it was never on that tool's list of
-    // rules the corpus cannot reach and no coverage fixture was written for it. The two
+    // `tools/horn_differential.py` runs the SUPPLIED TABLE in
+    // `tests/fixtures/horn/builtin_rules.tsv` (27 rows then, 31 since #454) and credits
+    // `scm-avf1` once, on `benchmark/reference/pizza-reference.owl`, so it was never on
+    // that tool's list of rules the corpus cannot reach and no coverage fixture was
+    // written for it. The two
     // rule sets are not the same rule set and the same file separates them elsewhere
     // too: on pizza, measured 15 September 2026, the profile derives 357 `rdfs11` and
     // 101 `scm-svf1` where the table derives 387 and 102, and the profile additionally
@@ -707,7 +708,10 @@ fn the_rules_that_were_left_out_stay_out() {
     let (_, r) = run(&format!("{PREFIXES}{NEW_RULES}"), "owl-rl-ext", Some(&dir));
     let by_rule = r["certificate"]["by_rule"].as_object().expect("by_rule");
     for unwanted in [
-        "eq-ref", "eq-rep-s", "eq-rep-p", "eq-rep-o",
+        // eq-rep-s, eq-rep-p, eq-rep-o and eq-trans left this list in #454: they
+        // run now, with a condition the checker already had (owl:sameAs is
+        // identity of denotation) and an arm in Rules.lean for each.
+        "eq-ref",
         "scm-cls", "scm-op", "scm-dp",
         "dt-type1", "dt-type2", "dt-eq", "dt-diff", "dt-not-type",
         "cax-dw", "cls-com", "cls-maxc1", "prp-irp", "prp-asyp", "prp-pdw", "prp-npa1",

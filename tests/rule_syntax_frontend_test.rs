@@ -229,7 +229,7 @@ fn no_front_end_can_name_a_rule_the_way_a_built_in_is_named() {
         std::fs::read_to_string(repo().join("tests/fixtures/horn/builtin_rules.tsv")).unwrap();
     let builtin_names: Vec<&str> =
         builtin.lines().filter(|l| !l.is_empty()).map(|l| l.split('\t').next().unwrap()).collect();
-    assert_eq!(builtin_names.len(), 27, "the built-in table changed shape");
+    assert_eq!(builtin_names.len(), 31, "the built-in table changed shape");
     for n in &builtin_names {
         assert!(
             !n.starts_with("swrl/") && !n.starts_with("rif/"),

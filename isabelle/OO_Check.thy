@@ -152,7 +152,7 @@ section \<open>The built-in rule table\<close>
    between this formalisation and any other, and the rows themselves are not independent
    evidence.  What IS independent is which rows each side can JUSTIFY from the
    specification, and from which conditions -- that is OO_Builtin_Sound.
-   Re-dumped field by field before transcription: 27 rows, NF = 5 + 3n holds for all 27,
+   Re-dumped field by field before transcription: 31 rows, NF = 5 + 3n holds for all 31,
    and the row order is load-bearing because good.tsv cites index 4.
 
    DECISION M33 and C7, A FINDING RECORDED AND DELIBERATELY NOT ACTED ON.  The first six
@@ -216,6 +216,29 @@ definition r_eq_sym :: hrule where
   "r_eq_sym = \<lparr> rname = ''eq-sym'',
                 rbody = [(V ''a'', PI owl_sameAs, V ''b'')],
                 rhead = (V ''b'', PI owl_sameAs, V ''a'') \<rparr>"
+(* ROWS 11-14, 0-based as M23 (lines 12-15 of the fixture), issue #454.  eq-trans,
+   eq-rep-s, eq-rep-p, eq-rep-o: OWL 2 RL Table 4, in the W3C premise order and with the
+   W3C variable names, placed directly after eq-sym as in the fixture.  eq-rep-p binds
+   the PREDICATE position of its second premise to a variable, as rdfs7 does, and the
+   rule language needs nothing new for it.  All four are discharged in OO_Builtin_Sound
+   from c_sameAs_fwd alone, the condition eq-sym already consumes; no semantic condition
+   was added or changed for them.  eq-ref is still absent (see M12 in OO_Semantics). *)
+definition r_eq_trans :: hrule where
+  "r_eq_trans = \<lparr> rname = ''eq-trans'',
+                  rbody = [(V ''x'', PI owl_sameAs, V ''y''), (V ''y'', PI owl_sameAs, V ''z'')],
+                  rhead = (V ''x'', PI owl_sameAs, V ''z'') \<rparr>"
+definition r_eq_rep_s :: hrule where
+  "r_eq_rep_s = \<lparr> rname = ''eq-rep-s'',
+                  rbody = [(V ''s'', PI owl_sameAs, V ''s2''), (V ''s'', V ''p'', V ''o'')],
+                  rhead = (V ''s2'', V ''p'', V ''o'') \<rparr>"
+definition r_eq_rep_p :: hrule where
+  "r_eq_rep_p = \<lparr> rname = ''eq-rep-p'',
+                  rbody = [(V ''p'', PI owl_sameAs, V ''p2''), (V ''s'', V ''p'', V ''o'')],
+                  rhead = (V ''s'', V ''p2'', V ''o'') \<rparr>"
+definition r_eq_rep_o :: hrule where
+  "r_eq_rep_o = \<lparr> rname = ''eq-rep-o'',
+                  rbody = [(V ''o'', PI owl_sameAs, V ''o2''), (V ''s'', V ''p'', V ''o'')],
+                  rhead = (V ''s'', V ''p'', V ''o2'') \<rparr>"
 definition r_scm_eqc1a :: hrule where      (* scm-eqc1, arm 1 of 2 -- see M36 *)
   "r_scm_eqc1a = \<lparr> rname = ''scm-eqc1'',
                    rbody = [(V ''a'', PI owl_equivalentClass, V ''b'')],
@@ -278,12 +301,13 @@ definition r_scm_avf1 :: hrule where
                            (V ''c2'', PI owl_onProperty, V ''p''),
                            (V ''y1'', PI rdfs_subClassOf, V ''y2'')],
                   rhead = (V ''c1'', PI rdfs_subClassOf, V ''c2'') \<rparr>"
-(* ROW 22.  THE HEAD IS REVERSED RELATIVE TO ROW 20, AND THAT IS CORRECT.
+(* ROW 26.  THE HEAD IS REVERSED RELATIVE TO ROW 24, AND THAT IS CORRECT.
    allValuesFrom is ANTITONE in the property: if IEXT p1 subset IEXT p2 and
    ICEXT ci = {x : for all y, (x,y) in IEXT pi --> y in ICEXT c}, then ICEXT c2 subset
    ICEXT c1, so it is c2 that is the subclass.  Verified semantically in
    OO_Builtin_Sound (D_avf_mono2), not by trusting the fixture.  A transcription that
-   "tidies" this into symmetry with row 20 introduces an UNSOUND rule. *)
+   "tidies" this into symmetry with row 24 introduces an UNSOUND rule.
+   (Rows 22 and 20 before #454 inserted four rows after eq-sym; 0-based, as M23.) *)
 definition r_scm_avf2 :: hrule where
   "r_scm_avf2 = \<lparr> rname = ''scm-avf2'',
                   rbody = [(V ''c1'', PI owl_allValuesFrom, V ''y''),
@@ -316,12 +340,13 @@ definition r_scm_rng2 :: hrule where
 definition builtin_table :: rtable where
   "builtin_table = [r_rdfs2, r_rdfs3, r_rdfs5, r_rdfs7, r_rdfs9, r_rdfs11,
                     r_prp_trp, r_prp_symp, r_prp_inv1, r_prp_inv2, r_eq_sym,
+                    r_eq_trans, r_eq_rep_s, r_eq_rep_p, r_eq_rep_o,
                     r_scm_eqc1a, r_scm_eqc1b, r_scm_eqp1a, r_scm_eqp1b,
                     r_cls_svf1, r_cls_avf, r_cls_hv1, r_cls_hv2,
                     r_scm_svf1, r_scm_svf2, r_scm_avf1, r_scm_avf2,
                     r_scm_dom1, r_scm_dom2, r_scm_rng1, r_scm_rng2]"
 
-lemma builtin_table_length: "length builtin_table = 27"
+lemma builtin_table_length: "length builtin_table = 31"
   by (simp add: builtin_table_def)
 
 lemma builtin_index_4: "builtin_table ! 4 = r_rdfs9"

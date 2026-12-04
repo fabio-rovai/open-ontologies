@@ -38,6 +38,15 @@ const RDFS_RANGE: &str = "<http://www.w3.org/2000/01/rdf-schema#range>";
 const OWL_TRANSITIVE: &str = "<http://www.w3.org/2002/07/owl#TransitiveProperty>";
 const OWL_SYMMETRIC: &str = "<http://www.w3.org/2002/07/owl#SymmetricProperty>";
 const OWL_FUNCTIONAL: &str = "<http://www.w3.org/2002/07/owl#FunctionalProperty>";
+const OWL_SAME_AS_IRI: &str = "<http://www.w3.org/2002/07/owl#sameAs>";
+
+/// Why an identity is not incremental here (#454). The full reasoner evaluates
+/// eq-trans and eq-rep-s/p/o; this path does not, so it hands both cases over
+/// rather than computing a different closure from the full one.
+const IDENTITY_IS_NOT_INCREMENTAL: &str =
+    "owl:sameAs carries every statement about one name across to the other (eq-rep-s, \
+     eq-rep-p, eq-rep-o), which this incremental path does not evaluate, so the closure \
+     must be recomputed with onto_reason";
 const OWL_INVERSE_FUNCTIONAL: &str = "<http://www.w3.org/2002/07/owl#InverseFunctionalProperty>";
 const OWL_INVERSE: &str = "<http://www.w3.org/2002/07/owl#inverseOf>";
 
@@ -287,6 +296,9 @@ impl IncrementalReasoner {
     /// Whether an addition can be reasoned over incrementally, and why not.
     pub fn applies_to(delta: &[Triple]) -> Result<(), String> {
         for (_, p, o) in delta {
+            if p == OWL_SAME_AS_IRI {
+                return Err(format!("the delta states an identity: {IDENTITY_IS_NOT_INCREMENTAL}"));
+            }
             if SCHEMA_PREDICATES.contains(&p.as_str()) {
                 return Err(format!(
                     "{p} is a schema axiom: it changes what the existing store entails, \
@@ -378,7 +390,20 @@ impl IncrementalReasoner {
                  snapshot, or pass all_versions=true here to say the union is what you meant"
             );
         }
-        if let Err(reason) = Self::applies_to(delta) {
+        let identity_in_store = || -> anyhow::Result<bool> {
+            Ok(graph
+                .sparql_select_union(&format!("ASK {{ ?s {OWL_SAME_AS_IRI} ?o }}"))?
+                .contains("true"))
+        };
+        let refusal = match Self::applies_to(delta) {
+            Err(reason) => Some(reason),
+            Ok(()) if identity_in_store()? => Some(format!(
+                "the store states an identity, so a new statement about either name holds of \
+                 the other: {IDENTITY_IS_NOT_INCREMENTAL}"
+            )),
+            Ok(()) => None,
+        };
+        if let Some(reason) = refusal {
             return Ok(serde_json::json!({
                 "ok": false,
                 "incremental": false,
@@ -626,20 +651,14 @@ impl IncrementalReasoner {
                         }
                     }
                     // eq-rep-s (owl:sameAs subject replacement) used to run
-                    // HERE and nowhere else. The full reasoner in reason.rs does
-                    // not implement it, so loading one graph incrementally and
-                    // loading it whole produced two different closures, and the
-                    // incremental one emitted no rule ids and therefore no
-                    // certificate: its extra triples were materialised outside
-                    // the Lean guarantee entirely.
-                    //
-                    // Removed rather than promoted. eq-rep-* is quadratic in the
-                    // size of a sameAs clique, and owl:sameAs occurs exactly once
-                    // in this repository's whole corpus, so the rule bought
-                    // nothing and cost a divergence between two reasoning paths.
-                    // If entity resolution is wanted it belongs in an explicit
-                    // canonicalisation pass with its own contract, not in a
-                    // forward chainer that only one of two entry points runs.
+                    // HERE and nowhere else, uncertified, so loading one graph
+                    // incrementally and loading it whole produced two different
+                    // closures. The full reasoner evaluates the whole equality
+                    // family now, with a certificate line per conclusion (#454),
+                    // and this path hands any identity to it instead of
+                    // evaluating it a second way: `applies_to` refuses a delta
+                    // that states one, and `run_scoped_with_tracking` refuses a
+                    // store that holds one.
                 }
             }
             // Joins must also see edges derived in earlier rounds of THIS run.

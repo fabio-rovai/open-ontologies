@@ -45,28 +45,34 @@ EXPECTED_TABLE = [
     (8, "prp-inv1", 2),
     (9, "prp-inv2", 2),
     (10, "eq-sym", 1),
-    (11, "scm-eqc1", 1),
-    (12, "scm-eqc1", 1),
-    (13, "scm-eqp1", 1),
-    (14, "scm-eqp1", 1),
-    (15, "cls-svf1", 4),
-    (16, "cls-avf", 4),
-    (17, "cls-hv1", 3),
-    (18, "cls-hv2", 3),
-    (19, "scm-svf1", 5),
-    (20, "scm-svf2", 5),
-    (21, "scm-avf1", 5),
-    (22, "scm-avf2", 5),
-    (23, "scm-dom1", 2),
-    (24, "scm-dom2", 2),
-    (25, "scm-rng1", 2),
-    (26, "scm-rng2", 2),
+    (11, "eq-trans", 2),
+    (12, "eq-rep-s", 2),
+    (13, "eq-rep-p", 2),
+    (14, "eq-rep-o", 2),
+    (15, "scm-eqc1", 1),
+    (16, "scm-eqc1", 1),
+    (17, "scm-eqp1", 1),
+    (18, "scm-eqp1", 1),
+    (19, "cls-svf1", 4),
+    (20, "cls-avf", 4),
+    (21, "cls-hv1", 3),
+    (22, "cls-hv2", 3),
+    (23, "scm-svf1", 5),
+    (24, "scm-svf2", 5),
+    (25, "scm-avf1", 5),
+    (26, "scm-avf2", 5),
+    (27, "scm-dom1", 2),
+    (28, "scm-dom2", 2),
+    (29, "scm-rng1", 2),
+    (30, "scm-rng2", 2),
 ]
 
 
-def test_the_builtin_table_has_twenty_seven_rows_in_this_order():
+def test_the_builtin_table_has_thirty_one_rows_in_this_order():
+    """Twenty-seven until #454 added eq-trans, eq-rep-s, eq-rep-p and eq-rep-o,
+    after eq-sym."""
     table = builtin_rules()
-    assert len(table) == 27
+    assert len(table) == 31
     got = [(i, r.name, len(r.body)) for i, r in enumerate(table)]
     assert got == EXPECTED_TABLE
 
@@ -77,9 +83,9 @@ def test_the_two_double_rows_license_opposite_conclusions():
     and every certificate citing the lost index would then be checked against
     the wrong rule."""
     table = builtin_rules()
-    assert table[11].head.fields() == ("?a", SUBCLASS_OF, "?b")
-    assert table[12].head.fields() == ("?b", SUBCLASS_OF, "?a")
-    assert table[13].head != table[14].head
+    assert table[15].head.fields() == ("?a", SUBCLASS_OF, "?b")
+    assert table[16].head.fields() == ("?b", SUBCLASS_OF, "?a")
+    assert table[17].head != table[18].head
 
 
 def test_scm_avf2_head_is_reversed():
@@ -87,7 +93,7 @@ def test_scm_avf2_head_is_reversed():
     unsound: from `?c1 allValuesFrom ?y` and `?p1 subPropertyOf ?p2` the
     subclass runs `?c2 subClassOf ?c1`, not the other way. Pinning it here
     means a "tidy-up" that flips it fails in Python before it reaches Lean."""
-    rule = builtin_rules()[22]
+    rule = builtin_rules()[26]
     assert rule.name == "scm-avf2"
     assert rule.head.fields() == ("?c2", SUBCLASS_OF, "?c1")
 

@@ -1826,6 +1826,96 @@ val r_prp_inv1 : unit hrule_ext =
           V [Chara (false, false, false, true, true, true, true, false)])),
       ());
 
+val r_eq_trans : unit hrule_ext =
+  Hrule_ext
+    ([Chara (true, false, true, false, false, true, true, false),
+       Chara (true, false, false, false, true, true, true, false),
+       Chara (true, false, true, true, false, true, false, false),
+       Chara (false, false, true, false, true, true, true, false),
+       Chara (false, true, false, false, true, true, true, false),
+       Chara (true, false, false, false, false, true, true, false),
+       Chara (false, true, true, true, false, true, true, false),
+       Chara (true, true, false, false, true, true, true, false)],
+      [(V [Chara (false, false, false, true, true, true, true, false)],
+         (pi owl_sameAs,
+           V [Chara (true, false, false, true, true, true, true, false)])),
+        (V [Chara (true, false, false, true, true, true, true, false)],
+          (pi owl_sameAs,
+            V [Chara (false, true, false, true, true, true, true, false)]))],
+      (V [Chara (false, false, false, true, true, true, true, false)],
+        (pi owl_sameAs,
+          V [Chara (false, true, false, true, true, true, true, false)])),
+      ());
+
+val r_eq_rep_s : unit hrule_ext =
+  Hrule_ext
+    ([Chara (true, false, true, false, false, true, true, false),
+       Chara (true, false, false, false, true, true, true, false),
+       Chara (true, false, true, true, false, true, false, false),
+       Chara (false, true, false, false, true, true, true, false),
+       Chara (true, false, true, false, false, true, true, false),
+       Chara (false, false, false, false, true, true, true, false),
+       Chara (true, false, true, true, false, true, false, false),
+       Chara (true, true, false, false, true, true, true, false)],
+      [(V [Chara (true, true, false, false, true, true, true, false)],
+         (pi owl_sameAs,
+           V [Chara (true, true, false, false, true, true, true, false),
+               Chara (false, true, false, false, true, true, false, false)])),
+        (V [Chara (true, true, false, false, true, true, true, false)],
+          (V [Chara (false, false, false, false, true, true, true, false)],
+            V [Chara (true, true, true, true, false, true, true, false)]))],
+      (V [Chara (true, true, false, false, true, true, true, false),
+           Chara (false, true, false, false, true, true, false, false)],
+        (V [Chara (false, false, false, false, true, true, true, false)],
+          V [Chara (true, true, true, true, false, true, true, false)])),
+      ());
+
+val r_eq_rep_p : unit hrule_ext =
+  Hrule_ext
+    ([Chara (true, false, true, false, false, true, true, false),
+       Chara (true, false, false, false, true, true, true, false),
+       Chara (true, false, true, true, false, true, false, false),
+       Chara (false, true, false, false, true, true, true, false),
+       Chara (true, false, true, false, false, true, true, false),
+       Chara (false, false, false, false, true, true, true, false),
+       Chara (true, false, true, true, false, true, false, false),
+       Chara (false, false, false, false, true, true, true, false)],
+      [(V [Chara (false, false, false, false, true, true, true, false)],
+         (pi owl_sameAs,
+           V [Chara (false, false, false, false, true, true, true, false),
+               Chara (false, true, false, false, true, true, false, false)])),
+        (V [Chara (true, true, false, false, true, true, true, false)],
+          (V [Chara (false, false, false, false, true, true, true, false)],
+            V [Chara (true, true, true, true, false, true, true, false)]))],
+      (V [Chara (true, true, false, false, true, true, true, false)],
+        (V [Chara (false, false, false, false, true, true, true, false),
+             Chara (false, true, false, false, true, true, false, false)],
+          V [Chara (true, true, true, true, false, true, true, false)])),
+      ());
+
+val r_eq_rep_o : unit hrule_ext =
+  Hrule_ext
+    ([Chara (true, false, true, false, false, true, true, false),
+       Chara (true, false, false, false, true, true, true, false),
+       Chara (true, false, true, true, false, true, false, false),
+       Chara (false, true, false, false, true, true, true, false),
+       Chara (true, false, true, false, false, true, true, false),
+       Chara (false, false, false, false, true, true, true, false),
+       Chara (true, false, true, true, false, true, false, false),
+       Chara (true, true, true, true, false, true, true, false)],
+      [(V [Chara (true, true, true, true, false, true, true, false)],
+         (pi owl_sameAs,
+           V [Chara (true, true, true, true, false, true, true, false),
+               Chara (false, true, false, false, true, true, false, false)])),
+        (V [Chara (true, true, false, false, true, true, true, false)],
+          (V [Chara (false, false, false, false, true, true, true, false)],
+            V [Chara (true, true, true, true, false, true, true, false)]))],
+      (V [Chara (true, true, false, false, true, true, true, false)],
+        (V [Chara (false, false, false, false, true, true, true, false)],
+          V [Chara (true, true, true, true, false, true, true, false),
+              Chara (false, true, false, false, true, true, false, false)])),
+      ());
+
 val r_cls_svf1 : unit hrule_ext =
   Hrule_ext
     ([Chara (true, true, false, false, false, true, true, false),
@@ -1855,10 +1945,10 @@ val r_cls_svf1 : unit hrule_ext =
 
 val builtin_table : unit hrule_ext list =
   [r_rdfs2, r_rdfs3, r_rdfs5, r_rdfs7, r_rdfs9, r_rdfs11, r_prp_trp, r_prp_symp,
-    r_prp_inv1, r_prp_inv2, r_eq_sym, r_scm_eqc1a, r_scm_eqc1b, r_scm_eqp1a,
-    r_scm_eqp1b, r_cls_svf1, r_cls_avf, r_cls_hv1, r_cls_hv2, r_scm_svf1,
-    r_scm_svf2, r_scm_avf1, r_scm_avf2, r_scm_dom1, r_scm_dom2, r_scm_rng1,
-    r_scm_rng2];
+    r_prp_inv1, r_prp_inv2, r_eq_sym, r_eq_trans, r_eq_rep_s, r_eq_rep_p,
+    r_eq_rep_o, r_scm_eqc1a, r_scm_eqc1b, r_scm_eqp1a, r_scm_eqp1b, r_cls_svf1,
+    r_cls_avf, r_cls_hv1, r_cls_hv2, r_scm_svf1, r_scm_svf2, r_scm_avf1,
+    r_scm_avf2, r_scm_dom1, r_scm_dom2, r_scm_rng1, r_scm_rng2];
 
 fun verdict_of r =
   (if equal_lista (equal_hrule_ext equal_unit) r builtin_table then Entailed

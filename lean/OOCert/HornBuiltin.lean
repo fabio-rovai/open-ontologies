@@ -6,9 +6,9 @@ import OOCert.Horn
 The question this file settles: is the generic Horn theorem a SECOND rule
 family bolted on beside the per-rule arms, or does it SUBSUME them?
 
-Twenty-five of the engine's twenty-nine rules are Horn rules over triple
+Twenty-nine of the engine's thirty-three rules are Horn rules over triple
 patterns, written out below as values of `RulePattern`. Two of them license two
-conclusions each, so the table has twenty-seven entries. For each, one lemma
+conclusions each, so the table has thirty-one entries. For each, one lemma
 says the semantic conditions in `Semantics.lean` imply the term-level rule.
 Every one of those lemmas is a single `exact` against the matching field of
 `Conditions`, because there is no premise-list destructuring left to do: the
@@ -101,6 +101,31 @@ def eqSym : RulePattern :=
   { name := "eq-sym"
     body := [⟨.var "a", .const V.sameAs, .var "b"⟩]
     head := ⟨.var "b", .const V.sameAs, .var "a"⟩ }
+
+/-! The rest of OWL 2 RL Table 4 that concludes a triple, with the W3C premise
+order and variable names. `eq-ref` is not here: it would need the converse of
+`Conditions.same`, which is not assumed. -/
+
+def eqTrans : RulePattern :=
+  { name := "eq-trans"
+    body := [⟨.var "x", .const V.sameAs, .var "y"⟩,
+             ⟨.var "y", .const V.sameAs, .var "z"⟩]
+    head := ⟨.var "x", .const V.sameAs, .var "z"⟩ }
+
+def eqRepS : RulePattern :=
+  { name := "eq-rep-s"
+    body := [⟨.var "s", .const V.sameAs, .var "s2"⟩, ⟨.var "s", .var "p", .var "o"⟩]
+    head := ⟨.var "s2", .var "p", .var "o"⟩ }
+
+def eqRepP : RulePattern :=
+  { name := "eq-rep-p"
+    body := [⟨.var "p", .const V.sameAs, .var "p2"⟩, ⟨.var "s", .var "p", .var "o"⟩]
+    head := ⟨.var "s", .var "p2", .var "o"⟩ }
+
+def eqRepO : RulePattern :=
+  { name := "eq-rep-o"
+    body := [⟨.var "o", .const V.sameAs, .var "o2"⟩, ⟨.var "s", .var "p", .var "o"⟩]
+    head := ⟨.var "s", .var "p", .var "o2"⟩ }
 
 def scmEqc1 : RulePattern :=
   { name := "scm-eqc1"
@@ -286,6 +311,66 @@ theorem eqSym_sound {I : Interp} (C : Conditions I) : SatRule I eqSym := by
   rw [← e] at h1
   exact h1
 
+/-! The four below appeal to `Conditions.same` and nothing else, as `eqSym_sound`
+does: the sameAs premise equates two denotations and the other premise is
+rewritten along that equality. -/
+
+theorem eqTrans_sound {I : Interp} (C : Conditions I) : SatRule I eqTrans := by
+  intro sigma hb
+  have h1 : I.iext (I.ι V.sameAs) (I.ι (sigma "x")) (I.ι (sigma "y")) :=
+    hb ⟨.var "x", .const V.sameAs, .var "y"⟩ (by simp [eqTrans])
+  have h2 : I.iext (I.ι V.sameAs) (I.ι (sigma "y")) (I.ι (sigma "z")) :=
+    hb ⟨.var "y", .const V.sameAs, .var "z"⟩ (by simp [eqTrans])
+  show I.iext (I.ι V.sameAs) (I.ι (sigma "x")) (I.ι (sigma "z"))
+  rw [C.same _ _ h1]
+  exact h2
+
+/-- info: 'OOCert.Builtin.eqTrans_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms eqTrans_sound
+
+theorem eqRepS_sound {I : Interp} (C : Conditions I) : SatRule I eqRepS := by
+  intro sigma hb
+  have h1 : I.iext (I.ι V.sameAs) (I.ι (sigma "s")) (I.ι (sigma "s2")) :=
+    hb ⟨.var "s", .const V.sameAs, .var "s2"⟩ (by simp [eqRepS])
+  have h2 : I.iext (I.ι (sigma "p")) (I.ι (sigma "s")) (I.ι (sigma "o")) :=
+    hb ⟨.var "s", .var "p", .var "o"⟩ (by simp [eqRepS])
+  show I.iext (I.ι (sigma "p")) (I.ι (sigma "s2")) (I.ι (sigma "o"))
+  rw [← C.same _ _ h1]
+  exact h2
+
+/-- info: 'OOCert.Builtin.eqRepS_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms eqRepS_sound
+
+theorem eqRepP_sound {I : Interp} (C : Conditions I) : SatRule I eqRepP := by
+  intro sigma hb
+  have h1 : I.iext (I.ι V.sameAs) (I.ι (sigma "p")) (I.ι (sigma "p2")) :=
+    hb ⟨.var "p", .const V.sameAs, .var "p2"⟩ (by simp [eqRepP])
+  have h2 : I.iext (I.ι (sigma "p")) (I.ι (sigma "s")) (I.ι (sigma "o")) :=
+    hb ⟨.var "s", .var "p", .var "o"⟩ (by simp [eqRepP])
+  show I.iext (I.ι (sigma "p2")) (I.ι (sigma "s")) (I.ι (sigma "o"))
+  rw [← C.same _ _ h1]
+  exact h2
+
+/-- info: 'OOCert.Builtin.eqRepP_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms eqRepP_sound
+
+theorem eqRepO_sound {I : Interp} (C : Conditions I) : SatRule I eqRepO := by
+  intro sigma hb
+  have h1 : I.iext (I.ι V.sameAs) (I.ι (sigma "o")) (I.ι (sigma "o2")) :=
+    hb ⟨.var "o", .const V.sameAs, .var "o2"⟩ (by simp [eqRepO])
+  have h2 : I.iext (I.ι (sigma "p")) (I.ι (sigma "s")) (I.ι (sigma "o")) :=
+    hb ⟨.var "s", .var "p", .var "o"⟩ (by simp [eqRepO])
+  show I.iext (I.ι (sigma "p")) (I.ι (sigma "s")) (I.ι (sigma "o2"))
+  rw [← C.same _ _ h1]
+  exact h2
+
+/-- info: 'OOCert.Builtin.eqRepO_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms eqRepO_sound
+
 theorem scmEqc1_sound {I : Interp} (C : Conditions I) : SatRule I scmEqc1 := fun s hb =>
   (C.eqc _ _ (hb ⟨.var "a", .const V.equivalentClass, .var "b"⟩ (by simp [scmEqc1]))).1
 
@@ -371,18 +456,23 @@ theorem scmRng2_sound {I : Interp} (C : Conditions I) : SatRule I scmRng2 := fun
   C.rng_sp _ _ _ (hb ⟨.var "p2", .const V.range, .var "c"⟩ (by simp [scmRng2]))
     (hb ⟨.var "p1", .const V.subPropertyOf, .var "p2"⟩ (by simp [scmRng2]))
 
-/-- The built-in rules that are Horn rules, as a rule set. Twenty-seven of the
-twenty-nine rule ids the engine emits qualify; `cls-int1`, `cls-int2`, `cls-uni`
+/-- The built-in rules that are Horn rules, as a rule set. Twenty-nine of the
+thirty-three rule ids the engine emits qualify; `cls-int1`, `cls-int2`, `cls-uni`
 and `cls-oo` do not, for the reason given at the top of this file, and
 `scm-eqc1` and `scm-eqp1` each contribute two entries because each licenses two
-conclusions.
+conclusions, so the table has thirty-one entries.
 
 The ORDER is a contract. A certificate cites a rule by its index into this
-list, so the nineteen entries that were here before keep the positions they
-had, and anything new is appended. -/
+list, and `oo-horn` grants the absolute verdict only to a supplied table equal to
+this one line for line, so the order here is the order of
+`tests/fixtures/horn/builtin_rules.tsv`. The four equality rules of issue #454
+sit directly after `eq-sym` there and here, which moved every entry from
+`scm-eqc1` on down by four: a certificate written against the old table cites
+those by an index that is now four too small. -/
 def asHorn : List RulePattern :=
   [rdfs2, rdfs3, rdfs5, rdfs7, rdfs9, rdfs11,
    prpTrp, prpSymp, prpInv1, prpInv2, eqSym,
+   eqTrans, eqRepS, eqRepP, eqRepO,
    scmEqc1, scmEqc1b, scmEqp1, scmEqp1b, clsSvf1, clsAvf, clsHv1, clsHv2,
    scmSvf1, scmSvf2, scmAvf1, scmAvf2, scmDom1, scmDom2, scmRng1, scmRng2]
 
@@ -390,7 +480,7 @@ theorem asHorn_sound (I : Interp) (C : Conditions I) : ∀ r ∈ asHorn, SatRule
   intro r hr
   simp only [asHorn, List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|
-    rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+    rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
   · exact rdfs2_sound C
   · exact rdfs3_sound C
   · exact rdfs5_sound C
@@ -402,6 +492,10 @@ theorem asHorn_sound (I : Interp) (C : Conditions I) : ∀ r ∈ asHorn, SatRule
   · exact prpInv1_sound C
   · exact prpInv2_sound C
   · exact eqSym_sound C
+  · exact eqTrans_sound C
+  · exact eqRepS_sound C
+  · exact eqRepP_sound C
+  · exact eqRepO_sound C
   · exact scmEqc1_sound C
   · exact scmEqc1b_sound C
   · exact scmEqp1_sound C
