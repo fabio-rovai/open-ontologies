@@ -42,7 +42,7 @@
     R-INT-5. THE BACKWARD CONDITIONS ARE A MODELLING DECISION AND THEY ARE THE
     WEAKEST POINT OF THE ABSOLUTE CLAIM. RDFS alone states its conditions as
     implications: "if <x, y> is in IEXT(I(rdfs:subClassOf)) then ...". Fourteen
-    of the twenty-seven built-in rows CONCLUDE a [subClassOf], [subPropertyOf],
+    of the thirty-one built-in rows CONCLUDE a [subClassOf], [subPropertyOf],
     [domain] or [range] triple, and no implication in that direction licenses
     them. The OWL 2 RDF-Based Semantics states the corresponding conditions as
     biconditionals, which is what makes those rows derivable, and a
