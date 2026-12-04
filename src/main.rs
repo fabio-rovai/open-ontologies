@@ -1576,11 +1576,19 @@ impl Commands {
 /// copy of this and the copies had already drifted — one hardcoded `bail` to
 /// false — so there is one copy now, and one place where the decision to proxy
 /// is made.
-async fn proxy_if_daemon(ctx: &ProxyCtx, input: &str, bail: bool) -> anyhow::Result<Option<i32>> {
+async fn proxy_if_daemon(
+    ctx: &ProxyCtx,
+    input: &str,
+    batch_bail: Option<bool>,
+) -> anyhow::Result<Option<i32>> {
     let Some(info) = live_daemon(ctx) else {
         return Ok(None);
     };
-    open_ontologies::connect::proxy_batch(&info, input, bail, json_mode(), ctx.pretty).await
+    use open_ontologies::connect::{proxy_batch, proxy_command};
+    match batch_bail {
+        Some(bail) => proxy_batch(&info, input, bail, json_mode(), ctx.pretty).await,
+        None => proxy_command(&info, input, json_mode(), ctx.pretty).await,
+    }
 }
 
 /// The daemon a proxy-able command would be sent to, if any: `None` under
@@ -1849,11 +1857,7 @@ fn gate_exit_code(gate: Gate, result: &str) -> i32 {
         return 1;
     }
     match gate {
-        Gate::Shacl => match v.get("conforms") {
-            Some(serde_json::Value::Bool(true)) => 0,
-            Some(serde_json::Value::Bool(false)) => 1,
-            _ => 2,
-        },
+        Gate::Shacl => open_ontologies::output::shacl_exit_code(&v),
         Gate::Enforce => {
             let errors = v
                 .get("violations")
@@ -2130,7 +2134,7 @@ async fn async_main() -> anyhow::Result<()> {
     // If a daemon is running and this command is proxy-able, route to it.
     if let Some(batch) = cli.command.to_batch_command() {
         let payload = serde_json::to_string(&vec![batch])?;
-        if let Some(code) = proxy_if_daemon(&proxy_ctx, &payload, false).await? {
+        if let Some(code) = proxy_if_daemon(&proxy_ctx, &payload, None).await? {
             std::process::exit(code);
         }
     } else if let Some(info) = live_daemon(&proxy_ctx)
@@ -2856,7 +2860,7 @@ async fn async_main() -> anyhow::Result<()> {
                 std::fs::read_to_string(&input)?
             };
             // Route to daemon if running.
-            if let Some(code) = proxy_if_daemon(&proxy_ctx, &batch_input, bail).await? {
+            if let Some(code) = proxy_if_daemon(&proxy_ctx, &batch_input, Some(bail)).await? {
                 std::process::exit(code);
             }
             let (db, graph) = setup(&cli.data_dir)?;

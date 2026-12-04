@@ -278,6 +278,11 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **Batch reports failed reasoning and SHACL verdicts through its exit code**
+  (#457). Local and daemon-backed runs exit 1 on a reported clash or SHACL
+  violation and 2 when SHACL conformance is undetermined. The batch still
+  runs subsequent commands after a finding.
+
 - **An `sh:sparql` result carries the severity its shape declares** (#452).
   Only `sh:severity` on the `sh:sparql` constraint node was read, so a shape
   declared `sh:Warning` or `sh:Info` reported its query's results as
