@@ -47,7 +47,7 @@
 //!
 //! # What an annotation is a claim about
 //!
-//! The rule table is this engine's 29 of OWL 2 RL's 78 rules, so a monomial is
+//! The rule table is this engine's 33 of OWL 2 RL's 78 rules, so a monomial is
 //! a claim about what THIS engine derived and not about OWL 2 RL entailment.
 //! The soundness of each step is the Lean layer's business
 //! (`OOCert.certificate_sound`); nothing here is machine-checked, and the
@@ -840,7 +840,7 @@ impl Default for ProvenanceOptions {
 
 /// The sentence that travels with every provenance answer.
 pub const RULE_TABLE_CAVEAT: &str =
-    "an annotation is a statement about THIS ENGINE's rule table, 29 of OWL 2 RL's 78 rules, and \
+    "an annotation is a statement about THIS ENGINE's rule table, 33 of OWL 2 RL's 78 rules, and \
      never about OWL 2 RL entailment. Nothing in this report is machine-checked: the Lean layer \
      certifies that a derivation step is sound, and no theorem here says a monomial is minimal or \
      that the list of them is complete. onto_justify verifies a support set by re-running the \

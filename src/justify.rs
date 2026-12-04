@@ -139,7 +139,7 @@ impl Default for JustifyOptions {
 
 /// The sentence that travels with every answer here.
 pub const ENGINE_CAVEAT: &str =
-    "a justification is a statement about THIS ENGINE's rule table, 29 of OWL 2 RL's 78 rules, \
+    "a justification is a statement about THIS ENGINE's rule table, 33 of OWL 2 RL's 78 rules, \
      and about the graph as loaded. A set that no longer yields the conclusion under this table \
      may still yield it under the full profile, and a conclusion this engine never reaches is not \
      a non-entailment result.";

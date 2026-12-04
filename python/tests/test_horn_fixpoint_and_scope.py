@@ -55,6 +55,15 @@ ex:a a ex:A .
 """
 
 
+
+def _eq_sym_only(*also):
+    """The built-in table cut to `eq-sym`. These tests are about the refusal
+    MECHANISM, and since #454 the full table's equality family refuses more than
+    one conclusion over the same graph (`eq-rep-s` concludes `"lit" sameAs "lit"`),
+    which would make the counts about the family rather than the mechanism."""
+    from open_ontologies_lite.horn.rules import builtin_rules
+    return [r for r in builtin_rules() if r.name in ("eq-sym", *also)]
+
 def _store(turtle: str = CHAIN) -> ox.Store:
     s = ox.Store()
     s.load(turtle.encode("utf-8"), format=ox.RdfFormat.TURTLE)
@@ -95,7 +104,9 @@ def test_the_refusal_count_is_distinct_conclusions_not_attempts(tmp_path):
     the same body and re-derives it. A counter would grow with the iteration
     count and report 4 where a reader expects 1."""
     turtle = CHAIN + '\nex:a <http://www.w3.org/2002/07/owl#sameAs> "a literal" .\n'
-    result = run_horn(_store(turtle), certificate_dir=tmp_path)
+    result = run_horn(
+        _store(turtle), rules=_eq_sym_only("rdfs9", "rdfs11"), certificate_dir=tmp_path
+    )
     assert result.iterations >= 3, "the graph must run several rounds for this to bite"
     assert result.skipped_unserialisable == 1
     assert len(result.skipped_examples) == 1
@@ -109,7 +120,7 @@ def test_a_graph_that_only_produces_refusals_still_terminates(tmp_path):
         b'<http://ex.org/a> <http://www.w3.org/2002/07/owl#sameAs> "lit" .',
         format=ox.RdfFormat.N_TRIPLES,
     )
-    result = run_horn(s, certificate_dir=tmp_path)
+    result = run_horn(s, rules=_eq_sym_only(), certificate_dir=tmp_path)
     assert result.fixpoint_reached is True
     assert result.iterations == 1
     assert result.derived_triples == 0

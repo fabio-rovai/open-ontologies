@@ -23,6 +23,7 @@ and whose benefit is not gets dropped the first time it is inconvenient.
 | [0017](0017-a-pack-carries-its-own-proof.md) | A pack carries its own proof, and the receiver re-runs it | Promoting a graph between environments on the strength of what the sender's engine said about it |
 | [0018](0018-conformance-is-not-truth.md) | Conformance is not truth, and a report must say which shapes ran | Reading a green SHACL verdict as an endorsement of the data, when the shape that mattered selected nothing or the engine wrote the satisfying triple itself |
 | [0019](0019-an-exception-is-compiled-and-not-inferred.md) | An exception is compiled, and not inferred | A defeasible disjointness relabelling every extraction error as an exception, and one tool reading an annotation the reasoner, SHACL and the certificates cannot |
+| [0020](0020-an-identity-carries-every-statement-and-is-paid-for-by-the-graph-that-states-it.md) | An identity carries every statement, and the graph that states one pays for it | An engine missing a contradiction because it did not carry a statement across an `owl:sameAs`, on the argument that no tracked file stated one |
 
 This table is not the whole set. Decisions 0009, 0010 and 0011 are in this directory and have no row
 here, and the number 0009 was used twice by two records written in parallel. Both are stated rather

@@ -323,8 +323,8 @@ pub const CLASH_RULES_NOT_DETECTED: &[(&str, &str)] = &[
 /// Every rule the forward-chaining fixpoint evaluates, with the profile that
 /// switches it on, spelled exactly as the `emit` call in this file spells it.
 ///
-/// **This is the rule table, written down.** Twenty-nine names, and the figure
-/// "29 of OWL 2 RL's 78 rules" that six other files repeat is this list's
+/// **This is the rule table, written down.** Thirty-three names, and the figure
+/// "33 of OWL 2 RL's 78 rules" that six other files repeat is this list's
 /// length rather than a number somebody typed. `src/dlp.rs` reads it to decide
 /// whether an axiom a user wrote is one the rule engine can actually see, and
 /// `the_evaluated_rule_list_is_the_rules_this_file_emits` in
@@ -349,6 +349,10 @@ pub const RULES_EVALUATED: &[(&str, &str)] = &[
     ("rdfs9", "rdfs"),
     ("rdfs11", "rdfs"),
     ("eq-sym", "owl-rl"),
+    ("eq-trans", "owl-rl"),
+    ("eq-rep-s", "owl-rl"),
+    ("eq-rep-p", "owl-rl"),
+    ("eq-rep-o", "owl-rl"),
     ("prp-inv1", "owl-rl"),
     ("prp-inv2", "owl-rl"),
     ("prp-symp", "owl-rl"),
@@ -1171,7 +1175,7 @@ fn push_triple_fields(out: &mut Vec<u8>, s: &str, p: &str, o: &str) -> Result<()
 // This is the single source. Each rule is a pattern over numbered variables,
 // in the order `lean/OOCert/Rules.lean` matches them, and the emitter computes
 // both the premise list AND the conclusion from it. A call site supplies the
-// BINDING and nothing else, so it has no order to get wrong: the twenty-seven
+// BINDING and nothing else, so it has no order to get wrong: the thirty-one
 // fixed-arity rules cannot drift from the checker by a mistake at the site.
 // `tests/lean_certificate_test.rs` still runs the real checker over the corpus,
 // and `tests/premise_order_test.rs` parses the arms out of `Rules.lean` and
@@ -1311,6 +1315,10 @@ pub enum Rl {
     PrpInv1,
     PrpInv2,
     EqSym,
+    EqTrans,
+    EqRepS,
+    EqRepP,
+    EqRepO,
     ScmEqc1Fwd,
     ScmEqc1Rev,
     ScmEqp1Fwd,
@@ -1336,6 +1344,7 @@ impl Rl {
     pub const ALL: &'static [Rl] = &[
         Rl::Rdfs2, Rl::Rdfs3, Rl::Rdfs5, Rl::Rdfs7, Rl::Rdfs9, Rl::Rdfs11,
         Rl::PrpTrp, Rl::PrpSymp, Rl::PrpInv1, Rl::PrpInv2, Rl::EqSym,
+        Rl::EqTrans, Rl::EqRepS, Rl::EqRepP, Rl::EqRepO,
         Rl::ScmEqc1Fwd, Rl::ScmEqc1Rev, Rl::ScmEqp1Fwd, Rl::ScmEqp1Rev,
         Rl::ClsSvf1, Rl::ClsAvf, Rl::ClsHv1, Rl::ClsHv2,
         Rl::ScmSvf1, Rl::ScmSvf2, Rl::ScmAvf1, Rl::ScmAvf2,
@@ -1372,6 +1381,14 @@ pub const BUILTIN_RULES: &[BuiltinRule] = &[
         body: &[[V0, INVERSE, V1], [V2, V1, V3]], head: [V3, V0, V2] },
     BuiltinRule { name: "eq-sym", vars: &["a", "b"],
         body: &[[V0, SAMEAS, V1]], head: [V1, SAMEAS, V0] },
+    BuiltinRule { name: "eq-trans", vars: &["x", "y", "z"],
+        body: &[[V0, SAMEAS, V1], [V1, SAMEAS, V2]], head: [V0, SAMEAS, V2] },
+    BuiltinRule { name: "eq-rep-s", vars: &["s", "s2", "p", "o"],
+        body: &[[V0, SAMEAS, V1], [V0, V2, V3]], head: [V1, V2, V3] },
+    BuiltinRule { name: "eq-rep-p", vars: &["p", "p2", "s", "o"],
+        body: &[[V0, SAMEAS, V1], [V2, V0, V3]], head: [V2, V1, V3] },
+    BuiltinRule { name: "eq-rep-o", vars: &["o", "o2", "s", "p"],
+        body: &[[V0, SAMEAS, V1], [V2, V3, V0]], head: [V2, V3, V1] },
     BuiltinRule { name: "scm-eqc1", vars: &["a", "b"],
         body: &[[V0, EQ_CLASS, V1]], head: [V0, SUBCLASS, V1] },
     BuiltinRule { name: "scm-eqc1", vars: &["a", "b"],
@@ -1563,7 +1580,8 @@ fn merge_sorted(all: &mut Vec<Fact>, mut added: Vec<Fact>) {
 /// Profiles:
 ///   "rdfs"       — RDFS rules (subclass, domain/range, subproperty)
 ///   "owl-rl"     — RDFS + core OWL-RL (transitive, symmetric, inverse,
-///                  sameAs, equivalentClass/Property) + the schema rules that
+///                  sameAs: symmetry, transitivity and replacement in each
+///                  position, equivalentClass/Property) + the schema rules that
 ///                  move a domain or a range along the class and property
 ///                  hierarchies (scm-dom1, scm-dom2, scm-rng1, scm-rng2)
 ///   "owl-rl-ext" — All above + someValuesFrom, allValuesFrom, hasValue,
@@ -1571,7 +1589,7 @@ fn merge_sorted(all: &mut Vec<Fact>, mut added: Vec<Fact>) {
 ///                  four rules that order two restrictions by their filler or
 ///                  by their property (scm-svf1, scm-svf2, scm-avf1, scm-avf2)
 ///
-/// Twenty-nine rule ids in all, every one of them with an arm in
+/// Thirty-three rule ids in all, every one of them with an arm in
 /// `lean/OOCert/Rules.lean` and a lemma in `lean/OOCert/Soundness.lean`. A rule
 /// the checker cannot prove sound is a rule this file does not run: that is the
 /// contract, and `tests/lean_certificate_test.rs` walks the whole corpus to
@@ -1586,12 +1604,15 @@ fn merge_sorted(all: &mut Vec<Fact>, mut added: Vec<Fact>) {
 ///     17,194 triples of no consequence added to a graph of 35,354. It would
 ///     also put a derivation into the empty-graph case that
 ///     `OOCert.not_everything_is_entailed` depends on staying empty.
-///   * The `eq-rep-s`, `eq-rep-p`, `eq-rep-o` family is sound and quadratic in
-///     the size of a `owl:sameAs` clique. Counted by SPARQL over every RDF file
-///     this repository tracks that parses and is under the size cap, the corpus
-///     contains ZERO `owl:sameAs` triples, so the cost is certain and the
-///     benefit here is nothing at all. Three files mention `sameAs` inside an
-///     `rdfs:comment` and none of them asserts one.
+///   * `eq-trans` and the `eq-rep-s`, `eq-rep-p`, `eq-rep-o` family used to be
+///     here, on the argument that they are quadratic in the size of a
+///     `owl:sameAs` clique and the corpus asserted no `owl:sameAs` at all, so
+///     the cost was certain and the benefit nothing. #454 was a user's graph
+///     that asserted one: `owl-rl` closed `a sameAs c, c sameAs b` without
+///     `a sameAs b` and missed the `cax-dw` clash an identity between members
+///     of two disjoint classes is. They are evaluated now. The cost is still
+///     quadratic in a clique, and it is paid only by a graph that states an
+///     identity: with no `owl:sameAs` triple the index they read is empty.
 ///   * `scm-cls`, `scm-op` and `scm-dp` are sound and emit reflexive trivia
 ///     (`c rdfs:subClassOf c`, `c owl:equivalentClass c`) of exactly the kind
 ///     the `a != b` guards elsewhere in this file exist to suppress.
@@ -2447,6 +2468,68 @@ impl Reasoner {
                 for &(s, p, o) in all.iter() {
                     if p == owl_sameas && !is_literal(o) {
                         emit(Fired::Bound(Rl::EqSym, &[s, o]));
+                    }
+                }
+
+                // eq-trans, eq-rep-s, eq-rep-p, eq-rep-o (#454): an identity
+                // is transitive, and every statement about one name holds of
+                // the other, in each position. Sound under the condition the
+                // checkers already state, that owl:sameAs relates only equal
+                // denotations (`OOCert.Conditions.same`), and paid for only by
+                // a graph that states an identity: with no owl:sameAs triple
+                // the index is empty and nothing below runs.
+                //
+                // Three exclusions, each one comparison, each the scope the
+                // rest of this file already keeps. No `x owl:sameAs x`: that is
+                // eq-ref's trivia, left out for the reason given in the rule
+                // table's docstring. No statement carried onto a literal
+                // SUBJECT (eq-rep-s) or a literal or blank PREDICATE
+                // (eq-rep-p), which no RDF serialisation can write; eq-sym
+                // keeps the same scope. A literal OBJECT is fine (eq-rep-o).
+                let mut same: HashMap<u32, Vec<u32>> = HashMap::new();
+                for &(s, p, o) in all.iter() {
+                    if p == owl_sameas && s != o {
+                        same.entry(s).or_default().push(o);
+                    }
+                }
+                if !same.is_empty() {
+                    let is_blank = |id: u32| interner.resolve(id).starts_with("_:");
+                    for (&x, ys) in &same {
+                        for &y in ys {
+                            if let Some(zs) = same.get(&y) {
+                                for &z in zs {
+                                    if x != z {
+                                        emit(Fired::Bound(Rl::EqTrans, &[x, y, z]));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    for &(s, p, o) in all.iter() {
+                        if let Some(s2s) = same.get(&s) {
+                            for &s2 in s2s {
+                                let reflexive = p == owl_sameas && s2 == o;
+                                if !is_literal(s2) && !reflexive {
+                                    emit(Fired::Bound(Rl::EqRepS, &[s, s2, p, o]));
+                                }
+                            }
+                        }
+                        if let Some(p2s) = same.get(&p) {
+                            for &p2 in p2s {
+                                let reflexive = p2 == owl_sameas && s == o;
+                                if !is_literal(p2) && !is_blank(p2) && !reflexive {
+                                    emit(Fired::Bound(Rl::EqRepP, &[p, p2, s, o]));
+                                }
+                            }
+                        }
+                        if let Some(o2s) = same.get(&o) {
+                            for &o2 in o2s {
+                                let reflexive = p == owl_sameas && s == o2;
+                                if !reflexive {
+                                    emit(Fired::Bound(Rl::EqRepO, &[o, o2, s, p]));
+                                }
+                            }
+                        }
                     }
                 }
 

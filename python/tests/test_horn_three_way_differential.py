@@ -47,14 +47,16 @@ listed with its reason: four bundles over the 8.4 MB cap, nine documents that do
 parse or parse to nothing, and the two OAEI anatomy OWL files, which time out at 900s.
 Set HORN_DIFF_FULL=1 to run every tracked document here too.
 
-THE SEVEN RULES THE CORPUS CANNOT EXERCISE. `prp-inv2`, `eq-sym`, `cls-avf`, `cls-hv1`,
-`cls-hv2`, `scm-svf2` and `scm-avf2` fire in no document this repository tracks, so the
+THE ELEVEN RULES THE CORPUS CANNOT EXERCISE. `prp-inv2`, `eq-sym`, `cls-avf`, `cls-hv1`,
+`cls-hv2`, `scm-svf2` and `scm-avf2` fire in no document this repository tracks (measured
+14 September 2026), nor do `eq-trans`, `eq-rep-s`, `eq-rep-p` and `eq-rep-o`, which joined
+the table in #454 and need a stated identity no tracked document has, so the
 corpus run compared the two engines on them zero times and said nothing whatever about
 them. `tests/fixtures/horn-coverage/` now holds one deliberately constructed graph per
 silent rule, each the smallest thing that makes exactly that rule fire, and
-`test_the_seven_rules_the_corpus_cannot_reach_are_covered_by_fixtures` runs all seven
-here. The two coverage figures are reported apart and must never be added: 20 of 27 on
-the repository's own RDF, 27 of 27 once graphs written for the purpose are included. A
+`test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures` runs all eleven
+here. The two coverage figures are reported apart and must never be added: 20 of 31 on
+the repository's own RDF, 31 of 31 once graphs written for the purpose are included. A
 rule covered only by its own fixture has been compared on one graph made to fire it and
 on no real ontology, which is a great deal better than zero and is not the same claim.
 """
@@ -220,9 +222,9 @@ def test_the_slice_is_not_vacuous(slice_rows):
     fired = set()
     for r in rows:
         fired |= {k for k, v in r["by_rule"].items() if v}
-    # 20 and not 27: seven rules fire in no document this repository ships, and the
-    # slice is made of documents. The other seven are covered by
-    # `test_the_seven_rules_the_corpus_cannot_reach_are_covered_by_fixtures`, from
+    # 20 and not 31: eleven rules fire in no document this repository ships, and the
+    # slice is made of documents. The other eleven are covered by
+    # `test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures`, from
     # graphs written for the purpose, and the two counts are never added together.
     assert len(fired) >= 20, (
         f"only {len(fired)} of the 20 corpus-reachable rules fired: {sorted(fired)}"
@@ -319,8 +321,8 @@ def test_the_coverage_fixtures_are_not_part_of_the_corpus():
     leaked = [f for f in files if module.is_coverage_fixture(f)]
     assert not leaked, f"coverage fixtures reached the corpus: {leaked}"
     assert module.coverage_cases(), (
-        "no coverage fixtures were found at all. The seven rules the corpus cannot reach "
-        "are then uncovered again and the headline is back to 20 of 27"
+        "no coverage fixtures were found at all. The eleven rules the corpus cannot reach "
+        "are then uncovered again and the headline is back to 20 of 31"
     )
 
 
@@ -328,13 +330,21 @@ def test_the_coverage_fixtures_are_not_part_of_the_corpus():
 # the full run on 14 September 2026, and the reason `tests/fixtures/horn-coverage/` exists.
 CORPUS_CANNOT_REACH = (
     "prp-inv2", "eq-sym", "cls-avf", "cls-hv1", "cls-hv2", "scm-svf2", "scm-avf2",
+    # Joined the built-in table in #454. No tracked document states an identity.
+    "eq-trans", "eq-rep-s", "eq-rep-p", "eq-rep-o",
 )
 
+# A graph that states an identity fires the whole family: eq-sym turns it round and
+# eq-trans closes the pair to `a owl:sameAs a`. So an eq-* fixture is minimal WITHIN
+# the family, and the family is the one thing allowed to fire beside its rule.
+EQUALITY_FAMILY = {"eq-sym", "eq-trans", "eq-rep-s", "eq-rep-p", "eq-rep-o"}
 
-def test_the_seven_rules_the_corpus_cannot_reach_are_covered_by_fixtures(capsys):
-    """Each fixture fires the rule its filename names, and only that rule.
 
-    This is the whole of what moves the headline from 20 of 27 to 27 of 27, so it is
+def test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures(capsys):
+    """Each fixture fires the rule its filename names, and only that rule, or only rules
+    of its own family for the eq-* fixtures (see EQUALITY_FAMILY).
+
+    This is the whole of what moves the headline from 20 of 31 to 31 of 31, so it is
     checked rather than asserted: every fixture goes through both engines and the Lean
     checker like any other case, and the per-rule credit is read out of the run.
 
@@ -363,7 +373,7 @@ def test_the_seven_rules_the_corpus_cannot_reach_are_covered_by_fixtures(capsys)
                 f"{name}: fired {sorted(fired) or 'nothing'} and not {want}. If no graph can "
                 f"make {want} fire, that is a finding about the engine and belongs in the report"
             )
-        elif len(fired) > 1:
+        elif len(fired) > 1 and not (want in EQUALITY_FAMILY and set(fired) <= EQUALITY_FAMILY):
             problems.append(
                 f"{name}: fired {sorted(fired)}; a coverage fixture is meant to be the SMALLEST "
                 f"graph that makes {want} fire, so anything else firing means it is not minimal"

@@ -78,7 +78,7 @@ WHAT IS COMPARED.
      the same seven, and every fixture firing exactly its own rule once. No rule in the
      table is unreachable.
 
-     WHICH RULE SET THIS COUNTS. The 27 rows of `tests/fixtures/horn/builtin_rules.tsv`,
+     WHICH RULE SET THIS COUNTS. The 31 rows of `tests/fixtures/horn/builtin_rules.tsv`,
      which is what this tool passes to `reason --rules`. It is NOT the `owl-rl-ext`
      profile, and the two differ on real data: on `benchmark/reference/pizza-reference.owl`
      the table derives 387 `rdfs11`, 102 `scm-svf1` and 1 `scm-avf1` where the profile

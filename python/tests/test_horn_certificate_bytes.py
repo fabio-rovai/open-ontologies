@@ -45,6 +45,15 @@ _:blank a ex:A .
 """
 
 
+
+def _eq_sym_only():
+    """The built-in table cut to `eq-sym`. These tests are about the refusal
+    MECHANISM, and since #454 the full table's equality family refuses more than
+    one conclusion over the same graph (`eq-rep-s` concludes `"lit" sameAs "lit"`),
+    which would make the counts about the family rather than the mechanism."""
+    from open_ontologies_lite.horn.rules import builtin_rules
+    return [r for r in builtin_rules() if r.name == "eq-sym"]
+
 def _load():
     store = ox.Store()
     store.load(NASTY.encode("utf-8"), format=ox.RdfFormat.TURTLE)
@@ -200,7 +209,7 @@ def test_a_literal_in_subject_position_is_refused_rather_than_written(tmp_path):
         b'<http://ex.org/a> <http://www.w3.org/2002/07/owl#sameAs> "a literal" .',
         format=ox.RdfFormat.N_TRIPLES,
     )
-    result = run_horn(store, certificate_dir=tmp_path)
+    result = run_horn(store, rules=_eq_sym_only(), certificate_dir=tmp_path)
     assert result.skipped_unserialisable == 1
     assert result.derived_triples == 0
     assert result.skipped_examples

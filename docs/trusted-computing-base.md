@@ -186,7 +186,7 @@ tab inside a literal, this engine would stop writing certificates instead of wri
   because the single `emit` closure is the only path that pushes a candidate, and it records the
   first derivation of anything not already in the closure, but nothing outside that reading enforces
   it. The reading is shorter than it was: `emit` now computes the conclusion from the rule table for
-  twenty-seven of the thirty-one sites, so a site cannot push a triple its rule does not license,
+  thirty-one of the thirty-five sites, so a site cannot push a triple its rule does not license,
   and a site that passed a conclusion and premises that did not correspond is no longer expressible.
   It is still a reading of a loop plus a property test comparing conclusions against the store's
   before and after.
@@ -203,8 +203,8 @@ tab inside a literal, this engine would stop writing certificates instead of wri
   accepted by `OOCert.Rule.ofName?`. An unknown name is a parse error, so this is fail-safe, but a
   rule renamed on one side and not the other silently stops the corpus test from covering it.
 - **TCB-14 (the premise order matches the rule's arm).** `OOCert.checkStep` pattern-matches the
-  premises positionally per rule. **The emitter no longer chooses the order.** Twenty-seven of the
-  thirty-one call sites now fire as `Fired::Bound(rule, binding)`: the site supplies the terms and
+  premises positionally per rule. **The emitter no longer chooses the order.** Thirty-one of the
+  thirty-five call sites now fire as `Fired::Bound(rule, binding)`: the site supplies the terms and
   the premise list AND the conclusion are computed from that rule's row in `BUILTIN_RULES`
   (`src/reason.rs`), which is one table. A site has no order to get wrong.
   The remaining four are the list rules `cls-int1`, `cls-int2`, `cls-uni` and `cls-oo`, whose

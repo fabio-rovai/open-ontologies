@@ -707,7 +707,10 @@ fn the_rules_that_were_left_out_stay_out() {
     let (_, r) = run(&format!("{PREFIXES}{NEW_RULES}"), "owl-rl-ext", Some(&dir));
     let by_rule = r["certificate"]["by_rule"].as_object().expect("by_rule");
     for unwanted in [
-        "eq-ref", "eq-rep-s", "eq-rep-p", "eq-rep-o",
+        // eq-rep-s, eq-rep-p, eq-rep-o and eq-trans left this list in #454: they
+        // run now, with a condition the checker already had (owl:sameAs is
+        // identity of denotation) and an arm in Rules.lean for each.
+        "eq-ref",
         "scm-cls", "scm-op", "scm-dp",
         "dt-type1", "dt-type2", "dt-eq", "dt-diff", "dt-not-type",
         "cax-dw", "cls-com", "cls-maxc1", "prp-irp", "prp-asyp", "prp-pdw", "prp-npa1",

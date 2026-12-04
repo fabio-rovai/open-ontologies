@@ -12,15 +12,13 @@
 # tools/horn_differential.py compared the Rust and Python engines on eq-sym zero
 # times and its clean sweep said nothing about it.
 #
-# EXPECTED: exactly one derivation, credited to eq-sym:
+# EXPECTED: eq-sym fires and concludes
 #   :b owl:sameAs :a
 #
-# eq-sym then fires on its own conclusion and re-derives ":a owl:sameAs :b",
-# which is asserted, so the closure is reached in one round.
-#
-# The table holds eq-sym alone out of the eq-* family: none of eq-ref, eq-trans
-# or the eq-rep-* replacement rules is a built-in here, so nothing in this file
-# propagates the identity into any other triple.
+# Since #454 the table also holds eq-trans and the eq-rep-* replacement rules
+# (not eq-ref), so the same graph fires them too: eq-trans closes the pair to
+# ":a owl:sameAs :a" and ":b owl:sameAs :b". This fixture is minimal within the
+# eq-* family, and the coverage test allows the family and nothing else.
 
 @prefix : <http://ex.org/cover/eq-sym#> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
