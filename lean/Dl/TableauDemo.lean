@@ -178,4 +178,13 @@ means a refutation stopped being a refutation. -/
 #guard_msgs in
 #print axioms cardinality_unsat'
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'Dl.Demo.no_closed_of_satisfiable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms no_closed_of_satisfiable
+
 end Dl.Demo

@@ -57,8 +57,8 @@ Both items listed here as not done have landed. `reason --rules` evaluates a sup
 emits a certificate, and `Mixed.lean` lets one certificate carry both built-in arms and Horn steps,
 which needed `Soundness.lean` generalised from `Entails G` to `EntailsIn P` across about twenty
 cases. The engine's rule count has since grown; the checker covers 29 of the OWL 2 RL profile's 78
-rules, 30 counting `cax-dw` in the refutation layer, and four of them stay as hand-written arms
-because their premise count is the length of an RDF list.
+rules, 39 counting the ten refutation-layer rules this engine can certify, and four of them stay as
+hand-written arms because their premise count is the length of an RDF list.
 
 ## The family is now covered in fact and not only in architecture
 
@@ -97,15 +97,18 @@ Three things follow from decision 4 and are not negotiable in that code:
 
 - ~~Nothing in `src/` writes the refutation format, so inconsistency can be checked and not yet
   produced by this engine.~~ Landed. `reason --certificate DIR` now looks for a contradiction in the
-  closure it reached and writes `refutation.tsv` for the one clash rule the checker has a semantic
-  condition for, `cax-dw`. Nine further clash rules are detected and deliberately NOT written,
-  because a file naming a rule `OOCert.RefuteConditions` has no field for is refused with exit 2 and
-  would be a certificate-shaped object that certifies nothing. See
+  closure it reached and writes `refutation.tsv` for a clash of one of the ten rules this engine can
+  certify. Seven further clash rules are not detected at all, so no file is written for them: five
+  have no field in `OOCert.RefuteConditions`, and `cls-maxqc1` and `cls-maxqc2` have one but nothing
+  in `src/` looks for them. A file naming a rule with no field is refused with exit 2, and would be a
+  certificate-shaped object that certifies nothing. See
   [lean-certificates.md](../lean-certificates.md#refutations-certifying-that-a-graph-has-no-model).
-- The tableau's unsatisfiability findings still carry no refutation. `oo-refute/1` can express one
-  contradiction, `cax-dw`, over triples the forward-chaining prefix can reach; a clash the tableau
-  reaches through `∃`/`∀` expansion or a cardinality bound is not expressible in it, and giving it a
-  form would be a change to `lean/`. The precise obstruction is written down rather than left as
-  "future work".
+- The tableau's unsatisfiability findings still carry no refutation. `oo-refute/1` can express
+  the twelve contradiction shapes `OOCert.RefuteConditions` carries a condition for, over triples the
+  forward-chaining prefix can reach; the forward-chaining engine can write ten of the twelve. A
+  clash the tableau reaches only through `∃`/`∀` expansion, or a TBox-only clash with no individual
+  to witness it, is outside that prefix, so there is no derivation the file can carry. Adding a
+  shape the checker does not have would be a change to `lean/`. The precise obstruction is written
+  down rather than left as "future work".
 - The RIF presentation syntax is not parsed. It is refused by name; a half-written parser for it
   would mis-read rules rather than refuse them.

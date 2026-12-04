@@ -965,4 +965,13 @@ reading `eval`, which threads that label through every case. -/
 theorem conf_named (G : Graph) (src : Term) (a : Shape) (f : Term) :
     Conf G (.named src a) f ↔ Conf G a f := Iff.rfl
 
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'Shacl.conf_named' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms conf_named
+
 end Shacl

@@ -920,12 +920,13 @@ Two kinds, and both are in the build rather than in a document, because a claim
 that lives in a document is a claim that goes stale.
 
 The first is the axiom guard that `Soundness.lean` and `W3C.lean` carry. A
-`sorry` or a `native_decide` anywhere in the bridge changes the footprint below
-and fails the build here. The three axioms that ARE listed are Lean's own, and
+`sorry` in a bridge theorem a pin below reaches, a `native_decide`, or a new
+`axiom` changes the footprint and fails the build here; a `sorry` in a bridge
+theorem no pin reaches is caught by the library-wide audit in `AxiomAudit.lean`. The three axioms that ARE listed are Lean's own, and
 they arrive through `String.data`, which `termKind` reads to tell an IRI from a
 literal; `#print axioms String.data` reports the same three. What the guard
-rules out is `sorryAx` and `Lean.ofReduceBool`, which is what `native_decide`
-would add.
+rules out is `sorryAx` and the per-declaration axiom `native_decide` adds,
+`<theorem>._native.native_decide.ax_1_1` on v4.33.1.
 
 The second is new. Everything this file proves rests on `Conditions`, `Interp`,
 `Model`, `Entails` and `certificate_sound` being what they were when it was
@@ -1044,5 +1045,22 @@ info: certificate_sound : ∀ (G : List Triple) (steps : List Step),
 -/
 #guard_msgs in
 #check @certificate_sound
+
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'OOCert.Interpretation.sat_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Interpretation.sat_eq
+
+/-- info: 'OOCert.Conforming.sc_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Conforming.sc_iff
+
+/-- info: 'OOCert.Conforming.sp_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Conforming.sp_iff
 
 end OOCert

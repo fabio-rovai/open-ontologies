@@ -602,9 +602,10 @@ emitted from it, and the obstruction is precise rather than a matter of effort:
 
 - `oo-refute/1` can express the twelve contradiction shapes `OOCert.RefuteConditions` carries, and
   the producer reaches ten of them. Each shape's premises must be asserted or concluded by a step of
-  the 29-rule forward-chaining prefix. A tableau clash reached through `∃`/`∀` expansion, node
-  merging or a cardinality bound is not a triple pattern of that shape and there is nothing in the
-  format to write it as.
+  the 29-rule forward-chaining prefix. A clash the tableau reaches through `∃`/`∀` expansion, node
+  merging or a cardinality bound above zero is outside that prefix, so there is no derivation the
+  format can carry; a TBox-only clash with no individual is the same boundary. The zero bounds are
+  inside it: `cls-maxc1` and `cls-maxqc1`/`cls-maxqc2` are among the twelve shapes.
 - Where a tableau clash IS a `cax-dw` instance over triples the forward-chaining rules can reach, the
   rule-based producer has already found it, so the tableau adds nothing that can be certified.
 - Feeding the tableau's inferred subsumptions back into the store and re-reasoning would let more

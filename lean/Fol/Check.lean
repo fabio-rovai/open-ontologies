@@ -203,7 +203,8 @@ def covers (d1 d2 dc : List Sym) (Γ : List Form) : Bool :=
 this repository carries. That is a measurement rather than a preference: nothing in this file
 needs choice, and pinning the habitual triple here would be looser than the truth and would stop
 catching anything. `lean/Dl/Check.lean` already does the same for `checkWF_iff`. A `sorry` or a
-`native_decide` anywhere above changes one of these lines and the build fails. -/
+`native_decide` in any theorem the pins below cover, or in anything its proof reaches, changes
+one of these lines and the build fails. -/
 
 /-- info: 'Fol.eval_iff' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
@@ -224,5 +225,14 @@ catching anything. `lean/Dl/Check.lean` already does the same for `checkWF_iff`.
 /-- info: 'Fol.not_entails_of_check' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms not_entails_of_check
+
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'Fol.upd_eq' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms upd_eq
 
 end Fol

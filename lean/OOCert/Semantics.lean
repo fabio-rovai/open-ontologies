@@ -465,4 +465,15 @@ def Entails (G : List Triple) (t : Triple) : Prop := EntailsIn (fun I => Model I
 theorem Entails.of_mem {G : List Triple} {t : Triple} (h : t ∈ G) : Entails G t :=
   fun _ M => M.facts t h
 
+/-! ## Axioms, pinned
+
+Each pin below is the footprint its theorem actually has: some subset of propositional
+extensionality, choice and quotient soundness, all three from the Lean core. A `sorry` or a
+`native_decide` in any theorem pinned below, or in anything its proof reaches, changes one of
+these lines and the build fails. -/
+
+/-- info: 'OOCert.Entails.of_mem' does not depend on any axioms -/
+#guard_msgs in
+#print axioms Entails.of_mem
+
 end OOCert

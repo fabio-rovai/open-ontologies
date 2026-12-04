@@ -9,8 +9,10 @@ import Fol.Parse
 # `Fol`: a model certificate for an external SAT/SMT solver or finite model finder
 
 The root module. Importing this builds every proof in the directory, including the axiom pins and
-the format `#guard`s, so a `sorry`, a changed axiom footprint or a drifted digest anywhere fails
-`lake build`.
+the format `#guard`s, so a `sorry`, a changed axiom footprint or a drifted digest that a pin reaches
+fails `lake build`. `lean/AxiomAudit.lean`, in the default build, audits every theorem and
+definition constant in the imported library modules (the ten executable entry modules and `AxiomAudit.lean` itself are
+outside the audit), so one that no pin names is caught too.
 
 * `Fol/Syntax.lean` the fragment, the monomorphisation and its one obligation, both file formats,
   a worked example with a measured digest, and a list of what is deliberately not covered.

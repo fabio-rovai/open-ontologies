@@ -115,4 +115,35 @@ theorem sat_applyC {α : Type} {M : Struct α} {c : Clause} (h : Sat M c) (σ : 
   obtain ⟨l, hl, hv⟩ := h (fun n => evalT M ρ (σ n))
   exact ⟨applyL σ l, List.mem_map_of_mem hl, (holdsL_applyL M ρ σ l).mpr hv⟩
 
+/-! ## Axioms, pinned
+
+Each pin below is the footprint its theorem actually has: some subset of propositional
+extensionality, choice and quotient soundness, all three from the Lean core. A `sorry` or a
+`native_decide` in any theorem pinned below, or in anything its proof reaches, changes one of
+these lines and the build fails. -/
+
+/-- info: 'Fo.Atom.eq_of_beq' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Atom.eq_of_beq
+
+/-- info: 'Fo.Lit.eq_of_beq' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms Lit.eq_of_beq
+
+/-- info: 'Fo.holdsA_applyA' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms holdsA_applyA
+
+/-- info: 'Fo.holdsL_applyL' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms holdsL_applyL
+
+/-- info: 'Fo.holdsL_neg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms holdsL_neg
+
+/-- info: 'Fo.sat_applyC' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms sat_applyC
+
 end Fo

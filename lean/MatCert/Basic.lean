@@ -96,4 +96,19 @@ theorem shapes_of_check {A B C : Mat.Matrix} {m p n : Nat}
   simp [Mat.check, Bool.and_eq_true] at h
   exact h.1
 
+/-! ## Axioms, pinned
+
+Each pin below is the footprint its theorem actually has: some subset of propositional
+extensionality, choice and quotient soundness, all three from the Lean core. A `sorry` or a
+`native_decide` in any theorem pinned below, or in anything its proof reaches, changes one of
+these lines and the build fails. -/
+
+/-- info: 'MatCert.mul_of_check' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms mul_of_check
+
+/-- info: 'MatCert.shapes_of_check' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms shapes_of_check
+
 end MatCert

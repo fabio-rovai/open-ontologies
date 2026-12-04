@@ -810,9 +810,9 @@ theorem unsatisfiable_of_closed {A : List Axiom} (h : Closed A []) : Unsatisfiab
 
 /-! ## Axioms, pinned
 
-The same footprint the rest of the directory carries. A `sorry` anywhere above,
-or a `native_decide` smuggled into a rule, changes one of these lines and the
-build fails. -/
+The same footprint the rest of the directory carries. A `sorry` in any theorem the pins below
+cover, or in anything its proof reaches, or a `native_decide` smuggled into a rule,
+changes one of these lines and the build fails. -/
 
 /-- info: 'Dl.closed_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
@@ -825,5 +825,14 @@ build fails. -/
 /-- info: 'Dl.min_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms min_sound
+
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'Dl.mem_pairDiffs_of' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms mem_pairDiffs_of
 
 end Dl

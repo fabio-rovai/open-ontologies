@@ -469,7 +469,8 @@ It is stated through `ConformingEntails.of_entails`, which is the same route
 a shortcut past it. `checkCert` itself is not run here for the reason
 `Mixed.lean` gives at its own `decide` boundary: `checkCert` carries its derived
 set in a `Std.HashSet`, and deciding a `checkCert` application would put
-`Lean.ofReduceBool` on the trust surface. -/
+the per-declaration axiom `<theorem>._native.native_decide.ax_1_1` on the trust
+surface. -/
 
 /-- **`rdfs9` is sound in every conforming interpretation**, at one instance:
 from `ex:a rdf:type ex:C` and `ex:C rdfs:subClassOf ex:D`, every conforming
@@ -538,8 +539,9 @@ theorem two_violates_these_known_rows :
 /-! ## The axiom tripwire
 
 `decide` in core Lean is checked by the kernel and adds no axiom. `native_decide`
-would add `Lean.ofReduceBool`, and a `sorry` would add `sorryAx`, so pinning the
-footprint here is what keeps every `decide` in this file honest. The three
+would add the per-declaration axiom `<theorem>._native.native_decide.ax_1_1`, and
+a `sorry` would add `sorryAx`, so pinning the footprint here is what keeps every
+`decide` in this file honest. The three
 listed are Lean's own and reach here through `String.data`, which `termKind`
 reads to tell an IRI from a literal.
 -/
@@ -563,5 +565,42 @@ reads to tell an IRI from a literal.
 /-- info: 'OOCert.rdfs9_holds_in_every_conforming_interpretation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms rdfs9_holds_in_every_conforming_interpretation
+
+
+/-! ### Axiom pins for the hand-written theorems above
+
+`#guard_msgs` compares the exact footprint `#print axioms` emits, so a `sorry`, a
+`native_decide`, or a new `axiom` under any of these theorems is a build error. -/
+/-- info: 'OOCert.two_table58_separates' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms two_table58_separates
+
+/-- info: 'OOCert.two_table58_forces' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms two_table58_forces
+
+/-- info: 'OOCert.two_table58_row_reasons' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms two_table58_row_reasons
+
+/-- info: 'OOCert.two_dead_fields' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms two_dead_fields
+
+/-- info: 'OOCert.two_live_fields' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms two_live_fields
+
+/-- info: 'OOCert.two_satisfies_table_52_identity_rows' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms two_satisfies_table_52_identity_rows
+
+/-- info: 'OOCert.axiomaticTriples_count' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms axiomaticTriples_count
+
+/-- info: 'OOCert.two_violates_these_known_rows' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms two_violates_these_known_rows
 
 end OOCert

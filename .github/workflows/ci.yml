@@ -633,8 +633,18 @@ jobs:
 
   # The Lean certificate layer. `lean/` holds a checker for the reasoner's
   # derivation certificates with a machine-checked soundness proof. Building
-  # that directory IS the proof check: the `#guard_msgs` axiom tripwire in
-  # OOCert/Soundness.lean fails the build on any `sorry`. The Rust test then
+  # that directory IS the proof check: the `#guard_msgs` axiom pins fail the
+  # build on any `sorry` (or `native_decide`, or new `axiom`) that a pin
+  # reaches, and `lean/AxiomAudit.lean` walks `Environment.constants` and fails
+  # the same build if ANY theorem or definition constant declared in a
+  # repository library module it imports uses an axiom outside `[propext, Classical.choice, Quot.sound]` — including the
+  # constants no pin names. It imports every library module except
+  # AxiomAudit.lean itself, the auditor being outside its own walk. The ten
+  # executable entry modules are not imported (Lean forbids two root `main`
+  # declarations in one environment) and are outside this audit;
+  # `tests/lean_axiom_audit_coverage_test.rs` keeps this import list complete. `leanchecker` is the separate kernel replay
+  # of every module under lean/, so a tampered elaborator that forged a term
+  # in any of them does not stand either. The Rust test then
   # certifies every ontology this repository ships through the built checker
   # and proves the checker can also say no. OO_REQUIRE_FIXTURES=1 turns the
   # "no lake installed" skip into a failure, so this job cannot pass by not
@@ -662,6 +672,35 @@ jobs:
       - name: Build lean/ (the proof check)
         timeout-minutes: 30
         uses: ./.github/actions/lean-build
+      - name: Replay every lean/ module through the kernel
+        # The second opinion, and a different one from `lake build`. That step
+        # runs the elaborator; this one reads the exported `.olean` declarations
+        # back through the kernel with no elaborator, so a metaprogram that
+        # forged a term cannot survive it. It replays declarations only: a
+        # definition whose runtime behaviour differs under `@[implemented_by]`
+        # is not detected here, because the compiled code is not what this step
+        # checks.
+        #
+        # Without `--fresh`, each name is a module PREFIX, and every module
+        # under it is replayed against its imports. The names are every root in
+        # AxiomAudit's `r4RepoRoots` and the ten executable entry modules, so
+        # every module under lean/ is replayed, including `OOCert.Refute`
+        # behind `oo-refute`, `OOCert.HornParse` behind `oo-horn`, `Lrat`
+        # behind `oo-lrat` and `Fo` behind `oo-resolution`. The first version
+        # ran `--fresh` on four roots; `--fresh` takes exactly one module per
+        # run, and those four reached 45 of the 70 library modules, missing
+        # the refutation layer, HornParse, Lrat, Fo, MatCert, SelfId and
+        # Institution.
+        # Lean's own library is loaded here, not replayed: it is the
+        # toolchain's build, not this repository's.
+        # `tests/lean_axiom_audit_coverage_test.rs` fails if a root or an entry
+        # module is missing from the line below. Measured on an arm64 laptop
+        # after a `lake build`, with a cargo build running alongside: every
+        # module replayed in 171 s, exit 0. 20 minutes is slack for a cold
+        # ubuntu runner, not a measured limit.
+        working-directory: lean
+        timeout-minutes: 20
+        run: lake env leanchecker OOCert Shacl Dl Fol Institution Lrat Fo SelfId MatCert AxiomAudit Main HMain ShaclMain RefuteMain DlMain DlRefuteMain FolMain LratMain FoMain MatCertMain
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: 1.99.1

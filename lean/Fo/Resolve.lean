@@ -86,4 +86,23 @@ theorem factor_sound {α : Type} {M : Struct α} {c rest : Clause} {σ : Subst}
     exact ⟨applyL σ lb, List.mem_map_of_mem hlb, hv⟩
   · exact ⟨applyL σ l1, List.mem_map_of_mem hrest, hv⟩
 
+/-! ## Axioms, pinned
+
+Each pin below is the footprint its theorem actually has: some subset of propositional
+extensionality, choice and quotient soundness, all three from the Lean core. A `sorry` or a
+`native_decide` in any theorem pinned below, or in anything its proof reaches, changes one of
+these lines and the build fails. -/
+
+/-- info: 'Fo.covered_cases' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms covered_cases
+
+/-- info: 'Fo.resolve_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms resolve_sound
+
+/-- info: 'Fo.factor_sound' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms factor_sound
+
 end Fo
