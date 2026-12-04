@@ -322,6 +322,25 @@ All notable changes to Open Ontologies are documented here.
   name that is neither built in nor carries a stored custom rule used to
   return `total_rules: 0, compliance: 1.0`; it is an error now.
 
+- **An identity carries every statement: `eq-trans`, `eq-rep-s`, `eq-rep-p` and
+  `eq-rep-o` run under `owl-rl`** (#454, second part). They were a recorded
+  exclusion, on the argument that the corpus asserted no `owl:sameAs`. A user's
+  graph did: `owl-rl` closed `a sameAs c, c sameAs b` without `a sameAs b`,
+  carried no statement across an identity, and so missed the `cax-dw` clash an
+  identity between members of two disjoint classes is. Each conclusion is a
+  certificate line under its own W3C name, premises in the W3C order. No new
+  semantic condition was needed: every checker already reads `owl:sameAs` as
+  identity of denotation, and each of the four is proved from it in all three
+  kernels (Lean `oo-cert` and `oo-horn`, Isabelle with its export regenerated,
+  Rocq). No `x owl:sameAs x` is concluded (`eq-ref` stays out), no statement is
+  carried onto a literal subject or a literal or blank predicate, and a graph
+  with no `owl:sameAs` pays nothing. The incremental reasoner hands any
+  identity, in the delta or in the store, to the full one rather than computing
+  a different closure. The rule table is 33 of OWL 2 RL's 78 rules (was 29) and
+  the built-in Horn table 31 rows (was 27), with the four after `eq-sym`, so
+  builtin indices from `scm-eqc1` on moved up by four. Decision 0020 records
+  the reversal.
+
 - **The four OWL 2 RL clash rules that read an RDF list are detected** (#454,
   first part). `cax-adc` (`owl:AllDisjointClasses`), `prp-adp`
   (`owl:AllDisjointProperties`), `eq-diff2` and `eq-diff3` (`owl:AllDifferent`
