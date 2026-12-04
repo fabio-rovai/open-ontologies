@@ -69,7 +69,7 @@
 //! # What is NOT checked, and is said rather than hidden
 //!
 //! This is not a proof. The comparison is over NAMED superclasses entailed by
-//! this engine's OWL 2 RL rule table, which is 29 of the profile's 78 rules,
+//! this engine's OWL 2 RL rule table, which is 33 of the profile's 78 rules,
 //! and a class whose relationship is expressible only through a construct
 //! those rules do not evaluate contributes nothing to either side. So a
 //! `certified_exact` here means "nothing this engine can see refutes it", not

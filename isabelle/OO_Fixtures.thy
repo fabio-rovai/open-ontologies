@@ -176,9 +176,12 @@ lemma fx_good_builtin:
   "run_check f_builtin_rules f_asserted f_good = Ok Entailed"
   by eval
 
-(* THE ASSUMPTION-INTO-FACT GUARD.  user_rules.tsv is builtin_rules.tsv plus one row
-   reading "every supplier is compliant".  The certificate is the SAME one, and it still
-   checks green -- but the verdict word changes, and with it which theorem applies. *)
+(* THE ASSUMPTION-INTO-FACT GUARD.  user_rules.tsv is a table that is not the built-in
+   one: the twenty-seven rows builtin_rules.tsv had before #454, plus one row reading
+   "every supplier is compliant".  Any table other than the built-in one earns the weaker
+   verdict, so the guard does not depend on which rows it shares with builtin_rules.tsv.
+   The certificate is the SAME one, and it still checks green -- but the verdict word
+   changes, and with it which theorem applies. *)
 lemma fx_good_user_rules_gets_the_weaker_verdict:
   "run_check f_user_rules f_asserted f_good = Ok EntailedUnderSuppliedRules"
   by eval

@@ -2,16 +2,24 @@
 
 `tools/horn_differential.py` compares the Rust reasoner against the Python one over every
 RDF document this repository tracks. On 14 September 2026 that corpus fired **20 of the
-27 rules** in the built-in Horn table. The differential therefore compared the two
+27 rules** then in the built-in Horn table. The differential therefore compared the two
 engines zero times on the other seven, and its clean sweep said nothing whatever about
 them:
 
     prp-inv2  eq-sym  cls-avf  cls-hv1  cls-hv2  scm-svf2  scm-avf2
 
+#454 added four rows to the table, and they need a stated identity that no tracked
+document has, so they are silent too. The table has 31 rows and the corpus reaches 20:
+
+    eq-trans  eq-rep-s  eq-rep-p  eq-rep-o
+
 This directory holds one Turtle file per silent rule. Each is the smallest graph that
 makes exactly that rule fire — one derivation, credited to that rule, nothing else — and
 each carries the W3C rule, its table, and its expected derivation in a comment at the top
-of the file.
+of the file. The `eq-*` files are the one exception: a graph that states an identity fires
+the whole equality family, so each of those is minimal within the family, and
+`EQUALITY_FAMILY` in `python/tests/test_horn_three_way_differential.py` is the family it
+may fire.
 
 ## These are TEST DATA and are not part of the corpus
 

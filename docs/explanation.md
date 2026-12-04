@@ -170,7 +170,7 @@ reports what those runs showed. When they disagree the re-runs win, which is why
 ## What neither tool claims
 
 Neither makes an ontology correct, and neither is a statement about OWL 2 RL. The rule table is
-this engine's 29 of the profile's 78 rules, so a justification is a claim about what THIS engine
+this engine's 33 of the profile's 78 rules, so a justification is a claim about what THIS engine
 derives from the graph as loaded. A set that stops yielding the conclusion under this table may
 still yield it under the full profile, and a conclusion this engine never reaches is not a
 non-entailment result.

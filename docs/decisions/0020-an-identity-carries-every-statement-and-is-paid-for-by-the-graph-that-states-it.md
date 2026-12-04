@@ -38,6 +38,14 @@ cost of that is paid by the graph that states the identity and by no other graph
 5. The incremental reasoner does not evaluate identity a second way. A delta that states one, or a
    store that holds one, is handed to the full reasoner, so the two paths cannot compute different
    closures.
+6. An RDF list is syntax and is read from the asserted graph. `eq-rep-o` puts `cell rdf:first b`
+   in the closure beside the asserted `cell rdf:first a` whenever `a owl:sameAs b`, so a list read
+   from the closure has cells with two members. The clash detector reads the list-shaped axioms
+   (`cax-adc`, `prp-adp`, `eq-diff2`, `eq-diff3`: the list cells, `owl:members`,
+   `owl:distinctMembers` and the node's type) from the asserted triples, and the facts it tests them
+   against from the closure. Read from the closure, two equal members of an `owl:AllDifferent` read
+   as the same member and the clash was lost; `tests/list_clash_rules_test.rs` pins both that case
+   and a member replaced by its alias.
 
 ## What it costs
 

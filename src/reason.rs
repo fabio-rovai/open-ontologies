@@ -339,7 +339,7 @@ pub const CLASH_RULES_NOT_DETECTED: &[(&str, &str)] = &[
 /// find it here.
 ///
 /// The profile matters and is not decoration: a run at `rdfs` evaluates SIX of
-/// these and a report that said 29 to such a run would be describing a table
+/// these and a report that said 33 to such a run would be describing a table
 /// the run never used.
 pub const RULES_EVALUATED: &[(&str, &str)] = &[
     ("rdfs2", "rdfs"),
@@ -458,9 +458,23 @@ fn literal_is_zero(term: &str) -> bool {
 /// same refutation file byte for byte. `sorted` is `closure` in id order, the
 /// fixpoint's own sorted copy, and is what the indices are built from; the set
 /// answers membership.
+///
+/// `asserted` is the graph the fixpoint started from. An RDF list is SYNTAX,
+/// and the list-shaped axioms are read from it alone: the `rdf:first`,
+/// `rdf:rest`, `owl:members` and `owl:distinctMembers` triples and the node's
+/// `rdf:type owl:AllDisjointClasses | owl:AllDisjointProperties |
+/// owl:AllDifferent`. The closure is the wrong place to read them, because
+/// eq-rep-o concludes `cell rdf:first b` beside the asserted `cell rdf:first a`
+/// whenever `a owl:sameAs b`, and an index keeping one member per cell then
+/// reads a list nobody wrote: both cells of a pair of equal members read the
+/// same one and the clash is lost, or a member is replaced by its alias and the
+/// clash cites a cell that is not in the list. Everything the axiom is tested
+/// AGAINST (the types, the property values, the `owl:sameAs`) is read from the
+/// closure, as every other rule here reads it.
 fn find_clashes(
     closure: &HashSet<Fact>,
     sorted: &[Fact],
+    asserted: &HashSet<Fact>,
     interner: &Interner,
     v: &ClashVocab,
 ) -> Vec<Clash> {
@@ -478,13 +492,6 @@ fn find_clashes(
     let mut npa_prop: HashMap<u32, u32> = HashMap::new();
     let mut npa_target_ind: HashMap<u32, u32> = HashMap::new();
     let mut npa_target_val: HashMap<u32, u32> = HashMap::new();
-    // The list-shaped axioms (#454): the nodes typed by each, their lists, and
-    // the list cells. Single-valued maps, last one seen wins, as above.
-    let (mut adc, mut adp, mut alldiff): (Vec<u32>, Vec<u32>, Vec<u32>) = Default::default();
-    let mut members: HashMap<u32, u32> = HashMap::new();
-    let mut distinct_members: HashMap<u32, u32> = HashMap::new();
-    let mut first: HashMap<u32, u32> = HashMap::new();
-    let mut rest: HashMap<u32, u32> = HashMap::new();
     // Walked in sorted order, not hash order: the result is sorted below, but a
     // node carrying two values for one of the single-valued maps here keeps
     // the later one, and that has to be the same one on every run.
@@ -497,21 +504,6 @@ fn find_clashes(
             if o == v.asymmetric {
                 asymmetric.insert(s);
             }
-            if o == v.all_disjoint_classes {
-                adc.push(s);
-            } else if o == v.all_disjoint_properties {
-                adp.push(s);
-            } else if o == v.all_different {
-                alldiff.push(s);
-            }
-        } else if p == v.rdf_first {
-            first.insert(s, o);
-        } else if p == v.rdf_rest {
-            rest.insert(s, o);
-        } else if p == v.members {
-            members.insert(s, o);
-        } else if p == v.distinct_members {
-            distinct_members.insert(s, o);
         } else if p == v.disjoint_with {
             disjoint.push((s, p, o));
         } else if p == v.complement_of {
@@ -532,6 +524,47 @@ fn find_clashes(
             npa_target_ind.insert(s, o);
         } else if p == v.target_value {
             npa_target_val.insert(s, o);
+        }
+    }
+
+    // The list-shaped axioms (#454): the nodes typed by each, their lists, and
+    // the list cells, every one of them from the ASSERTED triples (see the doc
+    // comment above). Single-valued maps, last one seen wins, as above: a cell
+    // its author gave two `rdf:first` values is malformed, and is read the same
+    // way on every run because the few triples that matter are sorted first.
+    let (mut adc, mut adp, mut alldiff): (Vec<u32>, Vec<u32>, Vec<u32>) = Default::default();
+    let mut members: HashMap<u32, u32> = HashMap::new();
+    let mut distinct_members: HashMap<u32, u32> = HashMap::new();
+    let mut first: HashMap<u32, u32> = HashMap::new();
+    let mut rest: HashMap<u32, u32> = HashMap::new();
+    let mut syntax: Vec<Fact> = asserted
+        .iter()
+        .copied()
+        .filter(|&(_, p, o)| {
+            [v.rdf_first, v.rdf_rest, v.members, v.distinct_members].contains(&p)
+                || (p == v.rdf_type
+                    && [v.all_disjoint_classes, v.all_disjoint_properties, v.all_different]
+                        .contains(&o))
+        })
+        .collect();
+    syntax.sort_unstable();
+    for (s, p, o) in syntax {
+        if p == v.rdf_type {
+            if o == v.all_disjoint_classes {
+                adc.push(s);
+            } else if o == v.all_disjoint_properties {
+                adp.push(s);
+            } else {
+                alldiff.push(s);
+            }
+        } else if p == v.rdf_first {
+            first.insert(s, o);
+        } else if p == v.rdf_rest {
+            rest.insert(s, o);
+        } else if p == v.members {
+            members.insert(s, o);
+        } else {
+            distinct_members.insert(s, o);
         }
     }
 
@@ -3082,7 +3115,7 @@ impl Reasoner {
         // The clash rules, looked for over the closure the fixpoint reached.
         // The key appears only when something was found, so a run over a graph
         // with no clash is byte for byte the run it always was.
-        let clashes = find_clashes(&triple_set, &all, &interner, &clash_vocab);
+        let clashes = find_clashes(&triple_set, &all, &original, &interner, &clash_vocab);
         if !clashes.is_empty() {
             let show = |t: &Fact| {
                 serde_json::json!([

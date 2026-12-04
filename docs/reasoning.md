@@ -56,9 +56,9 @@ result as a statement about the whole ontology.
 
 | Profile | What it does |
 | ------- | ------------ |
-| `rdfs` | Subclass closure, domain/range inference. 6 of the 29 rules |
-| `owl-rl` | + transitive/symmetric/inverse, sameAs, equivalentClass. 17 of the 29 |
-| `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf. All 29 |
+| `rdfs` | Subclass closure, domain/range inference. 6 of the 33 rules |
+| `owl-rl` | + transitive/symmetric/inverse, sameAs, equivalentClass. 21 of the 33 |
+| `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf. All 33 |
 | `owl-dl` | SHIQ tableaux: satisfiability, classification, ABox reasoning. Nominals are not implemented and datatype ranges are skipped |
 
 ## Durable derivation tracking

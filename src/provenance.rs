@@ -940,7 +940,7 @@ pub fn annotate(
         out["note"] = serde_json::json!(
             "this engine does not derive that triple under this profile, so its annotation is \
              the semiring zero in every semiring and there is nothing to show. A triple absent \
-             from the closure is NOT a non-entailment result: the rule table is 29 of OWL 2 RL's \
+             from the closure is NOT a non-entailment result: the rule table is 33 of OWL 2 RL's \
              78 rules"
         );
         return Ok(out);

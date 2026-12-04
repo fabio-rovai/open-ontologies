@@ -623,10 +623,11 @@ fn the_new_rules_earn_their_place_on_the_shipped_corpus() {
     //
     // `scm-avf1` has NO fixture, and the reason is a discrepancy rather than an
     // oversight. This sweep runs the `owl-rl-ext` PROFILE and measures zero.
-    // `tools/horn_differential.py` runs the 27-row SUPPLIED TABLE in
-    // `tests/fixtures/horn/builtin_rules.tsv` and credits `scm-avf1` once, on
-    // `benchmark/reference/pizza-reference.owl`, so it was never on that tool's list of
-    // rules the corpus cannot reach and no coverage fixture was written for it. The two
+    // `tools/horn_differential.py` runs the SUPPLIED TABLE in
+    // `tests/fixtures/horn/builtin_rules.tsv` (27 rows then, 31 since #454) and credits
+    // `scm-avf1` once, on `benchmark/reference/pizza-reference.owl`, so it was never on
+    // that tool's list of rules the corpus cannot reach and no coverage fixture was
+    // written for it. The two
     // rule sets are not the same rule set and the same file separates them elsewhere
     // too: on pizza, measured 15 September 2026, the profile derives 357 `rdfs11` and
     // 101 `scm-svf1` where the table derives 387 and 102, and the profile additionally

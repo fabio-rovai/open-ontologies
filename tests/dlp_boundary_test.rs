@@ -160,7 +160,7 @@ fn the_seventeen_false_concluding_rules_agree_with_the_engine() {
 
 /// **Gate.** `reason::RULES_EVALUATED` is the rules `src/reason.rs` emits.
 ///
-/// The list is the source of the figure "29 of 78". A figure next to the thing
+/// The list is the source of the figure "33 of 78". A figure next to the thing
 /// it measures must be derived and never typed, and a `const` is typed, so this
 /// greps the file for its own `emit` calls and refuses to let the two disagree.
 /// Add a rule without a line, or a line without a rule, and this fails.
@@ -207,7 +207,7 @@ fn the_evaluated_rule_list_is_the_rules_this_file_emits() {
         "reason::RULES_EVALUATED and the emit calls in src/reason.rs disagree. The emit calls \
          are the measurement and the constant is the claim"
     );
-    assert_eq!(declared.len(), 29);
+    assert_eq!(declared.len(), 33);
 
     // The profile column is one of the three the reasoner accepts.
     for (name, profile) in open_ontologies::reason::RULES_EVALUATED {
@@ -813,7 +813,7 @@ fn the_report_carries_the_derived_rule_counts() {
     let names = v["rule_table"]["not_implemented_names"].as_array().expect("a list");
     assert_eq!(names.len(), 28);
     // The per-profile counts are derived from reason::RULES_EVALUATED and nest.
-    // A report quoting all 29 to an `rdfs` run would describe a table that run
+    // A report quoting all 33 to an `rdfs` run would describe a table that run
     // never used.
     let by_profile = &v["rule_table"]["evaluated_by_profile"];
     assert_eq!(by_profile["rdfs"], 6);

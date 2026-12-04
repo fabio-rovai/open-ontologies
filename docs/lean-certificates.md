@@ -921,7 +921,7 @@ The verdict table follows the one above.
 | `preserved_under_supplied_rules_checked` | `OOCert.horn_certificate_sound` | true in every model of the projection that **also satisfies** your rules. Carries the table's digest. Never shortened |
 | `preserved_asserted` | none | the claim is literally in the slice. A lookup, not a theorem |
 | `preserved_unchecked` | none | the ENGINE derived it and no checker looked |
-| `lost_under_profile_unchecked` | none | not derivable from the slice under this profile, bounded by a rule table covering 29 of the profile's 78 rules |
+| `lost_under_profile_unchecked` | none | not derivable from the slice under this profile, bounded by a rule table covering 33 of the profile's 78 rules |
 | `ungrounded_in_source` | none | NEITHER graph derives it, so the generator invented it and a better retriever will not help |
 
 Every run also checks monotonicity: OWL RL is monotone and a projection is a subset, so anything the
@@ -961,13 +961,16 @@ Stated rather than discovered later.
   implement and agree on for ever. The independent leg is the Lean checker, written from the W3C
   rules with a machine-checked soundness theorem. The tool prints this caveat next to its agreement
   count on every run. Never quote the sweep as "two independent reasoners agree".
-- **Seven of the twenty-seven rules fire nowhere in the repository's own RDF.** Measured on 14
-  September 2026: the corpus exercises 20 of 27, and `prp-inv2`, `eq-sym`, `cls-avf`, `cls-hv1`,
-  `cls-hv2`, `scm-svf2` and `scm-avf2` never fire in it, so the differential compared the two
-  engines on them zero times. `tests/fixtures/horn-coverage/` holds one deliberately built graph
-  per silent rule, each the smallest thing that makes exactly that rule fire, and the differential
-  runs them as a separate labelled set. The two figures are reported apart and must not be added:
-  20 of 27 on real ontologies, 27 of 27 once fixtures written for the purpose are included. A rule
+- **Eleven rules of the built-in table fire nowhere in the repository's own RDF.** Measured on 14
+  September 2026, when the table had twenty-seven rows: the corpus exercised 20 of 27, and
+  `prp-inv2`, `eq-sym`, `cls-avf`, `cls-hv1`, `cls-hv2`, `scm-svf2` and `scm-avf2` never fired in
+  it, so the differential compared the two engines on them zero times. `eq-trans`, `eq-rep-s`,
+  `eq-rep-p` and `eq-rep-o` joined the table in #454 and need a stated identity no tracked document
+  has, so they are silent as well. `tests/fixtures/horn-coverage/` holds one deliberately built
+  graph per silent rule, each the smallest thing that makes exactly that rule fire (an `eq-*`
+  fixture fires the rest of its family too), and the differential runs them as a separate labelled
+  set. The two figures are reported apart and must not be added: 20 of 31 on real ontologies, 31
+  of 31 once fixtures written for the purpose are included. A rule
   covered only by its own fixture has been compared on one graph made to fire it and on no real
   data. Re-measured on 15 September 2026 over a corpus that had meanwhile grown to 291 documents
   and 203,825 asserted triples: the same 20, the same seven silent, and all seven fixtures firing
@@ -995,10 +998,11 @@ Stated rather than discovered later.
   unscoped run reads every named graph, the inference graph included. A SCOPED run does not: it
   drops the inference graph from what it reads, records the drop in `scope.tsv`, and materialises
   nothing of its own.
-- **No clash found is not consistency.** Seven of the seventeen clash rules are not looked for at
-  all, and the ten that are can be certified (for `cls-maxc1`, only when its witness is the
-  canonical `xsd:nonNegativeInteger` zero), so a clean `reason` run means "none of the ten rules
-  tried fired", never "this ontology is consistent". A rejected refutation means the same:
+- **No clash found is not consistency.** Three of the seventeen clash rules are not looked for at
+  all. Fourteen are, and ten of those can be certified (for `cls-maxc1`, only when its witness is
+  the canonical `xsd:nonNegativeInteger` zero); the four that read an RDF list are this engine's
+  finding. So a clean `reason` run means "none of the fourteen rules tried fired", never "this
+  ontology is consistent". A rejected refutation means the same:
   `oo-refute`'s own report says so in every verdict it prints.
 - **One clash is reported per refutation, and only the first certifiable one is written.** A graph
   with twenty disjointness clashes gets one `refutation.tsv`. `clash_count` and `by_rule` carry the

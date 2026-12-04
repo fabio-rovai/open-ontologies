@@ -1326,7 +1326,7 @@ const FUZZ_TOKENS: &[&str] = &[
     "0",
     "1",
     "4",
-    "27",
+    "31",
     "9999",
     "-1",
     "007",
@@ -1444,7 +1444,7 @@ fn the_skip_says_which_half_is_missing() {
 /// `verdict_of` assigns the ABSOLUTE verdict to a table only when that table IS
 /// `builtin_table`, so `table_verdict: entailed` over the same bytes says Isabelle's
 /// embedded table is the fixture too. Lean's `Builtin.asHorn` and Isabelle's
-/// `builtin_table` are therefore the same 27 rules, by two independent comparisons
+/// `builtin_table` are therefore the same 31 rows, by two independent comparisons
 /// against one file, rather than by anybody's say-so.
 #[test]
 fn both_embedded_rule_tables_are_the_committed_fixture() {

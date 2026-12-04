@@ -391,7 +391,7 @@ fn the_checker_arms_are_recovered() {
     let arms = lean_arms();
     assert_eq!(
         arms.shapes.len() + arms.variadic.len(),
-        27 - 2 + 4,
+        31 - 2 + 4,
         "recovered {} fixed-arity arms and {} list arms",
         arms.shapes.len(),
         arms.variadic.len()

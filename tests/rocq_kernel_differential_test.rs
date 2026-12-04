@@ -415,10 +415,10 @@ fn step_edits() -> Vec<StepEdit> {
         s.idx = "0".to_string();
     }
     fn index_last(s: &mut Step) {
-        s.idx = "26".to_string();
+        s.idx = "30".to_string();
     }
     fn index_past_end(s: &mut Step) {
-        s.idx = "27".to_string();
+        s.idx = "31".to_string();
     }
     fn index_astronomical(s: &mut Step) {
         s.idx = "99999999999999999999".to_string();
@@ -912,7 +912,7 @@ fn a_user_rule_never_earns_the_absolute_verdict_in_rocq() {
 
 /// The fourteen, counted from the source text rather than from a comment.
 ///
-/// `rocq/theories/Builtin.v` claims that exactly fourteen of the twenty-seven built-in
+/// `rocq/theories/Builtin.v` claims that exactly fourteen of the thirty-one built-in
 /// arms consume a BACKWARD RDFS condition, and names them. That number is the size of the
 /// gap between what RDFS states and what the absolute verdict rests on, so it is quoted in
 /// `rocq/README.md` and in the pull request that added it. A number quoted in three places
@@ -941,8 +941,8 @@ fn the_fourteen_arms_that_need_a_backward_condition_are_the_fourteen_named() {
 
     assert_eq!(
         arms.len(),
-        27,
-        "found {} arms in Builtin.v, not 27. Either the built-in table changed, in which \
+        31,
+        "found {} arms in Builtin.v, not 31. Either the built-in table changed, in which \
          case docs and README need changing with it, or this scan broke.",
         arms.len()
     );
@@ -982,9 +982,9 @@ fn the_fourteen_arms_that_need_a_backward_condition_are_the_fourteen_named() {
          disagreeing."
     );
 
-    // The other thirteen must not be empty either, or `_bwd` could have stopped appearing
+    // The other seventeen must not be empty either, or `_bwd` could have stopped appearing
     // for a reason that has nothing to do with the claim.
-    assert_eq!(arms.len() - with_bwd.len(), 13);
+    assert_eq!(arms.len() - with_bwd.len(), 17);
 }
 
 /// Every decision record this directory cites exists, and every number it cites is that

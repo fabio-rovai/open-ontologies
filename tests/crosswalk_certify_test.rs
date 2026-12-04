@@ -346,7 +346,7 @@ fn the_report_does_not_claim_a_word_it_has_not_earned() {
         assert!(!js.contains(forbidden), "the report claims {forbidden}, which nothing proved");
     }
     assert!(js.contains("checked_by_this_engine"), "it must say whose opinion this is");
-    assert!(js.contains("29 of OWL 2 RL's 78 rules"), "and how much of the profile it read");
+    assert!(js.contains("33 of OWL 2 RL's 78 rules"), "and how much of the profile it read");
 }
 
 // ───────────────────────────────────────────────────────────────────────────
