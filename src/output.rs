@@ -34,6 +34,15 @@ pub fn error_json(message: impl std::fmt::Display) -> String {
     serde_json::json!({ "error": message.to_string() }).to_string()
 }
 
+/// Maps a SHACL report to its CLI exit code: pass, fail, or undetermined.
+pub fn shacl_exit_code(report: &Value) -> i32 {
+    match report["conforms"].as_bool() {
+        Some(true) => 0,
+        Some(false) => 1,
+        None => 2,
+    }
+}
+
 /// The whole human-readable text for one command's result.
 pub type Renderer = fn(&Value) -> String;
 

@@ -59,7 +59,7 @@ impl BatchRunner {
 
     /// Parse input (auto-detect line vs JSON format) and run all commands,
     /// printing each result as it completes.
-    /// Returns the process exit code (0 = success, 1 = at least one error).
+    /// Returns the highest exit code reported by any command.
     pub async fn run(&self, input: &str, bail: bool) -> i32 {
         self.run_each(input, bail, |line| self.print_result(line)).await
     }
@@ -92,47 +92,15 @@ impl BatchRunner {
         let mut exit_code = 0;
         for (seq, cmd) in commands.iter().enumerate() {
             let result = self.execute(cmd).await;
-            let has_error = result.get("error").is_some();
-            // A STOP-THE-LINE disagreement is not an `error`: the command ran
-            // and answered. It must still fail the run, because it means a
-            // verified checker and the thing it was checking disagree, and a
-            // pipeline that treated that as a normal result would be a
-            // pipeline in which the check never has to pass. This is the same
-            // rule `tools/shacl_differential.py` applies to a FALSE_CLEAN,
-            // which exits 1 while every other verdict exits 0. Keyed on the
-            // field rather than on the command name so that a later command
-            // reporting the same thing inherits it. See decision 0006.
-            let stopped = result
-                .get("stop_the_line")
-                .and_then(Value::as_u64)
-                .unwrap_or(0)
-                > 0;
+            let (code, halt) = result_status(Some(&cmd.name), &result);
             on_result(&json!({
                 "seq": seq,
                 "command": cmd.name,
                 "result": result,
             }));
-
-            // A command that reports its own `exit_code` keeps it through the
-            // batch. `preserve` and `closure-diff` are the only ones with more
-            // than two outcomes: clean, something was lost, and a stop-the-line
-            // disagreement that means a defect in the engine or in this code.
-            // Without this the exit code was invisible in the ONLY path these
-            // commands can realistically run through, since the store is
-            // in-memory per process, and a stop-the-line would have exited 0.
-            if let Some(c) = result.get("exit_code").and_then(|c| c.as_i64())
-                && c > exit_code as i64
-            {
-                exit_code = c as i32;
-            }
-
-            // `|| stopped` is ours and postdates their branch point. Their side
-            // dropped it, which would have stopped a halted batch reporting failure.
-            if has_error || stopped {
-                exit_code = exit_code.max(1);
-                if bail {
-                    break;
-                }
+            exit_code = exit_code.max(code);
+            if bail && halt {
+                break;
             }
         }
         exit_code
@@ -1588,6 +1556,26 @@ impl Drop for BudgetOverride {
             crate::runtime::set_classify_timeout_ms(ms);
         }
     }
+}
+
+/// Returns the result's exit code and whether `--bail` should stop the batch.
+/// Only command errors and checker disagreements stop execution early.
+pub(crate) fn result_status(command: Option<&str>, result: &Value) -> (i32, bool) {
+    let has_error = result.get("error").is_some();
+    // A checker disagreement fails the run even though the command answered.
+    // See decision 0006.
+    let stopped = result["stop_the_line"].as_u64().unwrap_or_default() > 0;
+    let halt = has_error || stopped;
+    let verdict = match command {
+        Some("shacl") if !has_error => crate::output::shacl_exit_code(result),
+        Some("reason") if result["inconsistency"]["found"] == true => 1,
+        _ => 0,
+    };
+    let reported = result["exit_code"]
+        .as_i64()
+        .and_then(|code| i32::try_from(code).ok())
+        .unwrap_or_default();
+    (reported.max(verdict).max(i32::from(halt)), halt)
 }
 
 /// Parse batch input — auto-detects JSON array vs line-per-command format.

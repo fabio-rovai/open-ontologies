@@ -128,6 +128,45 @@ fn shacl_exits_2_when_conformance_was_not_determined() {
 }
 
 #[test]
+fn batch_exits_with_the_shacl_verdict() {
+    let d = loaded_store();
+    for (shapes, verdict, expected) in [
+        (NAME_REQUIRED, "false", 1),
+        (NAME_REQUIRED_OF_ALICE, "true", 0),
+        (UNEVALUABLE, "null", 2),
+    ] {
+        let shapes = write(d.path(), "shapes.ttl", shapes);
+        let command = serde_json::json!([{"command": "shacl", "args": [shapes]}]);
+        let batch = write(d.path(), "batch.json", &command.to_string());
+        let (code, out) = run(d.path(), &["batch", &batch]);
+        assert!(out.contains(&format!("\"conforms\":{verdict}")), "{out}");
+        assert_eq!(code, expected, "{out}");
+    }
+}
+
+#[test]
+fn batch_exits_1_on_an_owl_rl_clash_and_keeps_running() {
+    let d = store_dir();
+    let data = write(
+        d.path(),
+        "clash.ttl",
+        "@prefix ex: <urn:example:> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         ex:B owl:disjointWith ex:A . ex:x a ex:A, ex:B .",
+    );
+    let commands = serde_json::json!([
+        {"command": "load", "args": [data]},
+        {"command": "reason", "args": ["--profile", "owl-rl"]},
+        {"command": "stats"}
+    ]);
+    let batch = write(d.path(), "batch.json", &commands.to_string());
+    let (code, out) = run(d.path(), &["batch", &batch]);
+    assert!(out.contains("\"clash_count\":1"), "{out}");
+    assert!(out.contains("\"command\":\"stats\""), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
 fn shacl_verified_exits_1_when_the_data_does_not_conform() {
     let d = loaded_store();
     let shapes = write(d.path(), "s.ttl", NAME_REQUIRED);
