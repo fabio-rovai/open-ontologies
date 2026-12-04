@@ -9,3 +9,5 @@ They are used only to render the knowledge-graph WebPs and docs/assets/logo.png.
 
   LXGWWenKai.ttf     LXGW WenKai, Copyright 2021-2025 LXGW, and 2020 The Klee Project
                      Authors. Subset to the characters the Chinese figure uses.
+  Gaegu.ttf          Gaegu, Copyright 2018 The Gaegu Project Authors.
+                     Subset to the characters the Korean figure uses.

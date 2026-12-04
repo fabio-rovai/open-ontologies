@@ -25,10 +25,12 @@ const HUE={asserted:PAL.ink2,derived:PAL.teal,lean:PAL.teal,provers:PAL.ink2,
 const WARRANT={asserted:PAL.grey,certified:PAL.teal,rejected:PAL.red,unasked:PAL.amber};
 const VERDICT={certificate:PAL.teal,opinion:PAL.ink2};
 const FONT={title:'CaveatBrush',body:'PatrickHand',mono:'JetBrainsMono'};
-/* The Latin hands have no Chinese glyphs. A string with any CJK in it is set in
-   the Chinese hand whatever slot it sits in, and `measure` applies the same rule,
-   so the layout gate measures what is actually drawn. */
-const CJK=/[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]/;
+/* The Latin hands have no Chinese or Korean glyphs. A string with any CJK or
+   Hangul in it is set in the hand of the scene's language whatever slot it sits
+   in, and `measure` applies the same rule, so the layout gate measures what is
+   actually drawn. */
+const CJK=/[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/;
+const HANDS={zh:['LXGWWenKai','LXGWWenKai.ttf'],ko:['Gaegu','Gaegu.ttf']};
 let ZH='LXGWWenKai';
 const face=(str,font)=>CJK.test(str)?ZH:font;
 const hand=(c,str,x,y,size,o={})=>engineHand(c,str,x,y,size,{...o,font:face(str,o.font||'Caveat')});
@@ -424,7 +426,7 @@ function drawAt(t){
   const q=new URLSearchParams(location.search);
   S=await (await fetch(q.get('scene')||'../knowledge-graph.scene.json')).json();
   const fonts=[['CaveatBrush','CaveatBrush.ttf'],['PatrickHand','PatrickHand.ttf'],['JetBrainsMono','JetBrainsMono.ttf']];
-  if(S.lang==='zh') fonts.push([ZH,'LXGWWenKai.ttf']);
+  if(HANDS[S.lang]){ ZH=HANDS[S.lang][0]; fonts.push(HANDS[S.lang]); }
   for(const [n,f] of fonts){ const ff=new FontFace(n,`url(fonts/${f})`); await ff.load(); document.fonts.add(ff); }
   await document.fonts.ready;
   place(); layout();
