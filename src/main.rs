@@ -942,6 +942,9 @@ enum Commands {
         no_logic_check: bool,
     },
     /// Apply planned changes (safe or migrate)
+    ///
+    /// Exit code: 1 when the plan removes a locked IRI and the mode is not
+    /// `force`, else 0.
     Apply {
         #[arg(default_value = "safe")]
         mode: String,
@@ -949,7 +952,7 @@ enum Commands {
         #[arg(long)]
         plan_id: Option<String>,
     },
-    /// Lock IRIs to prevent removal
+    /// Lock IRIs to prevent removal: `apply` refuses a plan that removes one
     Lock {
         iris: Vec<String>,
         #[arg(long)]
@@ -960,6 +963,7 @@ enum Commands {
     /// Run design pattern enforcement
     ///
     /// Exit code: 0 no error-severity violation, 1 at least one, or failed.
+    /// An unknown pack name fails.
     Enforce {
         #[arg(default_value = "generic")]
         pack: String,
@@ -1858,13 +1862,7 @@ fn gate_exit_code(gate: Gate, result: &str) -> i32 {
     }
     match gate {
         Gate::Shacl => open_ontologies::output::shacl_exit_code(&v),
-        Gate::Enforce => {
-            let errors = v
-                .get("violations")
-                .and_then(|x| x.as_array())
-                .is_some_and(|vs| vs.iter().any(|x| x["severity"] == "error"));
-            i32::from(errors)
-        }
+        Gate::Enforce => open_ontologies::output::enforce_exit_code(&v),
         Gate::Unpack => {
             let verdict = v.pointer("/certificate/verdict").and_then(|x| x.as_str());
             match verdict {
@@ -4005,7 +4003,9 @@ async fn async_main() -> anyhow::Result<()> {
             let result = planner
                 .apply_plan(plan_id.as_deref(), &mode)
                 .unwrap_or_else(open_ontologies::output::error_json);
-            output_result(&result, cli.pretty);
+            // A refusal names its own exit code: 1 when the plan removes a
+            // locked IRI (#455).
+            output_result_with_exit(&result, cli.pretty);
         }
         Commands::Lock { iris, reason } => {
             let (db, graph) = setup(&cli.data_dir)?;

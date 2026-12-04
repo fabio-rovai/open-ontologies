@@ -82,7 +82,7 @@ doubt. It is which axioms to remove. `inconsistency: true` runs the same machine
 being "this engine finds a clash".
 
 The verdict word is `clash_found_by_this_engine`, exactly as `onto_reason` reports it, and never the
-Lean checker's `unsatisfiable_under_disjointness`. Ten of the seventeen OWL 2 RL rules that conclude
+Lean checker's `unsatisfiable_under_disjointness`. Fourteen of the seventeen OWL 2 RL rules that conclude
 `false` are looked for, so no clash found is not a consistency result and a justification here
 explains a clash rather than unsatisfiability.
 

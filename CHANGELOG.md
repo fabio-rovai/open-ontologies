@@ -281,7 +281,46 @@ All notable changes to Open Ontologies are documented here.
 - **Batch reports failed reasoning and SHACL verdicts through its exit code**
   (#457). Local and daemon-backed runs exit 1 on a reported clash or SHACL
   violation and 2 when SHACL conformance is undetermined. The batch still
-  runs subsequent commands after a finding.
+  runs subsequent commands after a finding. An `enforce` with an
+  error-severity violation now fails a batch too, through the same
+  `output::enforce_exit_code` the standalone gate uses.
+
+- **`apply` refuses a plan that removes a locked IRI** (#455). `plan` listed
+  the lock under `locked_violations` and `apply safe` removed the class
+  anyway, so a lock was a report and never a gate. Apply now reads the locks
+  at apply time (a lock taken after the plan holds too) and, in every mode
+  but `force`, returns `ok: false`, `blocked: true`, the `locked_violations`
+  and `exit_code: 1`; the CLI exits 1. `force` stays the stated override and
+  lists what it overrode under `overrode_locks`.
+
+- **`enforce generic` reports structural faults as errors, and an unknown pack
+  is refused** (#456). Two rules join the pack at `error` severity, so the
+  documented exit 1 fires: an `rdfs:subClassOf` cycle (OOPS! P06) and a
+  superclass never declared as `owl:Class` or `rdfs:Class`. The CLI and
+  `batch` reason into the default graph, where an inference cannot be told
+  from an assertion, so the cycle check merges classes joined by
+  `owl:equivalentClass` (transitively) before looking for strongly connected
+  sets: an equivalence, and the mutual subclass triples scm-eqc1 and rdfs11
+  write for it, is not reported, and a cycle that goes beyond one is. A pack
+  name that is neither built in nor carries a stored custom rule used to
+  return `total_rules: 0, compliance: 1.0`; it is an error now.
+
+- **The four OWL 2 RL clash rules that read an RDF list are detected** (#454,
+  first part). `cax-adc` (`owl:AllDisjointClasses`), `prp-adp`
+  (`owl:AllDisjointProperties`), `eq-diff2` and `eq-diff3` (`owl:AllDifferent`
+  with `owl:members` or `owl:distinctMembers`) were in
+  `CLASH_RULES_NOT_DETECTED`, so a graph that contradicted them reported no
+  `inconsistency` while the pairwise spelling of the same axiom was caught.
+  `find_clashes` reads the list now: one clash per unordered pair, premises in
+  the W3C order, and a malformed or cyclic list supports none. They stay
+  uncertifiable, because the refutation step format carries no list, and each
+  clash says `certifiable: false`. Fourteen of the seventeen rules that
+  conclude `false` are looked for, not ten; the reports that state the figure
+  derive it from the constant now (`reason::clash_coverage_words`), and the
+  DLP boundary report sees the list-shaped axioms. The second part of #454,
+  `eq-trans` and `eq-rep-s`/`eq-rep-o`, is a recorded exclusion
+  (`src/reason.rs`, `reason_incremental.rs`,
+  `the_rules_that_were_left_out_stay_out`) and is not changed here.
 
 - **An `sh:sparql` result carries the severity its shape declares** (#452).
   Only `sh:severity` on the `sh:sparql` constraint node was read, so a shape

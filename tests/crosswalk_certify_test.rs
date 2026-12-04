@@ -420,5 +420,6 @@ fn a_probe_that_finds_nothing_says_only_that_and_names_its_limit() {
     // repository exists to refuse.
     let means = js["means"].as_str().unwrap_or_default();
     assert!(means.contains("NOT proof of compatibility"), "{means}");
-    assert!(means.contains("ten of the seventeen"), "it must state how much it looked at: {means}");
+    assert!(means.contains("fourteen of the seventeen"), "it must state how much it looked at: {means}");
+    assert!(means.contains("the other three"), "and how much it did not: {means}");
 }

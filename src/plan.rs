@@ -554,7 +554,10 @@ impl Planner {
     ///
     /// Apply does not re-judge the plan. It applies what was planned whatever
     /// the plan's `risk_score` or `logic` block said, exactly as it always has
-    /// for a `high` score from removals; the only gate here is the monitor. A
+    /// for a `high` score from removals. There are two gates here, and both are
+    /// standing instructions somebody gave rather than opinions about the
+    /// change: the monitor, and a lock on an IRI the plan removes (#455).
+    /// `force` overrides both. A
     /// change that removes terms on purpose, or that is meant to land while a
     /// known inconsistency is fixed in the next change, has to stay applicable,
     /// and an apply that started refusing on a field it never used to read
@@ -586,6 +589,30 @@ impl Planner {
 
         let plan = self.load_plan(plan_id)?;
 
+        // A lock is the instruction "do not remove this IRI" (#455). `plan`
+        // listed a locked removal in `locked_violations` and apply removed it
+        // anyway, so a lock was a report and never a gate. The locks are read
+        // NOW, not copied from the plan, because a lock taken after the plan
+        // was made has to hold too. `force` is the stated override, and its
+        // result names every lock it overrode.
+        let locked = self.locked_removals(&plan);
+        if !locked.is_empty() && mode != "force" {
+            return Ok(serde_json::json!({
+                "ok": false,
+                "blocked": true,
+                "plan_id": plan.plan_id,
+                "mode": mode,
+                "locked_violations": locked,
+                "exit_code": 1,
+                "message": format!(
+                    "Apply refused: the plan removes {} locked IRI(s). Keep them in the proposed \
+                     ontology, or apply with mode='force' to override the lock.",
+                    locked.len()
+                ),
+            })
+            .to_string());
+        }
+
         if mode == "migrate" {
             return self.apply_migrate(&plan);
         }
@@ -603,7 +630,7 @@ impl Planner {
         }
         self.mark_applied(&plan.plan_id, mode);
 
-        Ok(serde_json::json!({
+        let mut out = serde_json::json!({
             "ok": true,
             "plan_id": plan.plan_id,
             "mode": mode,
@@ -613,7 +640,22 @@ impl Planner {
             "triples_loaded": self.graph.triple_count(),
             "added_classes": plan.added_classes.len(),
             "removed_classes": plan.removed_classes.len(),
-        }).to_string())
+        });
+        if !locked.is_empty() {
+            out["overrode_locks"] = serde_json::Value::Array(locked);
+        }
+        Ok(out.to_string())
+    }
+
+    /// The locked IRIs a plan removes, by the same reading `plan` uses for
+    /// `locked_violations`: a removed class or property that is locked now.
+    fn locked_removals(&self, plan: &PlanState) -> Vec<serde_json::Value> {
+        plan.removed_classes
+            .iter()
+            .chain(plan.removed_properties.iter())
+            .filter(|iri| self.is_locked(iri))
+            .map(|iri| serde_json::json!({ "iri": iri, "reason": self.get_lock_reason(iri) }))
+            .collect()
     }
 
     /// Triples that differ between the live store and `new_turtle`.

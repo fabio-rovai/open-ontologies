@@ -34,6 +34,16 @@ pub fn error_json(message: impl std::fmt::Display) -> String {
     serde_json::json!({ "error": message.to_string() }).to_string()
 }
 
+/// Maps an enforce report to its CLI exit code: 1 when any violation has
+/// `error` severity, else 0. Shared by the `enforce` gate and by `batch`, so a
+/// structural fault fails the run either way (#456, #457).
+pub fn enforce_exit_code(report: &Value) -> i32 {
+    let errors = report["violations"]
+        .as_array()
+        .is_some_and(|vs| vs.iter().any(|v| v["severity"] == "error"));
+    i32::from(errors)
+}
+
 /// Maps a SHACL report to its CLI exit code: pass, fail, or undetermined.
 pub fn shacl_exit_code(report: &Value) -> i32 {
     match report["conforms"].as_bool() {

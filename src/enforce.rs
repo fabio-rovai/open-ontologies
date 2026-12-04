@@ -5,6 +5,14 @@ use crate::graph::GraphStore;
 use crate::state::StateDb;
 use std::sync::Arc;
 
+/// The rule packs this file defines. Any other name is a pack only once a
+/// custom rule is stored under it (#456): an unknown name used to run zero
+/// rules and report `compliance: 1.0`, a perfect score for checking nothing.
+pub const BUILTIN_PACKS: &[&str] = &["generic", "boro", "value_partition", "hierarchy", "ies4"];
+
+const RDFS_SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
+const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
+
 /// Design pattern enforcement with built-in and custom rule packs.
 pub struct Enforcer {
     db: StateDb,
@@ -25,6 +33,13 @@ impl Enforcer {
 
     /// Run enforcement with optional feedback-based suppression.
     pub fn enforce_with_feedback(&self, rule_pack: &str, feedback_db: Option<&StateDb>) -> anyhow::Result<String> {
+        if !BUILTIN_PACKS.contains(&rule_pack) && self.custom_rule_count(rule_pack) == 0 {
+            anyhow::bail!(
+                "unknown rule pack '{rule_pack}'. Built-in packs: {}. A custom pack exists once \
+                 a rule is stored under its name.",
+                BUILTIN_PACKS.join(", ")
+            );
+        }
         let mut violations = Vec::new();
         let mut total_rules = 0u32;
         let mut passed_rules = 0u32;
@@ -84,6 +99,230 @@ impl Enforcer {
         self.check_missing_label(violations, total, passed);
         // Rule: competing modelling patterns (issue #94)
         self.check_competing_patterns(violations, total, passed);
+        // Structural faults, at error severity so the gate fails on them (#456).
+        self.check_subclass_cycles(violations, total, passed);
+        self.check_undeclared_superclasses(violations, total, passed);
+    }
+
+    fn custom_rule_count(&self, rule_pack: &str) -> u64 {
+        self.db
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM enforce_rules WHERE rule_pack = ?1",
+                rusqlite::params![rule_pack],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|n| n.max(0) as u64)
+            .unwrap_or(0)
+    }
+
+    /// A class that is a proper subclass of itself through `rdfs:subClassOf`
+    /// (OOPS! pitfall P06, rated critical). Every class on the cycle is made
+    /// equivalent to the others, which is almost never what was meant.
+    ///
+    /// The store is read as it stands, inferences included, because the CLI and
+    /// `batch` reason into the default graph and an asserted triple cannot be
+    /// told from an inferred one there. So the check tolerates what reasoning
+    /// adds: OWL-RL turns `owl:equivalentClass` into mutual `rdfs:subClassOf`
+    /// (scm-eqc1, then rdfs11 along a chain), and that is not a cycle. Classes
+    /// joined by `owl:equivalentClass`, transitively, are merged into one node
+    /// first; a cycle is a strongly connected set of two or more merged nodes.
+    /// A cycle that only an equivalence explains disappears, and a cycle that
+    /// goes beyond one does not.
+    fn check_subclass_cycles(&self, violations: &mut Vec<serde_json::Value>, total: &mut u32, passed: &mut u32) {
+        use std::collections::{BTreeMap, BTreeSet};
+        *total += 1;
+        let edges = self.query_pairs(&format!(
+            "SELECT DISTINCT ?a ?b WHERE {{ ?a <{RDFS_SUBCLASS}> ?b . FILTER(isIRI(?a) && isIRI(?b) && ?a != ?b) }}"
+        ));
+        if edges.is_empty() {
+            *passed += 1;
+            return;
+        }
+        let equivalences = self.query_pairs(&format!(
+            "SELECT DISTINCT ?a ?b WHERE {{ ?a <{OWL_EQUIVALENT_CLASS}> ?b . FILTER(isIRI(?a) && isIRI(?b)) }}"
+        ));
+
+        // Union-find over the equivalences, on names, deterministic.
+        let mut parent: BTreeMap<String, String> = BTreeMap::new();
+        fn find(parent: &mut BTreeMap<String, String>, x: &str) -> String {
+            let mut root = x.to_string();
+            while let Some(p) = parent.get(&root).filter(|p| **p != root) {
+                root = p.clone();
+            }
+            let mut cur = x.to_string();
+            while cur != root {
+                let next = parent.get(&cur).cloned().unwrap_or_else(|| root.clone());
+                parent.insert(cur, root.clone());
+                cur = next;
+            }
+            root
+        }
+        for (a, b) in &equivalences {
+            let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
+            if ra != rb {
+                let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
+                parent.insert(hi, lo);
+            }
+        }
+
+        // The subclass graph over merged nodes.
+        let mut members: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut succ: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for (a, b) in &edges {
+            let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
+            members.entry(ra.clone()).or_default().insert(a.clone());
+            members.entry(rb.clone()).or_default().insert(b.clone());
+            if ra != rb {
+                succ.entry(ra.clone()).or_default().insert(rb.clone());
+            }
+            succ.entry(rb).or_default();
+        }
+
+        // Tarjan, iterative, over a deterministic node order.
+        let nodes: Vec<String> = succ.keys().cloned().collect();
+        let idx: BTreeMap<&str, usize> = nodes.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
+        let adj: Vec<Vec<usize>> = nodes
+            .iter()
+            .map(|n| succ[n].iter().map(|m| idx[m.as_str()]).collect())
+            .collect();
+        let n = nodes.len();
+        let (mut index, mut low, mut on_stack) = (vec![usize::MAX; n], vec![0usize; n], vec![false; n]);
+        let (mut stack, mut next_index, mut sccs) = (Vec::new(), 0usize, Vec::<Vec<usize>>::new());
+        for start in 0..n {
+            if index[start] != usize::MAX {
+                continue;
+            }
+            let mut work: Vec<(usize, usize)> = vec![(start, 0)];
+            while let Some(&mut (v, ref mut i)) = work.last_mut() {
+                if *i == 0 && index[v] == usize::MAX {
+                    index[v] = next_index;
+                    low[v] = next_index;
+                    next_index += 1;
+                    stack.push(v);
+                    on_stack[v] = true;
+                }
+                if let Some(&w) = adj[v].get(*i) {
+                    *i += 1;
+                    if index[w] == usize::MAX {
+                        work.push((w, 0));
+                    } else if on_stack[w] {
+                        low[v] = low[v].min(index[w]);
+                    }
+                    continue;
+                }
+                work.pop();
+                if let Some(&(u, _)) = work.last() {
+                    low[u] = low[u].min(low[v]);
+                }
+                if low[v] == index[v] {
+                    let mut scc = Vec::new();
+                    while let Some(w) = stack.pop() {
+                        on_stack[w] = false;
+                        scc.push(w);
+                        if w == v {
+                            break;
+                        }
+                    }
+                    if scc.len() > 1 {
+                        sccs.push(scc);
+                    }
+                }
+            }
+        }
+
+        if sccs.is_empty() {
+            *passed += 1;
+            return;
+        }
+        for scc in sccs {
+            let classes: BTreeSet<String> = scc
+                .iter()
+                .flat_map(|&i| members.get(&nodes[i]).cloned().unwrap_or_default())
+                .collect();
+            for class in &classes {
+                let others: Vec<String> =
+                    classes.iter().filter(|c| *c != class).map(|c| format!("<{c}>")).collect();
+                violations.push(serde_json::json!({
+                    "rule": "subclass_cycle",
+                    "severity": "error",
+                    "entity": class,
+                    "cycle": classes.iter().collect::<Vec<_>>(),
+                    "message": format!(
+                        "Class is in an rdfs:subClassOf cycle with {}. A cycle makes every class on it \
+                         equivalent (OOPS! P06). If equivalence is meant, state owl:equivalentClass.",
+                        others.join(", ")
+                    ),
+                }));
+            }
+        }
+    }
+
+    /// A superclass the store never declares as a class. The class
+    /// declaration is how a reader, and an OWL 2 DL tool, tells a class from a
+    /// typo or from a term of an ontology that was never loaded.
+    fn check_undeclared_superclasses(&self, violations: &mut Vec<serde_json::Value>, total: &mut u32, passed: &mut u32) {
+        *total += 1;
+        let query = format!(
+            "SELECT DISTINCT ?b ?a WHERE {{ \
+               ?a <{RDFS_SUBCLASS}> ?b . FILTER(isIRI(?b) && ?a != ?b) \
+               FILTER(?b NOT IN (<http://www.w3.org/2002/07/owl#Thing>, \
+                                 <http://www.w3.org/2000/01/rdf-schema#Resource>)) \
+               FILTER NOT EXISTS {{ ?b a <http://www.w3.org/2002/07/owl#Class> }} \
+               FILTER NOT EXISTS {{ ?b a <http://www.w3.org/2000/01/rdf-schema#Class> }} \
+             }} ORDER BY ?b ?a"
+        );
+        let mut by_super: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        for (b, a) in self.query_pairs(&query) {
+            by_super.entry(b).or_default().push(a);
+        }
+        if by_super.is_empty() {
+            *passed += 1;
+            return;
+        }
+        for (b, subs) in by_super {
+            let named: Vec<String> = subs.iter().take(3).map(|s| format!("<{s}>")).collect();
+            let more = subs.len().saturating_sub(3);
+            violations.push(serde_json::json!({
+                "rule": "undeclared_superclass",
+                "severity": "error",
+                "entity": b,
+                "message": format!(
+                    "Used as the superclass of {}{} and never declared as owl:Class or rdfs:Class. \
+                     Declare it, or load the ontology that does.",
+                    named.join(", "),
+                    if more > 0 { format!(" and {more} more") } else { String::new() }
+                ),
+            }));
+        }
+    }
+
+    /// Two-variable SELECT over the union of graphs, as `query_iris` reads one.
+    fn query_pairs(&self, query: &str) -> Vec<(String, String)> {
+        let Ok(json) = self.graph.sparql_select_union(query) else {
+            return Vec::new();
+        };
+        let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&json) else {
+            return Vec::new();
+        };
+        let vars: Vec<&str> = parsed["variables"]
+            .as_array()
+            .map(|v| v.iter().filter_map(|x| x.as_str()).collect())
+            .unwrap_or_default();
+        let (Some(x), Some(y)) = (vars.first().copied(), vars.get(1).copied()) else {
+            return Vec::new();
+        };
+        let x = x.trim_start_matches('?');
+        let y = y.trim_start_matches('?');
+        let clean = |s: &str| s.trim_matches(|c| c == '<' || c == '>').to_string();
+        parsed["results"]
+            .as_array()
+            .map(|rows| {
+                rows.iter()
+                    .filter_map(|r| Some((clean(r[x].as_str()?), clean(r[y].as_str()?))))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// A subclass partition and an attribute class for the same notion can

@@ -237,3 +237,123 @@ fn test_enforce_with_feedback_suppression() {
     let v: serde_json::Value = serde_json::from_str(&result).unwrap();
     assert!(v["suppressed_count"].as_u64().unwrap() > 0);
 }
+
+// ── #456: structural faults are errors, and an unknown pack is refused ──────
+
+fn errors(report: &serde_json::Value) -> Vec<(String, String)> {
+    report["violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["severity"] == "error")
+        .map(|v| {
+            (
+                v["rule"].as_str().unwrap().to_string(),
+                v["entity"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+/// The issue's case. Before the fix `generic` reported only warnings and
+/// infos for it, so the documented exit 1 never fired.
+#[test]
+fn generic_reports_a_subclass_cycle_and_an_undeclared_superclass_as_errors() {
+    let (db, graph) = setup_with_ontology(
+        r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix ex: <http://example.org/> .
+        ex:A rdfs:subClassOf ex:B . ex:B rdfs:subClassOf ex:A .
+        ex:C rdfs:subClassOf ex:Undeclared .
+        ex:p a owl:ObjectProperty .
+    "#,
+    );
+    let report: serde_json::Value =
+        serde_json::from_str(&Enforcer::new(db, graph).enforce("generic").unwrap()).unwrap();
+    let errs = errors(&report);
+    for class in ["http://example.org/A", "http://example.org/B"] {
+        assert!(
+            errs.contains(&("subclass_cycle".into(), class.into())),
+            "{class} is in a subclass cycle and no error says so: {errs:?}"
+        );
+    }
+    assert!(
+        errs.contains(&("undeclared_superclass".into(), "http://example.org/Undeclared".into())),
+        "{errs:?}"
+    );
+    assert!(
+        !errs.iter().any(|(_, e)| e == "http://example.org/C"),
+        "C is a subclass, never a superclass, and is not in a cycle: {errs:?}"
+    );
+}
+
+/// An equivalence is not a cycle, including after OWL-RL reasoning has written
+/// its mutual subclass triples (scm-eqc1, then rdfs11 across the chain) into
+/// the default graph, where the CLI and `batch` put them.
+#[test]
+fn an_equivalence_is_not_a_cycle_even_after_reasoning() {
+    use open_ontologies::reason::{InferenceTarget, Reasoner};
+    let (db, graph) = setup_with_ontology(
+        r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix ex: <http://example.org/> .
+        ex:A a owl:Class ; owl:equivalentClass ex:B .
+        ex:B a owl:Class ; owl:equivalentClass ex:C .
+        ex:C a owl:Class .
+    "#,
+    );
+    Reasoner::run_full(&graph, "owl-rl", true, InferenceTarget::DefaultGraph, None).unwrap();
+    let mutual = graph
+        .sparql_select(
+            "ASK { <http://example.org/A> <http://www.w3.org/2000/01/rdf-schema#subClassOf> \
+             <http://example.org/C> . <http://example.org/C> \
+             <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://example.org/A> }",
+        )
+        .unwrap();
+    assert!(mutual.contains("true"), "the fixture no longer exercises the closure: {mutual}");
+    let report: serde_json::Value =
+        serde_json::from_str(&Enforcer::new(db, graph).enforce("generic").unwrap()).unwrap();
+    assert_eq!(errors(&report), vec![], "an equivalence was reported as a fault");
+}
+
+/// A cycle that goes beyond an equivalence is still a cycle.
+#[test]
+fn a_cycle_through_an_equivalence_is_still_reported() {
+    let (db, graph) = setup_with_ontology(
+        r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix ex: <http://example.org/> .
+        ex:A a owl:Class ; owl:equivalentClass ex:B .
+        ex:B a owl:Class ; rdfs:subClassOf ex:C .
+        ex:C a owl:Class ; rdfs:subClassOf ex:A .
+    "#,
+    );
+    let report: serde_json::Value =
+        serde_json::from_str(&Enforcer::new(db, graph).enforce("generic").unwrap()).unwrap();
+    let errs = errors(&report);
+    assert!(
+        errs.contains(&("subclass_cycle".into(), "http://example.org/C".into())),
+        "{errs:?}"
+    );
+}
+
+/// A pack name nothing defines used to return `total_rules: 0, compliance: 1.0`,
+/// a perfect score for checking nothing. It is refused now, and a custom pack
+/// with a stored rule is still a pack.
+#[test]
+fn an_unknown_pack_is_refused() {
+    let (db, graph) = setup_with_ontology("@prefix ex: <http://example.org/> . ex:a ex:b ex:c .");
+    let enforcer = Enforcer::new(db, graph);
+    let err = enforcer.enforce("no-such-pack").unwrap_err().to_string();
+    assert!(err.contains("no-such-pack") && err.contains("generic"), "{err}");
+    enforcer.add_custom_rule(
+        "mine-1",
+        "mine",
+        "SELECT ?x WHERE { ?x a <urn:none> }",
+        "warning",
+        "never fires",
+    );
+    assert!(enforcer.enforce("mine").is_ok(), "a custom pack with a stored rule is a pack");
+}

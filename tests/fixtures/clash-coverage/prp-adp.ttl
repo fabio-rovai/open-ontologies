@@ -1,0 +1,10 @@
+# prp-adp  T(?x, rdf:type, owl:AllDisjointProperties) T(?x, owl:members, ?list) LIST[?list, ?p1, ..., ?pn] T(?u, ?pi, ?y) T(?u, ?pj, ?y) -> false   for 1 <= i < j <= n
+# One pair linked by two members of a list an axiom says share no pair.
+@prefix : <http://ex.org/clash#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+[] a owl:AllDisjointProperties ; owl:members ( :parentOf :siblingOf :spouseOf ) .
+:ann :parentOf :bob .
+:ann :spouseOf :bob .

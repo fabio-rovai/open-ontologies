@@ -61,8 +61,8 @@
 //! than a triple. That is the operationally valuable half: an inconsistent
 //! ontology entails everything, and the question is never which conclusion to
 //! doubt but which axioms to remove. The verdict word is
-//! `clash_found_by_this_engine` exactly as [`crate::reason`] reports it: ten of
-//! the seventeen OWL 2 RL rules that conclude `false` are looked for, so a
+//! `clash_found_by_this_engine` exactly as [`crate::reason`] reports it: fourteen
+//! of the seventeen OWL 2 RL rules that conclude `false` are looked for, so a
 //! justification here explains a clash this engine found and NOT
 //! unsatisfiability.
 
@@ -450,11 +450,13 @@ pub fn justify(
     });
     if let Target::Inconsistency = target {
         out["verdict_explained"] = serde_json::json!("clash_found_by_this_engine");
-        out["verdict_means"] = serde_json::json!(
-            "the justifications below explain a contradiction THIS ENGINE found, under ten of the \
-             seventeen OWL 2 RL rules that conclude false. They are not an explanation of \
+        let (looked, _) = crate::reason::clash_coverage_words();
+        out["verdict_means"] = serde_json::json!(format!(
+            "the justifications below explain a contradiction THIS ENGINE found, under {looked} of \
+             the seventeen OWL 2 RL rules that conclude false. They are not an explanation of \
              unsatisfiability, and `oo-refute`'s `unsatisfiable_under_disjointness` is a different \
              word for a different, checked, result"
+        )
         );
         out["clashes_found"] = serde_json::json!(full.clashes.len());
     }
@@ -471,15 +473,18 @@ pub fn justify(
         out["reached"] = serde_json::json!(false);
         out["justifications"] = serde_json::json!([]);
         let note = match target {
-            Target::Triple(_) => {
-                "this engine does not derive that triple from the loaded graph under this \
-                 profile, so there is nothing to explain. That is not a non-entailment result"
-            }
+            Target::Triple(_) => "this engine does not derive that triple from the loaded graph \
+                                  under this profile, so there is nothing to explain. That is not \
+                                  a non-entailment result"
+                .to_string(),
             Target::Inconsistency => {
-                "this engine found no clash in the closure it computed. That is NOT a consistency \
-                 result: seven of the seventeen rules that conclude false are not looked for at \
-                 all, and a TBox unsatisfiable with no individual asserted is invisible to this \
-                 route"
+                let (_, unlooked) = crate::reason::clash_coverage_words();
+                format!(
+                    "this engine found no clash in the closure it computed. That is NOT a \
+                     consistency result: {unlooked} of the seventeen rules that conclude false are \
+                     not looked for at all, and a TBox unsatisfiable with no individual asserted is \
+                     invisible to this route"
+                )
             }
         };
         out["note"] = serde_json::json!(note);

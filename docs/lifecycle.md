@@ -21,7 +21,8 @@ flowchart LR
 
 Diffs current vs proposed ontology. Reports added/removed classes, properties
 and **individuals**, the triple-level delta, blast radius, and a risk score
-(`low`/`medium`/`high`). Locked IRIs (`onto_lock`) prevent accidental removal.
+(`low`/`medium`/`high`). A locked IRI (`onto_lock`) that the change removes is
+listed under `locked_violations`, and `apply` refuses that plan (see Apply).
 
 The proposed Turtle is the complete desired state, as in Terraform: anything
 absent from it is removed. The plan therefore reports instance data as well as
@@ -84,7 +85,9 @@ on `risk_score` or `logic`.
 
 ## Enforce
 
-Design pattern checks. Built-in packs: `generic` (orphan classes, missing labels), `boro` (IES4/BORO compliance), `value_partition` (disjointness). Custom SPARQL rules supported.
+Design pattern checks. Built-in packs: `generic`, `boro` (IES4/BORO compliance), `value_partition` (disjointness), `hierarchy` and `ies4`. Custom SPARQL rules are supported, and a custom pack exists once a rule is stored under its name; any other pack name is refused rather than scored as a pass.
+
+`generic` reports two structural faults at `error` severity, so `enforce` exits 1 on them: an `rdfs:subClassOf` cycle (OOPS! P06), and a superclass that is never declared as `owl:Class` or `rdfs:Class`. The cycle check merges classes joined by `owl:equivalentClass` first, so an equivalence, and the mutual subclass triples OWL-RL reasoning writes for it, is not a cycle. Its other rules (orphan classes, missing domain, range and label, competing patterns) are warnings and infos.
 
 ## Apply
 
@@ -92,7 +95,11 @@ Two modes: `safe` (write the delta) or `migrate` (same, plus
 owl:equivalentClass/Property bridges for consumers).
 
 Apply does not re-judge the plan. It applies a plan whatever its `risk_score` or
-`logic` block said, and the only gate is the monitor (`force` skips that too). A
+`logic` block said. It has two gates, and both are standing instructions rather
+than opinions about the change: the monitor, and a lock on an IRI the plan
+removes. A plan that removes a locked IRI is refused with `ok: false`,
+`locked_violations` and exit 1, whatever the mode; `force` overrides both gates
+and lists the locks it overrode under `overrode_locks`. A
 change that removes terms on purpose has always been applicable at `high`, and an
 apply that began refusing on a field it never read would break the pipelines
 built on it without a word.

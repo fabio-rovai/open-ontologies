@@ -1568,6 +1568,7 @@ pub(crate) fn result_status(command: Option<&str>, result: &Value) -> (i32, bool
     let halt = has_error || stopped;
     let verdict = match command {
         Some("shacl") if !has_error => crate::output::shacl_exit_code(result),
+        Some("enforce") if !has_error => crate::output::enforce_exit_code(result),
         Some("reason") if result["inconsistency"]["found"] == true => 1,
         _ => 0,
     };

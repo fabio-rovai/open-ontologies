@@ -1,8 +1,8 @@
 # One graph per clash detector, and a near-miss twin for each
 
-`Reasoner::run_full` looks for a contradiction in the closure it reaches. Ten rules of
-OWL 2 RL are looked for; the rest are listed in `reason::CLASH_RULES_NOT_DETECTED` and
-are not. On 15 September 2026 all 295 RDF files this repository tracks swept **clean**
+`Reasoner::run_full` looks for a contradiction in the closure it reaches. Fourteen rules of
+OWL 2 RL are looked for (ten until #454 added the four that read an RDF list); the rest are
+listed in `reason::CLASH_RULES_NOT_DETECTED` and are not. On 15 September 2026 all 295 RDF files this repository tracks swept **clean**
 under all ten, so the shipped corpus exercised the refutation producer not at all, and a
 single synthetic round-trip test was the only thing that touched it. That is issue #160.
 
@@ -24,7 +24,7 @@ reader can check the fixture against the standard without leaving the file.
 ## These are TEST DATA and are not part of the corpus
 
 They were written to make a detector fire. Swept as corpus they would turn "the shipped
-corpus sweeps clean under the ten detectors" from a measurement into a statement about
+corpus sweeps clean under the detectors" from a measurement into a statement about
 this directory, which is measuring the ruler. So three corpus walkers exclude this
 prefix, in the pattern `tests/fixtures/horn-coverage/` set:
 
