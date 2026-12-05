@@ -43,14 +43,24 @@ fn find_existing_binary(dir: &Path) -> Option<PathBuf> {
         .find(|path| path.exists())
 }
 
+/// The name `tauri build` gives the `externalBin` engine: no target triple.
+const PACKAGED_ENGINE_NAME: &str = if cfg!(target_os = "windows") {
+    "open-ontologies.exe"
+} else {
+    "open-ontologies"
+};
+
 /// `exe_dir` is the running app's own directory, where `tauri build` puts the
-/// `externalBin` engine. The paths under `manifest_dir` exist only on the
-/// machine that built the app. Parameterised so tests can use temp directories.
+/// engine. Only the packaged name counts there, so another engine download kept
+/// in that directory is not picked over it. The paths under `manifest_dir` exist
+/// only on the machine that built the app. Parameterised so tests can use temp
+/// directories.
 fn resolve_engine_binary_in(
     exe_dir: Option<&Path>,
     manifest_dir: &Path,
 ) -> Result<PathBuf, String> {
-    if let Some(path) = exe_dir.and_then(find_existing_binary) {
+    let packaged = exe_dir.map(|dir| dir.join(PACKAGED_ENGINE_NAME));
+    if let Some(path) = packaged.filter(|path| path.is_file()) {
         return Ok(path);
     }
 
@@ -221,15 +231,10 @@ pub fn spawn_engine(app: &tauri::AppHandle) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// Creates `<dir>/open-ontologies`, a name every platform but Windows looks for.
+    /// Creates `<dir>/<PACKAGED_ENGINE_NAME>`.
     fn write_engine(dir: &Path) -> PathBuf {
         std::fs::create_dir_all(dir).unwrap();
-        let name = if cfg!(windows) {
-            "open-ontologies.exe"
-        } else {
-            "open-ontologies"
-        };
-        let path = dir.join(name);
+        let path = dir.join(PACKAGED_ENGINE_NAME);
         std::fs::write(&path, "").unwrap();
         path
     }
@@ -249,6 +254,16 @@ mod tests {
         let engine = write_engine(app.path());
         write_engine(&checkout.path().join("binaries"));
         let found = resolve_engine_binary_in(Some(app.path()), checkout.path());
+        assert_eq!(found, Ok(engine));
+    }
+
+    #[test]
+    fn a_target_suffixed_download_beside_the_app_is_not_picked() {
+        let app = tempfile::tempdir().unwrap();
+        // The first name in the list carries a target triple.
+        std::fs::write(app.path().join(engine_binary_names()[0]), "").unwrap();
+        let engine = write_engine(app.path());
+        let found = resolve_engine_binary_in(Some(app.path()), Path::new("/no/such/checkout/a/b"));
         assert_eq!(found, Ok(engine));
     }
 
