@@ -43,8 +43,17 @@ fn find_existing_binary(dir: &Path) -> Option<PathBuf> {
         .find(|path| path.exists())
 }
 
-fn resolve_engine_binary() -> Result<PathBuf, String> {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+/// `exe_dir` is the running app's own directory, where `tauri build` puts the
+/// `externalBin` engine. The paths under `manifest_dir` exist only on the
+/// machine that built the app. Parameterised so tests can use temp directories.
+fn resolve_engine_binary_in(
+    exe_dir: Option<&Path>,
+    manifest_dir: &Path,
+) -> Result<PathBuf, String> {
+    if let Some(path) = exe_dir.and_then(find_existing_binary) {
+        return Ok(path);
+    }
+
     let bundled_dir = manifest_dir.join("binaries");
     if let Some(path) = find_existing_binary(&bundled_dir) {
         return Ok(path);
@@ -61,10 +70,23 @@ fn resolve_engine_binary() -> Result<PathBuf, String> {
         }
     }
 
+    let beside_app = exe_dir
+        .map(|dir| dir.display().to_string())
+        .unwrap_or_else(|| "<app directory unknown>".to_string());
     Err(format!(
-        "No open-ontologies binary found. Checked {} and workspace target/{{release,debug}}.",
+        "No open-ontologies binary found. Checked {beside_app}, {} and workspace target/{{release,debug}}.",
         bundled_dir.display()
     ))
+}
+
+fn resolve_engine_binary() -> Result<PathBuf, String> {
+    // Tauri's lookup, not `std::env::current_exe`: it returns the resolved path
+    // and refuses a launch through a symlink on macOS.
+    let exe = tauri::utils::platform::current_exe().ok();
+    resolve_engine_binary_in(
+        exe.as_deref().and_then(Path::parent),
+        Path::new(env!("CARGO_MANIFEST_DIR")),
+    )
 }
 
 fn stale_pids_on_port(port: u16) -> Vec<u32> {
@@ -198,6 +220,46 @@ pub fn spawn_engine(app: &tauri::AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Creates `<dir>/open-ontologies`, a name every platform but Windows looks for.
+    fn write_engine(dir: &Path) -> PathBuf {
+        std::fs::create_dir_all(dir).unwrap();
+        let name = if cfg!(windows) {
+            "open-ontologies.exe"
+        } else {
+            "open-ontologies"
+        };
+        let path = dir.join(name);
+        std::fs::write(&path, "").unwrap();
+        path
+    }
+
+    #[test]
+    fn engine_beside_the_app_is_found_without_a_source_checkout() {
+        let app = tempfile::tempdir().unwrap();
+        let engine = write_engine(app.path());
+        let found = resolve_engine_binary_in(Some(app.path()), Path::new("/no/such/checkout/a/b"));
+        assert_eq!(found, Ok(engine));
+    }
+
+    #[test]
+    fn engine_beside_the_app_wins_over_the_source_checkout() {
+        let app = tempfile::tempdir().unwrap();
+        let checkout = tempfile::tempdir().unwrap();
+        let engine = write_engine(app.path());
+        write_engine(&checkout.path().join("binaries"));
+        let found = resolve_engine_binary_in(Some(app.path()), checkout.path());
+        assert_eq!(found, Ok(engine));
+    }
+
+    #[test]
+    fn source_checkout_is_used_when_nothing_is_beside_the_app() {
+        let app = tempfile::tempdir().unwrap();
+        let checkout = tempfile::tempdir().unwrap();
+        let engine = write_engine(&checkout.path().join("binaries"));
+        let found = resolve_engine_binary_in(Some(app.path()), checkout.path());
+        assert_eq!(found, Ok(engine));
+    }
 
     #[test]
     fn port_defaults_to_8137_and_never_to_8080() {
