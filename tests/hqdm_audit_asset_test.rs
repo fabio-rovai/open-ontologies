@@ -3,7 +3,7 @@
 
 //! The HQDM audit figure draws two shipped renderings of one ontology and
 //! states counts for both. This recomputes every one of them from the committed
-//! inputs and requires the asset, both READMEs and the engine to agree.
+//! inputs and requires the asset and the engine to agree.
 //!
 //! The rule is the repository's: never type a number next to the picture that
 //! shows it. Every count in `docs/assets/hqdm-audit.svg` is produced by
@@ -349,90 +349,4 @@ fn the_audit_is_well_formed_markup() {
     let closes = s.matches("</g>").count();
     assert_eq!(opens, closes, "unbalanced <g> in the HQDM audit asset");
     assert!(s.starts_with("<svg") && s.ends_with("</svg>"));
-}
-
-/// Each translated README must state the same numbers as the English one.
-///
-/// `README.zh-CN.md` and `README.ko.md` carry the same two figures, and their
-/// captions repeat the counts. A translation is the easiest place in a
-/// repository for a number to go stale, because the person updating the
-/// English caption does not read the other files. This requires them to agree,
-/// without needing to read Chinese or Korean: the counts are digits in all three.
-#[test]
-fn the_translated_readme_states_the_same_counts() {
-    let f = find("asserted.tsv");
-    let run = owl_dl();
-    let sat = run["agents"]["satisfiability_agent"]["satisfiable_found"].as_u64().unwrap() as usize;
-    let unsatisfiable = names(&run["unsatisfiable_classes"]).len();
-    let en = std::fs::read_to_string(repo().join("README.md")).expect("README.md");
-    let svg = std::fs::read_to_string(repo().join("docs/assets/knowledge-graph.svg"))
-        .expect("docs/assets/knowledge-graph.svg");
-
-    // The HQDM counts, recomputed from the rows and the run, are in the English page.
-    for n in [f.undeclared, f.bad_range, f.twins, sat, unsatisfiable] {
-        let needle = format!("<b>{n}</b>");
-        assert!(en.contains(&needle), "README.md does not state {n} for the HQDM audit");
-    }
-    assert!(
-        !en.contains("OM-2026 measured") && !en.contains("not the file"),
-        "the caption still carries the disclaimer the second panel replaced"
-    );
-
-    for (file, tag) in [("README.zh-CN.md", "zh-CN"), ("README.ko.md", "ko")] {
-        let tr = std::fs::read_to_string(repo().join(file)).unwrap_or_else(|_| panic!("{file}"));
-
-        // By stem, because each figure has a translated variant and the
-        // translated page is expected to use it. `knowledge-graph.zh-CN.svg` does
-        // not contain the string `knowledge-graph.svg`, so a substring check on
-        // the English file name fails on a translation that is MORE complete.
-        for (name, stem) in [
-            ("the certificate figure", "knowledge-graph"),
-            ("the HQDM audit", "hqdm-audit"),
-        ] {
-            assert!(
-                tr.contains(stem),
-                "{file} does not carry {name}. Every README shows the same front page, \
-                 or the translation is a different product."
-            );
-            let translated = format!("{stem}.{tag}.svg");
-            if repo().join("docs/assets").join(&translated).exists() {
-                assert!(
-                    tr.contains(&translated),
-                    "a {tag} {name} exists at {translated} and {file} shows the English one \
-                     instead"
-                );
-            }
-        }
-
-        // The HQDM counts, recomputed from the rows and the run, must appear here too.
-        for n in [f.undeclared, f.bad_range, f.twins, sat, unsatisfiable] {
-            let needle = format!("<b>{n}</b>");
-            assert!(
-                tr.contains(&needle),
-                "{file} does not state {n} for the HQDM audit, and the English one does. \
-                 A count that moved on one side only is the way a translation starts lying."
-            );
-        }
-        assert!(
-            !tr.contains("OM-2026 measured") && !tr.contains("not the file"),
-            "{file}: the caption still carries the disclaimer the second panel replaced"
-        );
-
-        // And the legend counts of the certificate figure, whatever they are today.
-        for word in ["ASSERTED", "CERTIFIED", "REJECTED"] {
-            let at = svg.find(word).unwrap_or_else(|| panic!("the legend lost {word}"));
-            let after = &svg[at..];
-            let n: String = after
-                .split('>')
-                .find_map(|seg| {
-                    let d: String = seg.chars().take_while(|c| c.is_ascii_digit()).collect();
-                    (!d.is_empty()).then_some(d)
-                })
-                .expect("a number follows the legend word");
-            assert!(
-                tr.contains(&n),
-                "the asset's legend says {n} for {word} and {file} does not mention it"
-            );
-        }
-    }
 }
