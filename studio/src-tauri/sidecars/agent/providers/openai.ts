@@ -57,6 +57,14 @@ export class OpenAICompatibleProvider implements Provider {
     return this.model;
   }
 
+  private isLocal(): boolean {
+    try {
+      return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(this.baseURL).hostname);
+    } catch {
+      return false;
+    }
+  }
+
   async describe(): Promise<string> {
     return this.resolveModel();
   }
@@ -101,8 +109,9 @@ export class OpenAICompatibleProvider implements Provider {
         top_p: 0.8,
         max_tokens: this.maxTokens,
         // Qwen-family servers only honour thinking suppression through this
-        // key. Ignored by other providers.
-        chat_template_kwargs: { enable_thinking: false },
+        // key. Hosted APIs such as Gemini reject unknown keys with HTTP 400,
+        // so it is only sent to a server on this machine.
+        ...(this.isLocal() ? { chat_template_kwargs: { enable_thinking: false } } : {}),
       }),
     });
 

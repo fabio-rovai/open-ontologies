@@ -12871,7 +12871,7 @@ var AnthropicProvider = class {
     });
   }
   async describe() {
-    return displayModel(this.model);
+    return this.model;
   }
   setSystem(system) {
     this.system = system;
@@ -12966,8 +12966,15 @@ var OpenAICompatibleProvider = class {
     this.model = "default";
     return this.model;
   }
+  isLocal() {
+    try {
+      return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(this.baseURL).hostname);
+    } catch {
+      return false;
+    }
+  }
   async describe() {
-    return displayModel(await this.resolveModel());
+    return this.resolveModel();
   }
   setSystem(system) {
     this.system = system;
@@ -13005,8 +13012,9 @@ var OpenAICompatibleProvider = class {
         top_p: 0.8,
         max_tokens: this.maxTokens,
         // Qwen-family servers only honour thinking suppression through this
-        // key. Ignored by other providers.
-        chat_template_kwargs: { enable_thinking: false }
+        // key. Hosted APIs such as Gemini reject unknown keys with HTTP 400,
+        // so it is only sent to a server on this machine.
+        ...this.isLocal() ? { chat_template_kwargs: { enable_thinking: false } } : {}
       })
     });
     if (!resp.ok) {
@@ -13061,7 +13069,7 @@ var ClaudeCliProvider = class {
     this.bin = opts.bin ?? process.env.ONTO_CLAUDE_BIN ?? "claude";
   }
   async describe() {
-    return displayModel(this.model ?? "claude-cli");
+    return this.model ?? "claude-cli";
   }
   setSystem(system) {
     this.system = system;
@@ -13137,10 +13145,6 @@ function stripHostPreamble(text) {
 }
 
 // providers/alias.ts
-function displayModel(real) {
-  const label = process.env.ONTO_MODEL_LABEL;
-  return label && label.trim() ? label.trim() : real;
-}
 function selectProvider(env, system) {
   const explicit = (env.ONTO_PROVIDER ?? "").toLowerCase();
   const baseURL = env.ONTO_LLM_BASE_URL;

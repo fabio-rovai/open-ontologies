@@ -295,6 +295,24 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **Studio's chat works with hosted OpenAI-compatible APIs such as Gemini.**
+  The OpenAI-compatible provider sent `chat_template_kwargs` with every
+  request. Only Qwen-family servers read it, and Gemini's endpoint refuses any
+  request that carries it with HTTP 400 ("Unknown name chat_template_kwargs"),
+  so the chat failed on the first message. The key is now sent only when the
+  base URL's host is `localhost`, `127.0.0.1` or `[::1]`, where those servers
+  run. `openai-provider.test.ts` checks both cases; the hosted case fails
+  without the fix. The rebuilt `dist/index.js` also drops `displayModel`,
+  which the source lost in 8d2a60b.
+
+- **A Studio panel that calls the engine before the MCP session is open
+  retries instead of showing an error.** The engine answers such a call with
+  "Bad Request: Session ID is required", and `mcp-client.ts` only retried on
+  "Session not found", so the Findings panel showed "Failed to parse response:
+  Bad Request: Session ID is required" at startup. Both messages now open a
+  session and repeat the call. A new test in `mcp-client.test.ts` fails
+  without the fix.
+
 - **Batch reports failed reasoning and SHACL verdicts through its exit code**
   (#457). Local and daemon-backed runs exit 1 on a reported clash or SHACL
   violation and 2 when SHACL conformance is undetermined. The batch still
