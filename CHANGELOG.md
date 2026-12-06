@@ -6,6 +6,38 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **`onto_marketplace` can search and install versioned releases from
+  [ohi](https://ohi.dev), and checks each file's hash before loading it.**
+  The curated catalogue and the community registry only store a URL, with no
+  version or hash, so the same id can load a different file next time without
+  anyone noticing. The new `search` action finds the latest ohi release of
+  each ontology matching `query` and returns its reference
+  (`w3c/prov-o@2013`) and release page. `install` accepts that reference as
+  `id`. ohi references always contain a `/` and curated and community ids
+  never do, so they can't clash; a test checks this for every curated id and
+  every community pack, and that the registry rejects a `/`.
+  `install` picks one OWL file from the release, always the same one: the
+  publisher's original over a file ohi converted, Turtle over RDF/XML, then by
+  URL. It never loads the RDFS, SHACL, LinkML or Ossie files as the ontology,
+  and skips files that depend on other files. If the download's size
+  or sha256 doesn't match the release metadata, nothing is loaded and the
+  error shows both hashes. The result includes the exact release that was
+  loaded (`ohi.reference`). This can differ from what was asked for, because
+  `@2013` means the latest revision of 2013.
+  `search` and `install` work the same way in the `marketplace` CLI command
+  and in `batch`. `ohi=false` on the tool, or `OPEN_ONTOLOGIES_OHI=0`, turns
+  ohi off. `list` never contacts ohi.
+  The client is the `ohi-sdk` crate with default features off, running on the
+  `reqwest 0.12` this crate already uses. `Cargo.lock` only gains `ohi-sdk`.
+  18 new tests in `tests/ohi_marketplace_test.rs` run offline against a fake
+  HTTP client that serves the same data ohi.dev serves for PROV-O, and two in
+  `src/output.rs` cover the text output. Seven mutations of
+  `src/ohi_source.rs` (no hash check, no size check, converted file before
+  original, SHACL loadable, RDFS loadable, no roots filter, no URL tie-break)
+  each made its test fail. Against ohi.dev, `install w3c/prov-o@2013` loaded
+  1,146 triples (30 classes, 59 properties) from the original Turtle file,
+  sha256 `7d203989…2b79a96`.
+
 - **The front page has a Korean translation, `README.ko.md`, held to the
   English page by the same tests as the Chinese one.** It carries the same 20
   headings, and the three figures are drawn in Korean by the same generators:

@@ -52,6 +52,8 @@ oxigraph = "0.5"
 spargebra = { git = "https://github.com/fabio-rovai/oxigraph.git", rev = "37db8e1522585ed2f9aa994be6c5c716859af5c8" }
 rusqlite = { version = "0.41", features = ["bundled"] }
 reqwest = { version = "0.12", features = ["json"] }
+# Default features off: we use `reqwest` to make HTTP requests.
+ohi-sdk = { version = "0.18.8", default-features = false, features = ["serde"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

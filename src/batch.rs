@@ -1436,9 +1436,17 @@ impl BatchRunner {
         use crate::marketplace;
         let action = match args.first() {
             Some(a) => a.as_str(),
-            None => return json!({"error": "marketplace requires 'list' or 'install'"}),
+            None => return json!({"error": "marketplace requires 'list', 'search' or 'install'"}),
         };
         match action {
+            "search" => {
+                let query = Self::flag_value(args, "--query").unwrap_or_default();
+                let domain = Self::flag_value(args, "--domain");
+                match marketplace::cli_search(&query, domain.as_deref()).await {
+                    Ok(v) => v,
+                    Err(e) => json!({"error": e}),
+                }
+            }
             "list" => {
                 let domain = Self::flag_value(args, "--domain");
                 let (items, community_error) = marketplace::cli_list(domain.as_deref()).await;
@@ -1457,9 +1465,9 @@ impl BatchRunner {
                     Ok(p) => p,
                     Err(e) => return json!({"error": e}),
                 };
-                let content = match crate::graph::GraphStore::fetch_url(&pack.url).await {
+                let content = match marketplace::fetch_pack(&pack).await {
                     Ok(c) => c,
-                    Err(e) => return json!({"error": e.to_string()}),
+                    Err(e) => return json!({"error": e}),
                 };
                 match self.graph.load_content_with_base(&content, pack.format, Some(&pack.url)) {
                     Ok(count) => {
@@ -1470,12 +1478,13 @@ impl BatchRunner {
                             "name": pack.name,
                             "triples_loaded": count,
                             "stats": serde_json::from_str::<serde_json::Value>(&stats).unwrap_or_default(),
+                            "ohi": pack.ohi.as_ref().map(|f| f.json()),
                         })
                     }
                     Err(e) => json!({"error": format!("Parse error: {}", e)}),
                 }
             }
-            _ => json!({"error": format!("Unknown marketplace action: '{}'. Use 'list' or 'install'.", action)}),
+            _ => json!({"error": format!("Unknown marketplace action: '{}'. Use 'list', 'search' or 'install'.", action)}),
         }
     }
 

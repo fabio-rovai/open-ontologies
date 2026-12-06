@@ -508,17 +508,44 @@ pub fn parse_community_registry(json: &str) -> Result<(Vec<CommunityEntry>, Vec<
 // the batch copy consulted only the curated catalogue and never loaded community
 // packs — so the same command answered with a different catalogue depending on
 // whether a daemon happened to be up, and said nothing about the difference.
-// Both now go through the functions below.
+// Both now go through the functions below. So does the ohi source: `search`,
+// and `install` with a reference (src/ohi_source.rs).
 //
 // The MCP tool in `server.rs` deliberately reports a richer shape (urls,
 // maintainer, shadowing warnings) and is left as its own surface.
 
-/// One pack resolved for installation, from either tier.
+/// One pack resolved for installation, from any of the three sources.
 pub struct ResolvedPack {
     pub id: String,
     pub name: String,
     pub url: String,
     pub format: RdfFormat,
+    /// The release file, when the id was an ohi reference. [`fetch_pack`]
+    /// checks the download against its sha256 and size.
+    pub ohi: Option<crate::ohi_source::OhiFile>,
+}
+
+/// The text of a resolved pack. An ohi file is refused unless its bytes match
+/// the sha256 and size in the release metadata; the other two sources have no
+/// hash to check against.
+pub async fn fetch_pack(pack: &ResolvedPack) -> Result<String, String> {
+    match &pack.ohi {
+        Some(file) => {
+            let client = crate::ohi_source::client()?;
+            crate::ohi_source::fetch(&client, file).await
+        }
+        None => crate::graph::GraphStore::fetch_url(&pack.url)
+            .await
+            .map_err(|e| e.to_string()),
+    }
+}
+
+/// `marketplace search`: the latest ohi release of each ontology that matches
+/// `query`. The curated catalogue and the community registry are not searched;
+/// `list` shows them whole.
+pub async fn cli_search(query: &str, domain: Option<&str>) -> Result<serde_json::Value, String> {
+    let client = crate::ohi_source::client()?;
+    crate::ohi_source::search(&client, query, domain).await
 }
 
 /// The catalogue as the CLI reports it: curated entries first, then community
@@ -562,15 +589,29 @@ pub async fn cli_list(domain: Option<&str>) -> (Vec<serde_json::Value>, Option<S
     (items, community_error)
 }
 
-/// Resolve an install id across both tiers, curated first. The error is the
-/// message to show the user.
+/// Resolve an install id across the three sources: curated, then community,
+/// then ohi. An id with a `/` can only be an ohi reference, so it goes to ohi
+/// without fetching the community registry. The error is the message to show
+/// the user.
 pub async fn cli_resolve(id: &str) -> Result<ResolvedPack, String> {
+    if crate::ohi_source::is_reference(id) {
+        let client = crate::ohi_source::client()?;
+        let file = crate::ohi_source::resolve(&client, id).await?;
+        return Ok(ResolvedPack {
+            id: file.reference.clone(),
+            name: file.title.clone(),
+            url: file.url.clone(),
+            format: file.format,
+            ohi: Some(file),
+        });
+    }
     if let Some(e) = find(id) {
         return Ok(ResolvedPack {
             id: e.id.to_string(),
             name: e.name.to_string(),
             url: e.url.to_string(),
             format: e.format,
+            ohi: None,
         });
     }
     let community = match load_community_packs().await {
@@ -583,11 +624,13 @@ pub async fn cli_resolve(id: &str) -> Result<ResolvedPack, String> {
             name: p.name,
             url: p.url,
             format: f,
+            ohi: None,
         })
     }) {
         Some(r) => Ok(r),
         None => Err(format!(
-            "Unknown ontology ID: '{}'. Run 'marketplace list' to see curated and community IDs.",
+            "Unknown ontology ID: '{}'. Run 'marketplace list' to see curated and community IDs, \
+             or 'marketplace search --query <words>' for ohi references such as w3c/prov-o@2013.",
             id
         )),
     }

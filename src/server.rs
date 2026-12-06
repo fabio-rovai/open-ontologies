@@ -850,10 +850,71 @@ impl OpenOntologiesServer {
 
     // ── Marketplace ────────────────────────────────────────────────────────
 
-    #[tool(name = "onto_marketplace", description = "Browse and install ontologies from the curated catalogue of 33 W3C/ISO/industry standards plus the open community-pack registry (community/registry.json, fetched at runtime; override with OPEN_ONTOLOGIES_COMMUNITY_REGISTRY). Actions: 'list' (browse both tiers, optional domain filter; community=false for curated only) or 'install' (fetch and load by ID — curated IDs win over community)")]
-    async fn onto_marketplace(&self, Parameters(input): Parameters<OntoMarketplaceInput>) -> String {
+    #[tool(name = "onto_marketplace", description = "Browse and install ontologies from the curated catalogue of 33 W3C/ISO/industry standards, the open community-pack registry (community/registry.json, fetched at runtime; override with OPEN_ONTOLOGIES_COMMUNITY_REGISTRY), and versioned releases on ohi.dev. Actions: 'list' (browse curated and community, optional domain filter; community=false for curated only), 'search' (ohi releases matching query, optional ohi domain id) or 'install' (fetch and load by ID — curated IDs win over community; an ID with a '/' is an ohi reference such as w3c/prov-o@2013, and its file is refused unless its sha256 and size match the release metadata). ohi=false or OPEN_ONTOLOGIES_OHI=0 turns ohi off")]
+    pub async fn onto_marketplace(&self, Parameters(input): Parameters<OntoMarketplaceInput>) -> String {
         use crate::marketplace;
+        let ohi_client = || {
+            if input.ohi == Some(false) {
+                Err("the ohi source is turned off (ohi=false)".to_string())
+            } else {
+                crate::ohi_source::client()
+            }
+        };
         match input.action.as_str() {
+            "search" => {
+                let client = match ohi_client() {
+                    Ok(c) => c,
+                    Err(e) => return Self::err_json(e),
+                };
+                match crate::ohi_source::search(
+                    &client,
+                    input.query.as_deref().unwrap_or_default(),
+                    input.domain.as_deref(),
+                )
+                .await
+                {
+                    Ok(mut v) => {
+                        v["ok"] = serde_json::Value::Bool(true);
+                        v.to_string()
+                    }
+                    Err(e) => Self::err_json(e),
+                }
+            }
+            "install" if input.id.as_deref().is_some_and(crate::ohi_source::is_reference) => {
+                let reference = input.id.as_deref().unwrap_or_default();
+                let client = match ohi_client() {
+                    Ok(c) => c,
+                    Err(e) => return Self::err_json(e),
+                };
+                let file = match crate::ohi_source::resolve(&client, reference).await {
+                    Ok(f) => f,
+                    Err(e) => return Self::err_json(e),
+                };
+                let content = match crate::ohi_source::fetch(&client, &file).await {
+                    Ok(c) => c,
+                    Err(e) => return Self::err_json(e),
+                };
+                match self.graph.load_content_with_base(&content, file.format, Some(&file.url)) {
+                    Ok(count) => {
+                        let stats = self.graph.get_stats().unwrap_or_default();
+                        let stats_val: serde_json::Value = serde_json::from_str(&stats).unwrap_or_default();
+                        serde_json::json!({
+                            "ok": true,
+                            "installed": file.reference,
+                            "name": file.title,
+                            "tier": "ohi",
+                            "license": file.licenses,
+                            "triples_loaded": count,
+                            "source": file.url,
+                            "classes": stats_val["classes"],
+                            "properties": stats_val["properties"],
+                            "individuals": stats_val["individuals"],
+                            "ohi": file.json(),
+                        }).to_string()
+                    }
+                    Err(e) => Self::err_json(format!("Parse error for {}: {}", file.reference, e)),
+                }
+            }
             "list" => {
                 let entries = marketplace::list(input.domain.as_deref());
                 let mut items: Vec<serde_json::Value> = entries.iter().map(|e| {
@@ -928,7 +989,7 @@ impl OpenOntologiesServer {
                             None => {
                                 let available: Vec<&str> = marketplace::CATALOGUE.iter().map(|e| e.id).collect();
                                 return serde_json::json!({
-                                    "error": format!("Unknown ontology ID: '{}'. Use action 'list' to see curated and community IDs.", id),
+                                    "error": format!("Unknown ontology ID: '{}'. Use action 'list' to see curated and community IDs, or 'search' for ohi references such as w3c/prov-o@2013.", id),
                                     "available_curated": available,
                                 }).to_string();
                             }
@@ -967,7 +1028,7 @@ impl OpenOntologiesServer {
                     Err(e) => Self::err_json(format!("Fetch error for {}: {}", id, e)),
                 }
             }
-            other => Self::err_json(format!("Unknown action '{}'. Use 'list' or 'install'.", other)),
+            other => Self::err_json(format!("Unknown action '{}'. Use 'list', 'search' or 'install'.", other)),
         }
     }
 

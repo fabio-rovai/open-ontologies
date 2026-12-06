@@ -1000,14 +1000,18 @@ pub struct OntoSimilarityInput {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct OntoMarketplaceInput {
-    /// Action: "list" to browse available ontologies, "install" to fetch and load one
+    /// Action: "list" to browse the curated and community ontologies, "search" to search ohi releases, "install" to fetch and load one
     pub action: String,
-    /// Ontology ID to install (e.g. "prov-o", "schema-org", "foaf"). Required for "install".
+    /// Ontology ID to install (e.g. "prov-o", "schema-org", "foaf"), or an ohi reference from "search" (e.g. "w3c/prov-o@2013", or "w3c/prov-o" for the latest release). Required for "install".
     pub id: Option<String>,
-    /// Filter list by domain (e.g. "foundational", "metadata", "iot", "geospatial")
+    /// Filter list by domain (e.g. "foundational", "metadata", "iot", "geospatial"). For "search", an ohi domain id (e.g. "health-and-medicine")
     pub domain: Option<String>,
     /// Include community packs from the open registry (default true). Set false for the curated catalogue only / offline use.
     pub community: Option<bool>,
+    /// Words to search ohi for. Used by "search"; empty browses.
+    pub query: Option<String>,
+    /// Use the ohi catalogue (default true). Set false to refuse "search" and ohi references without a network call.
+    pub ohi: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]

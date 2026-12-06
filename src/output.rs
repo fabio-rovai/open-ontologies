@@ -511,17 +511,55 @@ fn render_marketplace(v: &Value) -> String {
         }
         return out;
     }
+    if let Some(hits) = v.get("hits").and_then(Value::as_array) {
+        return render_ohi_search(v, hits);
+    }
     if v.get("installed").is_some() {
         let stats = &v["stats"];
-        return format!(
+        let mut out = format!(
             "Installed \"{}\": {} triple(s) loaded ({} classes, {} properties).",
             text(&v["name"]),
             text(&v["triples_loaded"]),
             text(&stats["classes"]),
             text(&stats["properties"])
         );
+        if let Some(ohi) = v.get("ohi").filter(|o| o.is_object()) {
+            out.push_str(&format!(
+                "\nohi release {}, file {} ({}), sha256 {} matches the release metadata.",
+                text(&ohi["reference"]),
+                text(&ohi["file"]),
+                text(&ohi["format"]),
+                text(&ohi["sha256"])
+            ));
+        }
+        return out;
     }
     unrendered(Some("marketplace"), v)
+}
+
+/// `marketplace search`: one ohi release per line, with the reference that
+/// `marketplace install --id` takes.
+fn render_ohi_search(v: &Value, hits: &[Value]) -> String {
+    if hits.is_empty() {
+        return "No ohi releases found.".into();
+    }
+    let mut out = format!(
+        "{} of {} ohi release(s):\n",
+        hits.len(),
+        text(&v["total"])
+    );
+    for h in hits {
+        let mut line = format!("  {:30} {}", text(&h["id"]), text(&h["name"]));
+        if h.get("installable").and_then(Value::as_bool) == Some(false) {
+            line.push_str("  (no OWL file to install)");
+        }
+        out.push_str(&line);
+        out.push('\n');
+    }
+    if v.get("search_cutoff").and_then(Value::as_bool) == Some(true) {
+        out.push_str("The search stopped early, so the list may be incomplete.\n");
+    }
+    out.trim_end().into()
 }
 
 fn render_import_owl(v: &Value) -> String {
@@ -1607,5 +1645,63 @@ mod tests {
         );
         assert!(rendered.contains("SHACL:\n  conforms: undetermined"), "got: {rendered}");
         assert!(rendered.contains("Reasoning:\n  Reasoning (rdfs)"), "got: {rendered}");
+    }
+
+    #[test]
+    fn an_ohi_search_lists_the_references_install_takes() {
+        let rendered = render(
+            "marketplace",
+            json!({
+                "count": 2, "total": 41, "search_cutoff": false,
+                "hits": [
+                    {"id": "w3c/prov-o@2013", "name": "PROV-O", "installable": true},
+                    {"id": "w3c/prov-dm@2013", "name": "PROV-DM", "installable": false},
+                ],
+            }),
+        );
+        assert!(rendered.starts_with("2 of 41 ohi release(s):"), "got: {rendered}");
+        assert!(rendered.contains("w3c/prov-o@2013"), "got: {rendered}");
+        assert!(
+            rendered.contains("PROV-DM  (no OWL file to install)"),
+            "got: {rendered}"
+        );
+        assert!(!rendered.contains("stopped early"), "got: {rendered}");
+
+        let cut = render(
+            "marketplace",
+            json!({"count": 1, "total": 9, "search_cutoff": true,
+                   "hits": [{"id": "a/b@1", "name": "B", "installable": true}]}),
+        );
+        assert!(cut.contains("The search stopped early"), "got: {cut}");
+        assert_eq!(
+            render("marketplace", json!({"count": 0, "total": 0, "hits": []})),
+            "No ohi releases found."
+        );
+    }
+
+    #[test]
+    fn an_ohi_install_names_the_release_file_and_its_hash() {
+        let rendered = render(
+            "marketplace",
+            json!({
+                "ok": true, "installed": "w3c/prov-o@2013", "name": "PROV-O",
+                "triples_loaded": 1146, "stats": {"classes": 31, "properties": 50},
+                "ohi": {"reference": "w3c/prov-o@2013", "format": "owl-turtle",
+                        "file": "https://api.ohi.dev/files/packages/w3c/prov-o/2013/prov-o.ttl",
+                        "sha256": "ab12"},
+            }),
+        );
+        assert!(rendered.starts_with("Installed \"PROV-O\": 1146 triple(s)"), "got: {rendered}");
+        assert!(
+            rendered.contains("ohi release w3c/prov-o@2013, file https://api.ohi.dev/files/packages/w3c/prov-o/2013/prov-o.ttl (owl-turtle), sha256 ab12 matches the release metadata."),
+            "got: {rendered}"
+        );
+        // A curated install says nothing about ohi.
+        let curated = render(
+            "marketplace",
+            json!({"ok": true, "installed": "foaf", "name": "FOAF", "triples_loaded": 3,
+                   "stats": {"classes": 1, "properties": 1}, "ohi": null}),
+        );
+        assert!(!curated.contains("ohi"), "got: {curated}");
     }
 }
