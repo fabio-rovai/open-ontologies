@@ -2560,6 +2560,100 @@ impl ShaclValidator {
             }
         }
 
+        // 6. Custom SPARQL-based constraint components (SHACL-SPARQL 6).
+        //
+        // A shape uses a custom component by carrying values for the
+        // component's parameters; the component's `sh:validator` (ASK) or
+        // `sh:propertyValidator` (SELECT) is then run with `$this`, `$value`
+        // and each parameter pre-bound. These were not read at all, so all
+        // three `sparql/component` cases answered `conforms: true` having
+        // evaluated nothing.
+        let components = custom_constraint_components(&shapes_store)?;
+        if !components.is_empty() {
+            let mut component_runs: Vec<(String, String)> = Vec::new();
+            for shape_term in &shape_order {
+                component_runs.push((shape_term.clone(), shape_term.clone()));
+                for property_shape in direct_property_shapes(&shapes_store, shape_term)? {
+                    component_runs.push((property_shape, shape_term.clone()));
+                }
+            }
+            for (owner_iri, target_iri) in component_runs {
+                let shape_targets: &[(String, String)] = targets_by_shape
+                    .get(&target_iri)
+                    .map(|targets| targets.as_slice())
+                    .unwrap_or(&[]);
+                let focus_pattern = union_target_pattern(shape_targets, "this");
+                let owner_node = match owner_iri.parse::<Term>() {
+                    Ok(term) => term,
+                    Err(e) => {
+                        skipped.push(serde_json::json!({
+                            "shape": strip_angle_brackets(&owner_iri),
+                            "constraint": "custom",
+                            "reason": format!("shape term could not be read back: {e}"),
+                        }));
+                        continue;
+                    }
+                };
+                let paths = query_solutions_bound(
+                    &shapes_store,
+                    r#"
+                    PREFIX sh: <http://www.w3.org/ns/shacl#>
+                    SELECT ?shape ?path WHERE { ?shape sh:path ?path }
+                    "#,
+                    "shape",
+                    &owner_node,
+                )?;
+                let mut raw_paths: Vec<String> = paths
+                    .iter()
+                    .filter_map(|row| row.get("path").cloned())
+                    .collect();
+                raw_paths.sort();
+                raw_paths.dedup();
+                let (is_property, path) = if raw_paths.is_empty() {
+                    (false, None)
+                } else if raw_paths.len() == 1 {
+                    let raw = strip_angle_brackets(&raw_paths[0]);
+                    match PathResolver::new(&shapes_store).resolve(&raw) {
+                        Ok(path) => (true, Some(path)),
+                        Err(reason) => {
+                            skipped.push(serde_json::json!({
+                                "shape": strip_angle_brackets(&owner_iri),
+                                "constraint": "custom",
+                                "reason": format!(
+                                    "unsupported property path: {reason}; the shape's custom components were not run"
+                                ),
+                            }));
+                            continue;
+                        }
+                    }
+                } else {
+                    skipped.push(serde_json::json!({
+                        "shape": strip_angle_brackets(&owner_iri),
+                        "constraint": "custom",
+                        "reason": format!(
+                            "the shape carries {} values for sh:path; a well-formed property shape has at most one, so its custom components were not run",
+                            raw_paths.len()
+                        ),
+                    }));
+                    continue;
+                };
+                evaluate_custom_components_for_shape(
+                    graph,
+                    scope,
+                    &shapes_store,
+                    &owner_iri,
+                    &target_iri,
+                    &focus_pattern,
+                    is_property,
+                    path.as_ref(),
+                    &components,
+                    &mut violations,
+                    &mut skipped,
+                    &mut path_forms,
+                )?;
+            }
+        }
+
         for v in &mut violations {
             if let Some(display) = v.get("path").and_then(|p| p.as_str())
                 && let Some(form) = path_forms.get(display)
@@ -4501,6 +4595,542 @@ fn substitute_path(query_text: &str, path: &ShaclPath) -> Result<String, String>
 /// Property shapes `shape` reaches through `sh:property` that carry an
 /// `sh:sparql` constraint and are not deactivated. Their constraints run over
 /// `shape`'s focus nodes (#447).
+/// A parameter of a custom `sh:ConstraintComponent`.
+struct CustomParameter {
+    path: String,
+    optional: bool,
+}
+
+/// One SPARQL validator on a custom constraint component. `sh:validator` runs
+/// per focus node (ASK); `sh:propertyValidator` runs per value node (SELECT).
+struct CustomValidator {
+    term: String,
+    ask: Option<String>,
+    select: Option<String>,
+    message: Option<String>,
+    severity: Option<String>,
+}
+
+/// A custom `sh:ConstraintComponent` discovered in the shapes graph.
+struct CustomComponent {
+    iri: String,
+    parameters: Vec<CustomParameter>,
+    validators: Vec<CustomValidator>,
+    property_validators: Vec<CustomValidator>,
+}
+
+/// Discover the custom constraint components in the shapes graph.
+///
+/// `rdf:type/rdfs:subClassOf*` is deliberate: the suite includes a component
+/// declared through a user class that is itself a subclass of
+/// `sh:ConstraintComponent`, and a component whose validator is declared
+/// through a subclass of `sh:SPARQLAskValidator`.
+fn custom_constraint_components(store: &Store) -> anyhow::Result<Vec<CustomComponent>> {
+    let rows = query_solutions(
+        store,
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+        PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+        SELECT DISTINCT ?component WHERE {
+            ?component rdf:type/rdfs:subClassOf* sh:ConstraintComponent .
+            ?component sh:parameter ?parameter .
+        }
+        "#,
+    )?;
+    let mut components = Vec::new();
+    let mut seen = HashSet::new();
+    for row in rows {
+        let Some(raw) = row.get("component") else {
+            continue;
+        };
+        let iri = strip_angle_brackets(raw).to_string();
+        if !seen.insert(iri.clone()) {
+            continue;
+        }
+        let parameters = custom_parameters(store, &iri)?;
+        if parameters.is_empty() {
+            continue;
+        }
+        let validators = custom_validators(store, &iri, "sh:validator")?;
+        let property_validators = custom_validators(store, &iri, "sh:propertyValidator")?;
+        if validators.is_empty() && property_validators.is_empty() {
+            continue;
+        }
+        components.push(CustomComponent {
+            iri,
+            parameters,
+            validators,
+            property_validators,
+        });
+    }
+    Ok(components)
+}
+
+fn custom_parameters(store: &Store, component: &str) -> anyhow::Result<Vec<CustomParameter>> {
+    let query = format!(
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        SELECT ?path ?optional WHERE {{
+            <{component}> sh:parameter ?parameter .
+            ?parameter sh:path ?path .
+            OPTIONAL {{ ?parameter sh:optional ?optional }}
+        }}
+        "#
+    );
+    let mut out = Vec::new();
+    for row in query_solutions(store, &query)? {
+        let Some(path) = row.get("path") else {
+            continue;
+        };
+        let path = strip_angle_brackets(path).to_string();
+        let optional = row
+            .get("optional")
+            .is_some_and(|v| strip_quotes(v).eq_ignore_ascii_case("true"));
+        out.push(CustomParameter { path, optional });
+    }
+    Ok(out)
+}
+
+fn custom_validators(
+    store: &Store,
+    component: &str,
+    predicate: &str,
+) -> anyhow::Result<Vec<CustomValidator>> {
+    let query = format!(
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        SELECT ?validator ?ask ?select ?message ?severity WHERE {{
+            <{component}> {predicate} ?validator .
+            OPTIONAL {{ ?validator sh:ask ?ask }}
+            OPTIONAL {{ ?validator sh:select ?select }}
+            OPTIONAL {{ ?validator sh:message ?message }}
+            OPTIONAL {{ ?validator sh:severity ?severity }}
+        }}
+        "#
+    );
+    let mut out = Vec::new();
+    for row in query_solutions(store, &query)? {
+        let Some(term) = row.get("validator") else {
+            continue;
+        };
+        out.push(CustomValidator {
+            term: term.clone(),
+            ask: row.get("ask").map(|v| strip_quotes(v)),
+            select: row.get("select").map(|v| strip_quotes(v)),
+            message: row.get("message").map(|v| strip_quotes(v)),
+            severity: row.get("severity").cloned(),
+        });
+    }
+    Ok(out)
+}
+
+/// The SPARQL variable a parameter is pre-bound under: the local name of its
+/// `sh:path` (SHACL-SPARQL 6.2.1). A path whose local name is not a legal
+/// variable name makes the component uninterpretable rather than guessed.
+fn parameter_variable(path: &str) -> Option<String> {
+    let iri = strip_angle_brackets(path);
+    let local = iri.rsplit(['#', '/']).next()?;
+    let mut chars = local.chars();
+    let first = chars.next()?;
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return None;
+    }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    Some(local.to_string())
+}
+
+fn shape_parameter_values(
+    store: &Store,
+    shape: &Term,
+    path: &str,
+) -> anyhow::Result<Vec<Term>> {
+    let iri = strip_angle_brackets(path);
+    // Bind the owner as a term: a blank node written into the query text is a
+    // variable, so it would collect parameter values from every blank node.
+    let query = format!("SELECT ?shape ?value WHERE {{ ?shape <{iri}> ?value }}");
+    let mut values: Vec<Term> = query_solutions_bound(store, &query, "shape", shape)?
+        .into_iter()
+        .filter_map(|row| row.get("value").and_then(|v| v.parse::<Term>().ok()))
+        .collect();
+    values.sort_by_key(|t| t.to_string());
+    values.dedup();
+    Ok(values)
+}
+
+/// Every binding of the component's parameters that applies to `shape`, or
+/// `None` when a required parameter has no value. An absent optional parameter
+/// contributes no binding, which is what `COALESCE(?optional, …)` expects.
+/// One component's parameter bindings: a list of alternatives, each a list of
+/// `(variable, term)` pairs.
+type ComponentBindings = Vec<Vec<(String, Term)>>;
+
+fn custom_component_bindings(
+    store: &Store,
+    shape: &Term,
+    component: &CustomComponent,
+) -> anyhow::Result<Option<ComponentBindings>> {
+    let mut combinations: ComponentBindings = vec![Vec::new()];
+    for parameter in &component.parameters {
+        let Some(variable) = parameter_variable(&parameter.path) else {
+            return Ok(None);
+        };
+        let values = shape_parameter_values(store, shape, &parameter.path)?;
+        if values.is_empty() {
+            if parameter.optional {
+                continue;
+            }
+            return Ok(None);
+        }
+        let mut next = Vec::new();
+        for combination in &combinations {
+            for value in &values {
+                let mut bound = combination.clone();
+                bound.push((variable.clone(), value.clone()));
+                next.push(bound);
+            }
+        }
+        combinations = next;
+    }
+    Ok(Some(combinations))
+}
+
+/// Property shapes reached by one `sh:property` hop from `shape`. Custom
+/// components on a directly reached property shape run over the targeted
+/// shape's focus nodes; deeper chains are not supported here.
+fn direct_property_shapes(store: &Store, shape: &str) -> anyhow::Result<Vec<String>> {
+    let Ok(node) = shape.parse::<Term>() else {
+        return Ok(Vec::new());
+    };
+    let mut out: Vec<String> = query_solutions_bound(
+        store,
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        SELECT ?shape ?propertyShape ?deactivated WHERE {
+            ?shape sh:property ?propertyShape .
+            OPTIONAL { ?propertyShape sh:deactivated ?deactivated }
+        }
+        "#,
+        "shape",
+        &node,
+    )?
+    .into_iter()
+    .filter(|row| {
+        !row.get("deactivated")
+            .is_some_and(|v| strip_quotes(v).eq_ignore_ascii_case("true"))
+    })
+    .filter_map(|row| row.get("propertyShape").cloned())
+    .collect();
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+/// Pre-bind variables with a `VALUES` clause at the start of the query's
+/// group, instead of `substitute_variable`.
+///
+/// `substitute_variable` refuses a variable that is not in a SELECT
+/// projection. A custom component's parameters are usually only mentioned in
+/// the validator's FILTER (`$lang`), and an ASK has no projection at all, so
+/// substitution cannot express SHACL-SPARQL's pre-binding here. A `VALUES`
+/// clause has the same effect and does not care where the variable occurs.
+fn bind_custom_query(query: &str, bindings: &[(String, Term)]) -> String {
+    let Some(open) = query.find('{') else {
+        return query.to_string();
+    };
+    let mut values = String::new();
+    for (variable, term) in bindings {
+        values.push_str(&format!("VALUES ?{variable} {{ {term} }} "));
+    }
+    let mut bound = String::with_capacity(query.len() + values.len());
+    bound.push_str(&query[..open + 1]);
+    bound.push_str(&values);
+    bound.push_str(&query[open + 1..]);
+    bound
+}
+
+/// Evaluate the custom constraint components that apply to one shape.
+#[allow(clippy::too_many_arguments)]
+fn evaluate_custom_components_for_shape(
+    graph: &Arc<GraphStore>,
+    scope: &ReadScope,
+    shapes_store: &Store,
+    owner_iri: &str,
+    target_iri: &str,
+    focus_pattern: &str,
+    is_property: bool,
+    path: Option<&ShaclPath>,
+    components: &[CustomComponent],
+    violations: &mut Vec<serde_json::Value>,
+    skipped: &mut Vec<serde_json::Value>,
+    path_forms: &mut HashMap<String, serde_json::Value>,
+) -> anyhow::Result<()> {
+    let owner_node = match owner_iri.parse::<Term>() {
+        Ok(term) => term,
+        Err(e) => {
+            skipped.push(serde_json::json!({
+                "shape": strip_angle_brackets(owner_iri),
+                "constraint": "custom",
+                "reason": format!("shape term could not be read back: {e}"),
+            }));
+            return Ok(());
+        }
+    };
+
+    // The focus nodes of a property shape's component are the targeted
+    // shape's focus nodes; the query itself walks `$this $PATH ?value`.
+    let focus_rows =
+        graph_sparql_select(graph, scope, &format!("SELECT ?this WHERE {{ {focus_pattern} }}"))?;
+    let mut focus_terms: Vec<Term> = focus_rows
+        .iter()
+        .filter_map(|row| row.get("this").and_then(|t| t.parse::<Term>().ok()))
+        .collect();
+    focus_terms.sort_by_key(|t| t.to_string());
+    focus_terms.dedup();
+    if focus_terms.is_empty() {
+        return Ok(());
+    }
+
+    let shape_severity = query_solutions_bound(
+        shapes_store,
+        r#"
+        PREFIX sh: <http://www.w3.org/ns/shacl#>
+        SELECT ?shape ?severity WHERE { ?shape sh:severity ?severity }
+        "#,
+        "shape",
+        &owner_node,
+    )?
+    .into_iter()
+    .filter_map(|row| row.get("severity").cloned())
+    .next();
+
+    for component in components {
+        let Some(combinations) = custom_component_bindings(shapes_store, &owner_node, component)?
+        else {
+            continue;
+        };
+
+        if is_property {
+            let Some(path) = path else {
+                skipped.push(serde_json::json!({
+                    "shape": strip_angle_brackets(owner_iri),
+                    "constraint": "custom",
+                    "reason": "a property shape with a custom component has no usable sh:path",
+                }));
+                continue;
+            };
+            if component.property_validators.is_empty() {
+                skipped.push(serde_json::json!({
+                    "shape": strip_angle_brackets(owner_iri),
+                    "constraint": "custom",
+                    "reason": format!(
+                        "component {} has no sh:propertyValidator; its sh:validator form on a property shape is not implemented",
+                        strip_angle_brackets(&component.iri)
+                    ),
+                }));
+                continue;
+            }
+            for validator in &component.property_validators {
+                let Some(select_raw) = validator.select.as_deref() else {
+                    continue;
+                };
+                let prefix = match sparql_prologue(shapes_store, Some(&validator.term))? {
+                    Prologue::Declarations(block) => block,
+                    Prologue::Ambiguous(reason) => {
+                        skipped.push(serde_json::json!({
+                            "shape": strip_angle_brackets(owner_iri),
+                            "constraint": "custom",
+                            "reason": reason,
+                        }));
+                        continue;
+                    }
+                };
+                let select_full = format!("{prefix}{select_raw}");
+                let query = match substitute_path(&select_full, path) {
+                    Ok(query) => query,
+                    Err(reason) => {
+                        skipped.push(serde_json::json!({
+                            "shape": strip_angle_brackets(owner_iri),
+                            "constraint": "custom",
+                            "reason": reason,
+                        }));
+                        continue;
+                    }
+                };
+                if let Some(construct) = prebinding_violation(&query, "this") {
+                    skipped.push(serde_json::json!({
+                        "shape": strip_angle_brackets(owner_iri),
+                        "constraint": "custom",
+                        "reason": format!(
+                            "SHACL Appendix A forbids {construct} in a query that is pre-bound, so this component cannot be evaluated"
+                        ),
+                    }));
+                    continue;
+                }
+                path_forms.insert(path.display(), path.rdf_json());
+                let severity_term = validator.severity.clone().or_else(|| shape_severity.clone());
+                let severity = severity_term
+                    .as_deref()
+                    .map(severity_name)
+                    .unwrap_or_else(|| "Violation".to_string());
+                for focus in &focus_terms {
+                    for combination in &combinations {
+                        let mut bindings = combination.clone();
+                        bindings.push(("this".to_string(), focus.clone()));
+                        let bound_query = bind_custom_query(&query, &bindings);
+                        let rows = match graph.sparql_select_scoped_bound(&bound_query, &[], scope)
+                        {
+                            Ok(rows) => rows,
+                            Err(e) => {
+                                skipped.push(serde_json::json!({
+                                    "shape": strip_angle_brackets(owner_iri),
+                                    "constraint": "custom",
+                                    "reason": format!("custom component query could not be executed: {e}"),
+                                }));
+                                break;
+                            }
+                        };
+                        for row in rows {
+                            let Some(value) = row.get("value") else {
+                                skipped.push(serde_json::json!({
+                                    "shape": strip_angle_brackets(owner_iri),
+                                    "constraint": "custom",
+                                    "reason": "a sh:propertyValidator result did not bind ?value, so it was not reported",
+                                }));
+                                continue;
+                            };
+                            let mut message_row = row.clone();
+                            for (variable, term) in &bindings {
+                                message_row.insert(variable.clone(), term.to_string());
+                            }
+                            let message = validator
+                                .message
+                                .as_deref()
+                                .map(|m| expand_message_template(m, &message_row))
+                                .unwrap_or_else(|| "Custom constraint violated".to_string());
+                            let violation = serde_json::json!({
+                                "severity": severity,
+                                "focus_node": strip_angle_brackets(&focus.to_string()),
+                                "constraint": "custom",
+                                "message": message,
+                                "path": path.display(),
+                                "value": strip_angle_brackets(value),
+                            });
+                            let rdf = RdfTerms::new(severity_term.clone(), None);
+                            let mut violation =
+                                attribute(owner_iri, target_iri, &rdf, violation);
+                            violation["source_constraint_component"] =
+                                serde_json::json!(strip_angle_brackets(&component.iri));
+                            violations.push(violation);
+                        }
+                    }
+                }
+            }
+        } else {
+            if component.validators.is_empty() {
+                skipped.push(serde_json::json!({
+                    "shape": strip_angle_brackets(owner_iri),
+                    "constraint": "custom",
+                    "reason": format!(
+                        "component {} has no sh:validator; its sh:propertyValidator form on a node shape is not implemented",
+                        strip_angle_brackets(&component.iri)
+                    ),
+                }));
+                continue;
+            }
+            for validator in &component.validators {
+                let Some(ask_raw) = validator.ask.as_deref() else {
+                    continue;
+                };
+                let prefix = match sparql_prologue(shapes_store, Some(&validator.term))? {
+                    Prologue::Declarations(block) => block,
+                    Prologue::Ambiguous(reason) => {
+                        skipped.push(serde_json::json!({
+                            "shape": strip_angle_brackets(owner_iri),
+                            "constraint": "custom",
+                            "reason": reason,
+                        }));
+                        continue;
+                    }
+                };
+                let ask_full = format!("{prefix}{ask_raw}");
+                if uses_path_predicate(&ask_full) {
+                    skipped.push(serde_json::json!({
+                        "shape": strip_angle_brackets(owner_iri),
+                        "constraint": "custom",
+                        "reason": "the ASK validator uses $PATH, but a node shape has no path to substitute",
+                    }));
+                    continue;
+                }
+                if let Some(construct) = prebinding_violation(&ask_full, "this") {
+                    skipped.push(serde_json::json!({
+                        "shape": strip_angle_brackets(owner_iri),
+                        "constraint": "custom",
+                        "reason": format!(
+                            "SHACL Appendix A forbids {construct} in a query that is pre-bound, so this component cannot be evaluated"
+                        ),
+                    }));
+                    continue;
+                }
+                let severity_term = validator.severity.clone().or_else(|| shape_severity.clone());
+                let severity = severity_term
+                    .as_deref()
+                    .map(severity_name)
+                    .unwrap_or_else(|| "Violation".to_string());
+                for focus in &focus_terms {
+                    for combination in &combinations {
+                        let mut bindings = combination.clone();
+                        bindings.push(("this".to_string(), focus.clone()));
+                        bindings.push(("value".to_string(), focus.clone()));
+                        let bound_query = bind_custom_query(&ask_full, &bindings);
+                        let conforms =
+                            match graph.sparql_ask_scoped_bound(&bound_query, &[], scope) {
+                                Ok(value) => value,
+                                Err(e) => {
+                                    skipped.push(serde_json::json!({
+                                        "shape": strip_angle_brackets(owner_iri),
+                                        "constraint": "custom",
+                                        "reason": format!("custom component ASK could not be executed: {e}"),
+                                    }));
+                                    break;
+                                }
+                            };
+                        if conforms {
+                            continue;
+                        }
+                        let message = validator
+                            .message
+                            .as_deref()
+                            .map(|m| {
+                                let mut row = HashMap::new();
+                                for (variable, term) in &bindings {
+                                    row.insert(variable.clone(), term.to_string());
+                                }
+                                expand_message_template(m, &row)
+                            })
+                            .unwrap_or_else(|| "Custom constraint violated".to_string());
+                        let violation = serde_json::json!({
+                            "severity": severity,
+                            "focus_node": strip_angle_brackets(&focus.to_string()),
+                            "constraint": "custom",
+                            "message": message,
+                            "value": strip_angle_brackets(&focus.to_string()),
+                        });
+                        let rdf = RdfTerms::new(severity_term.clone(), None);
+                        let mut violation = attribute(owner_iri, target_iri, &rdf, violation);
+                        violation["source_constraint_component"] =
+                            serde_json::json!(strip_angle_brackets(&component.iri));
+                        violations.push(violation);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn nested_sparql_property_shapes(store: &Store, shape: &str) -> anyhow::Result<Vec<String>> {
     let Ok(node) = shape.parse::<Term>() else {
         return Ok(Vec::new());

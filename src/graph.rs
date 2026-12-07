@@ -1572,6 +1572,70 @@ impl GraphStore {
         Ok(out)
     }
 
+    /// Run a SELECT once with several variables pre-bound to terms, over the
+    /// scoped dataset.
+    ///
+    /// SHACL-SPARQL custom constraint components bind the focus node (`$this`),
+    /// the value node (`$value`) and every parameter (`$lang`, `$test1`, …)
+    /// before the validator query runs. Pre-binding is substitution, so each
+    /// term is in scope inside `FILTER (NOT) EXISTS` and inside subqueries; a
+    /// `VALUES` join would not be, because it is evaluated bottom-up.
+    pub fn sparql_select_scoped_bound(
+        &self,
+        query: &str,
+        bindings: &[(String, Term)],
+        scope: &ReadScope,
+    ) -> anyhow::Result<Vec<std::collections::HashMap<String, String>>> {
+        let store = &self.store;
+        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        scope.apply(prepared.dataset_mut())?;
+        self.hide_ledger(prepared.dataset_mut())?;
+        for (var, term) in bindings {
+            prepared = prepared.substitute_variable(Variable::new(var)?, term.clone());
+        }
+        let QueryResults::Solutions(solutions) = prepared.on_store(store).execute()? else {
+            anyhow::bail!("pre-bound evaluation needs a SELECT query");
+        };
+        let vars: Vec<String> = solutions
+            .variables()
+            .iter()
+            .map(|v| v.as_str().to_string())
+            .collect();
+        let mut rows = Vec::new();
+        for solution in solutions {
+            let solution = solution?;
+            let mut row = std::collections::HashMap::new();
+            for v in &vars {
+                if let Some(t) = solution.get(v.as_str()) {
+                    row.insert(v.clone(), t.to_string());
+                }
+            }
+            rows.push(row);
+        }
+        Ok(rows)
+    }
+
+    /// Run an ASK with several variables pre-bound to terms, over the scoped
+    /// dataset. SHACL-SPARQL reads an ASK validator's `false` as a violation.
+    pub fn sparql_ask_scoped_bound(
+        &self,
+        query: &str,
+        bindings: &[(String, Term)],
+        scope: &ReadScope,
+    ) -> anyhow::Result<bool> {
+        let store = &self.store;
+        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        scope.apply(prepared.dataset_mut())?;
+        self.hide_ledger(prepared.dataset_mut())?;
+        for (var, term) in bindings {
+            prepared = prepared.substitute_variable(Variable::new(var)?, term.clone());
+        }
+        let QueryResults::Boolean(value) = prepared.on_store(store).execute()? else {
+            anyhow::bail!("pre-bound evaluation needs an ASK query");
+        };
+        Ok(value)
+    }
+
     /// Read the store inside ONE transaction, so a concurrent write cannot be
     /// observed half applied.
     ///
