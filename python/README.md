@@ -87,6 +87,12 @@ adjudicate the candidates.
 
 ## Use as an MCP server
 
+Install the server extra before running either launcher.
+
+```bash
+pip install "open-ontologies-lite[server]"
+```
+
 ```bash
 open-ontologies-lite          # stdio MCP server
 # or: python -m open_ontologies_lite
