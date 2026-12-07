@@ -526,15 +526,28 @@ fn render_marketplace(v: &Value) -> String {
         if let Some(ohi) = v.get("ohi").filter(|o| o.is_object()) {
             out.push_str(&format!(
                 "\nohi release {}, file {} ({}), sha256 {} matches the release metadata.",
-                text(&ohi["reference"]),
-                text(&ohi["file"]),
-                text(&ohi["format"]),
-                text(&ohi["sha256"])
+                printable(&ohi["reference"]),
+                printable(&ohi["file"]),
+                printable(&ohi["format"]),
+                printable(&ohi["sha256"])
             ));
+            if ohi.get("pin").is_some_and(Value::is_string) {
+                out.push_str(&format!(
+                    "\nTo load exactly this file again, install {}.",
+                    printable(&ohi["pin"])
+                ));
+            }
         }
         return out;
     }
     unrendered(Some("marketplace"), v)
+}
+
+/// [`text`] without control characters, for strings from the ohi catalogue,
+/// which nobody here reviews: an escape sequence in a title would otherwise
+/// reach the terminal as a command.
+fn printable(v: &Value) -> String {
+    text(v).chars().filter(|c| !c.is_control()).collect()
 }
 
 /// `marketplace search`: one ohi release per line, with the reference that
@@ -549,7 +562,7 @@ fn render_ohi_search(v: &Value, hits: &[Value]) -> String {
         text(&v["total"])
     );
     for h in hits {
-        let mut line = format!("  {:30} {}", text(&h["id"]), text(&h["name"]));
+        let mut line = format!("  {:30} {}", printable(&h["id"]), printable(&h["name"]));
         if h.get("installable").and_then(Value::as_bool) == Some(false) {
             line.push_str("  (no OWL file to install)");
         }
@@ -1677,6 +1690,35 @@ mod tests {
             render("marketplace", json!({"count": 0, "total": 0, "hits": []})),
             "No ohi releases found."
         );
+    }
+
+    /// ohi titles and file names come from a catalogue nobody here reviews, so
+    /// an escape sequence in one would reach the terminal as a command. They
+    /// are printed without their control characters.
+    #[test]
+    fn ohi_strings_reach_the_terminal_without_control_characters() {
+        let search = render(
+            "marketplace",
+            json!({
+                "count": 1, "total": 1, "search_cutoff": false,
+                "hits": [{"id": "w3c/x@1\u{1b}]0;owned\u{7}", "name": "X\u{1b}[2J\r\u{9b}31mY",
+                          "installable": true}],
+            }),
+        );
+        assert!(!search.chars().any(|c| c.is_control() && c != '\n'), "got: {search:?}");
+        assert!(search.contains("w3c/x@1]0;owned") && search.contains("X[2J31mY"), "got: {search:?}");
+
+        let install = render(
+            "marketplace",
+            json!({
+                "ok": true, "installed": "w3c/x@1", "name": "X", "triples_loaded": 1,
+                "stats": {"classes": 1, "properties": 1},
+                "ohi": {"reference": "w3c/x@1\u{1b}[31m", "format": "owl-turtle",
+                        "file": "https://api.ohi.dev/files/packages/w3c/x/1/x.ttl\u{1b}[0m",
+                        "sha256": "ab12", "pin": "w3c/x@1-no-revision"},
+            }),
+        );
+        assert!(!install.chars().any(|c| c.is_control() && c != '\n'), "got: {install:?}");
     }
 
     #[test]

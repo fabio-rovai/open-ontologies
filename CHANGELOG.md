@@ -21,9 +21,10 @@ All notable changes to Open Ontologies are documented here.
   URL. It never loads the RDFS, SHACL, LinkML or Ossie files as the ontology,
   and skips files that depend on other files. If the download's size
   or sha256 doesn't match the release metadata, nothing is loaded and the
-  error shows both hashes. The result includes the exact release that was
-  loaded (`ohi.reference`). This can differ from what was asked for, because
-  `@2013` means the latest revision of 2013.
+  error shows both hashes. The result names the release that was loaded
+  (`ohi.reference`) and the reference that pins it (`ohi.pin`, such as
+  `w3c/prov-o@2013-no-revision`), because `@2013` means the latest revision of
+  2013 and moves when ohi publishes one.
   `search` and `install` work the same way in the `marketplace` CLI command
   and in `batch`. `ohi=false` on the tool, or `OPEN_ONTOLOGIES_OHI=0`, turns
   ohi off. `list` never contacts ohi.
@@ -37,6 +38,18 @@ All notable changes to Open Ontologies are documented here.
   each made its test fail. Against ohi.dev, `install w3c/prov-o@2013` loaded
   1,146 triples (30 classes, 59 properties) from the original Turtle file,
   sha256 `7d203989…2b79a96`.
+  Review fixes on landing: an id with a `/` must be a reference, so a URL is
+  refused before any request instead of being fetched as release metadata and
+  reported as an ohi release, and a release whose file sits outside the
+  catalogue or that answers for another ontology is refused; a download longer
+  than its metadata says is refused from `Content-Length` or as soon as the
+  bytes pass it, and search and metadata responses stop at 8 MiB (a 300 MiB
+  answer to a 10-byte file had peaked at 666 MB); the MCP tool, the CLI and
+  `batch` take an injectable catalogue and each has a forged-file test that
+  fails when that path downloads with `fetch_url`; the result carries
+  `ohi.pin`, `license` is a string as for the other sources, ohi titles print
+  without control characters, and SECURITY.md and the `community` parameter
+  name api.ohi.dev.
 
 - **The front page has a Korean translation, `README.ko.md`, held to the
   English page by the same tests as the Chinese one.** It carries the same 20

@@ -41,6 +41,9 @@ pub struct OpenOntologiesServer {
     /// tool that is not advertised has to be able to read the reason out of the
     /// server rather than infer it from the deployment.
     tool_surface: Arc<crate::toolfilter::ToolSurface>,
+    /// The ohi catalogue for `onto_marketplace`. `None` is ohi.dev, or the
+    /// mirror in the environment; a test passes its own ([`Self::with_ohi`]).
+    ohi: Option<crate::ohi_source::Ohi>,
     #[cfg(feature = "embeddings")]
     vecstore: Arc<std::sync::Mutex<crate::vecstore::VecStore>>,
     #[cfg(feature = "embeddings")]
@@ -248,11 +251,19 @@ impl OpenOntologiesServer {
             registry,
             ontology_dirs: Arc::new(ontology_dirs),
             tool_surface,
+            ohi: None,
             #[cfg(feature = "embeddings")]
             vecstore,
             #[cfg(feature = "embeddings")]
             text_embedder,
         }
+    }
+
+    /// Use this ohi catalogue for `onto_marketplace` instead of the
+    /// environment's. Tests hand it a catalogue that serves forged files.
+    pub fn with_ohi(mut self, ohi: crate::ohi_source::Ohi) -> Self {
+        self.ohi = Some(ohi);
+        self
     }
 
     /// Return the list of all registered tool definitions.
@@ -856,8 +867,10 @@ impl OpenOntologiesServer {
         let ohi_client = || {
             if input.ohi == Some(false) {
                 Err("the ohi source is turned off (ohi=false)".to_string())
+            } else if let Some(ohi) = &self.ohi {
+                Ok(ohi.clone())
             } else {
-                crate::ohi_source::client()
+                crate::ohi_source::Ohi::from_env()
             }
         };
         match input.action.as_str() {
@@ -866,12 +879,9 @@ impl OpenOntologiesServer {
                     Ok(c) => c,
                     Err(e) => return Self::err_json(e),
                 };
-                match crate::ohi_source::search(
-                    &client,
-                    input.query.as_deref().unwrap_or_default(),
-                    input.domain.as_deref(),
-                )
-                .await
+                match client
+                    .search(input.query.as_deref().unwrap_or_default(), input.domain.as_deref())
+                    .await
                 {
                     Ok(mut v) => {
                         v["ok"] = serde_json::Value::Bool(true);
@@ -880,17 +890,17 @@ impl OpenOntologiesServer {
                     Err(e) => Self::err_json(e),
                 }
             }
-            "install" if input.id.as_deref().is_some_and(crate::ohi_source::is_reference) => {
+            "install" if input.id.as_deref().is_some_and(crate::ohi_source::is_for_ohi) => {
                 let reference = input.id.as_deref().unwrap_or_default();
                 let client = match ohi_client() {
                     Ok(c) => c,
                     Err(e) => return Self::err_json(e),
                 };
-                let file = match crate::ohi_source::resolve(&client, reference).await {
+                let file = match client.resolve(reference).await {
                     Ok(f) => f,
                     Err(e) => return Self::err_json(e),
                 };
-                let content = match crate::ohi_source::fetch(&client, &file).await {
+                let content = match client.fetch(&file).await {
                     Ok(c) => c,
                     Err(e) => return Self::err_json(e),
                 };
@@ -903,7 +913,7 @@ impl OpenOntologiesServer {
                             "installed": file.reference,
                             "name": file.title,
                             "tier": "ohi",
-                            "license": file.licenses,
+                            "license": file.license(),
                             "triples_loaded": count,
                             "source": file.url,
                             "classes": stats_val["classes"],

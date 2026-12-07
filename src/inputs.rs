@@ -1006,11 +1006,11 @@ pub struct OntoMarketplaceInput {
     pub id: Option<String>,
     /// Filter list by domain (e.g. "foundational", "metadata", "iot", "geospatial"). For "search", an ohi domain id (e.g. "health-and-medicine")
     pub domain: Option<String>,
-    /// Include community packs from the open registry (default true). Set false for the curated catalogue only / offline use.
+    /// Include community packs from the open registry (default true). Set false to leave them out. This does not turn ohi off: "search" and ohi references still contact api.ohi.dev unless ohi=false.
     pub community: Option<bool>,
     /// Words to search ohi for. Used by "search"; empty browses.
     pub query: Option<String>,
-    /// Use the ohi catalogue (default true). Set false to refuse "search" and ohi references without a network call.
+    /// Use the ohi catalogue at api.ohi.dev (default true). Set false to refuse "search" and ohi references without a network call.
     pub ohi: Option<bool>,
 }
 

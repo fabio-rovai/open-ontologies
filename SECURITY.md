@@ -19,7 +19,12 @@ to be.
 
 Open Ontologies is a local engine. It runs as an MCP server over stdio, as a
 CLI, and optionally as an HTTP server. It has no LLM inside it, makes no
-outbound calls in a default build, and holds no credentials of its own.
+outbound calls in a default build other than the ones a command asks for, and
+holds no credentials of its own. Those are the URL given to `pull` or a
+marketplace install, the community registry on GitHub (unless
+`community=false`), and api.ohi.dev for `onto_marketplace search` and for
+installing an ohi reference such as `w3c/prov-o@2013` (unless `ohi=false` or
+`OPEN_ONTOLOGIES_OHI=0`). Nothing is contacted at startup.
 
 `serve-http` binds to `127.0.0.1` by default and takes an optional bearer token
 via `--token` or `OPEN_ONTOLOGIES_TOKEN`. There is no TLS in the binary. If you

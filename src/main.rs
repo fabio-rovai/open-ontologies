@@ -3321,14 +3321,11 @@ async fn async_main() -> anyhow::Result<()> {
                             std::process::exit(1);
                         }
                     };
-                    let content = marketplace::fetch_pack(&pack)
-                        .await
-                        .map_err(anyhow::Error::msg)?;
-                    let ohi = pack.ohi.as_ref().map(|f| f.json());
-                    let (entry_id, entry_name, entry_url, entry_format) =
-                        (pack.id, pack.name, pack.url, pack.format);
                     let (_db, graph) = setup(&cli.data_dir)?;
-                    match graph.load_content_with_base(&content, entry_format, Some(&entry_url)) {
+                    let installed = marketplace::install_into(&graph, &pack).await;
+                    let ohi = pack.ohi.as_ref().map(|f| f.json());
+                    let (entry_id, entry_name, entry_url) = (pack.id, pack.name, pack.url);
+                    match installed {
                         Ok(count) => {
                             let stats = graph.get_stats().unwrap_or_default();
                             let stats_v = serde_json::from_str::<serde_json::Value>(&stats)
@@ -3377,10 +3374,7 @@ async fn async_main() -> anyhow::Result<()> {
                             );
                         }
                         Err(e) => {
-                            output_json(
-                                &serde_json::json!({"error": format!("Parse error: {}", e)}),
-                                cli.pretty,
-                            );
+                            output_json(&serde_json::json!({"error": e}), cli.pretty);
                             std::process::exit(1);
                         }
                     }

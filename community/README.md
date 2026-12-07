@@ -25,7 +25,7 @@ If the registry cannot be fetched, `onto_marketplace` degrades gracefully to the
 
 ## ohi releases
 
-[ohi.dev](https://ohi.dev) is an open catalogue of ontology releases. Each release has a reference like `w3c/prov-o@2013`, and it doesn't change after it's published. The release metadata lists the sha256 and size of every file.
+[ohi.dev](https://ohi.dev) is an open catalogue of ontology releases. Each release has a reference like `w3c/prov-o@2013`, and ohi says a release doesn't change after it's published. The release metadata lists the sha256 and size of every file.
 
 ```bash
 onto_marketplace search provenance            # find releases, with their references
@@ -38,9 +38,11 @@ On the command line: `open-ontologies marketplace search --query provenance` and
 - ohi references always contain a `/`, and curated and community ids never do, so they can't clash.
 - `install` loads one OWL file from the release. It prefers the publisher's original file over one ohi converted, and Turtle over RDF/XML. It never loads the RDFS, SHACL, LinkML or Ossie files as the ontology, and skips files that only work together with other files.
 - If the downloaded file's sha256 or size doesn't match the release metadata, nothing is loaded. The metadata itself comes from ohi and isn't checked any further.
-- The result includes the exact release that was loaded (`ohi.reference`), plus the file, its format and its sha256. Asking for `2013` gets you the latest revision of 2013, so save `ohi.reference` if you want to load the same file again later.
+- The result names the release that was loaded (`ohi.reference`), plus the file, its format and its sha256. Asking for `2013` gets you the latest revision of 2013, and so does `ohi.reference` when it reads `w3c/prov-o@2013`, so it can move when ohi publishes a revision. To load the same file again later, install `ohi.pin` (such as `w3c/prov-o@2013-no-revision`, which is 2013 itself) and compare the sha256.
+- `install` takes only a reference. A URL is refused; use `onto_pull` for that. The file must also sit under the catalogue's own files (`https://api.ohi.dev/files/packages/`), and the release must be the ontology that was asked for.
+- The download can't be longer than the release metadata says: a bigger `Content-Length` is refused before the body is read, and a body without one is read only up to that size. Search and metadata responses are capped at 8 MiB.
 - `search` can filter by an ohi domain id with `domain`, such as `health-and-medicine`. These are ohi's domains, not the ones the curated catalogue uses.
-- To turn ohi off, set `ohi=false` on the tool, or `OPEN_ONTOLOGIES_OHI=0` for the CLI and batch too. To use a different ohi search server, such as a mirror, set `OPEN_ONTOLOGIES_OHI_SEARCH_URL` (and `OPEN_ONTOLOGIES_OHI_QUERY_BY` if it searches different fields).
+- To turn ohi off, set `ohi=false` on the tool, or `OPEN_ONTOLOGIES_OHI=0` for the CLI and batch too. `community=false` doesn't turn it off. To use a different ohi search server, such as a mirror, set `OPEN_ONTOLOGIES_OHI_SEARCH_URL` (and `OPEN_ONTOLOGIES_OHI_QUERY_BY` if it searches different fields).
 - `list` doesn't show ohi releases and doesn't contact ohi.
 
 ## Submitting a pack
