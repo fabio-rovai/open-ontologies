@@ -16,7 +16,15 @@ open-ontologies init
 
 ## Connect
 
-Add to your MCP client config (Claude Code: `~/.claude/settings.json`):
+For Claude Code, run this from your project directory.
+
+```bash
+claude mcp add --transport stdio open-ontologies -- open-ontologies serve
+```
+
+To share the server with your team in Claude Code, put the following block in
+`.mcp.json` at the project root. For another MCP client that uses
+`mcpServers`, add the block to that client's MCP configuration.
 
 ```json
 {
