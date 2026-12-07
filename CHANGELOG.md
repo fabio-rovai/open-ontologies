@@ -293,6 +293,26 @@ All notable changes to Open Ontologies are documented here.
   names `--no-connect`, because a local run would read a different store from
   the graph the daemon holds. In memory mode, that local store is empty.
 
+### Security
+
+- **A web page can no longer drive a `serve-http` that has no token.** The
+  router answered every origin with `Access-Control-Allow-Origin: *`, and a
+  loopback bind does not keep out a page open in the operator's own browser.
+  Any site the operator visited could read every loaded graph, change it, and
+  make `/api/save` write the serialised graph to any path the operator can
+  write. `/api` also skipped the Host check rmcp applies to `/mcp`, so a
+  DNS-rebinding page reached it under its own name. Without a token, CORS now
+  answers only the Studio's origins (`tauri://localhost`,
+  `http(s)://tauri.localhost`, and the dev server on port 1420), any other
+  `Origin` gets 403 before a handler runs (a text/plain POST to `/api/batch`
+  needs no preflight, so the refusal is what stops it), and `/api` checks
+  Host against the list `/mcp` uses. With a token set, the token is the check
+  and any origin may present it, so the Obsidian plugin is unaffected.
+  `tests/serve_http_browser_origin_test.rs` replays the report against a live
+  server; on the previous code it fails on the granted preflight and on the
+  foreign Host. Reported privately by security researchers at Johns Hopkins
+  University.
+
 ### Fixed
 
 - **Batch reports failed reasoning and SHACL verdicts through its exit code**

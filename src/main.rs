@@ -290,10 +290,11 @@ enum Commands {
         #[arg(long)]
         port: Option<u16>,
         /// Optional bearer token for authentication. CLI > `OPEN_ONTOLOGIES_TOKEN`
-        /// env > `[http] token` in config.
+        /// env > `[http] token` in config. Without one, browser requests are
+        /// accepted only from the Studio.
         #[arg(long, env = "OPEN_ONTOLOGIES_TOKEN")]
         token: Option<String>,
-        /// A `Host` header value `/mcp` accepts besides `localhost`,
+        /// A `Host` header value `/mcp` and `/api` accept besides `localhost`,
         /// `127.0.0.1` and `::1`: the LAN address, container name or public
         /// name clients use. Repeat the flag or separate with commas; `*`
         /// turns the check off. CLI > `OPEN_ONTOLOGIES_HTTP_ALLOWED_HOSTS` env
@@ -2501,6 +2502,9 @@ async fn async_main() -> anyhow::Result<()> {
             } else {
                 http_config.allowed_hosts.join(", ")
             };
+            // `/api` gets the same Host list rmcp enforces on `/mcp`. Without
+            // it a DNS-rebinding page reached `/api` under its own name.
+            let api_allowed_hosts = http_config.allowed_hosts.clone();
 
             let shared_graph_for_service = shared_graph.clone();
             let gw_for_service = governance_webhook.clone();
@@ -2680,7 +2684,35 @@ async fn async_main() -> anyhow::Result<()> {
                         }).unwrap().filter_map(|r| r.ok()).collect();
                         axum::Json(serde_json::json!({ "events": rows }))
                     }
-                }));
+                }))
+                .layer(axum::middleware::from_fn(
+                    move |req: axum::extract::Request, next: axum::middleware::Next| {
+                        let allowed = api_allowed_hosts.clone();
+                        async move {
+                            // HTTP/2 carries the host in `:authority`, and
+                            // `nest` can drop the Host header hyper derives
+                            // from it, so fall back to the URI as rmcp does.
+                            let host = req
+                                .headers()
+                                .get(axum::http::header::HOST)
+                                .and_then(|v| v.to_str().ok())
+                                .map(str::to_string)
+                                .or_else(|| req.uri().authority().map(|a| a.to_string()));
+                            if host.is_some_and(|h| {
+                                open_ontologies::config::host_is_allowed(&h, &allowed)
+                            }) {
+                                next.run(req).await
+                            } else {
+                                axum::http::Response::builder()
+                                    .status(403)
+                                    .body(axum::body::Body::from(
+                                        "Forbidden: Host header is not allowed",
+                                    ))
+                                    .unwrap()
+                            }
+                        }
+                    },
+                ));
 
             let router = axum::Router::new()
                 .nest("/api", api)
@@ -2741,7 +2773,53 @@ async fn async_main() -> anyhow::Result<()> {
                     }))
                 }),
             );
-            let router = router.layer(tower_http::cors::CorsLayer::permissive());
+            // A page in the operator's browser can call a loopback server, so
+            // binding to 127.0.0.1 does not keep other sites out. With a token
+            // set, the token is the check and any origin may present it.
+            // Without one, the only browser allowed in is the Studio: CORS
+            // answers only its origins, and any other `Origin` is refused
+            // before a handler runs. The refusal matters on its own, because a
+            // text/plain POST to /api/batch needs no preflight and would run
+            // even though the page could not read the answer.
+            let router = if token.is_some() {
+                router.layer(tower_http::cors::CorsLayer::permissive())
+            } else {
+                router
+                    .layer(axum::middleware::from_fn(
+                        |req: axum::extract::Request, next: axum::middleware::Next| async move {
+                            let foreign = req
+                                .headers()
+                                .get(axum::http::header::ORIGIN)
+                                .is_some_and(|o| {
+                                    !o.to_str()
+                                        .is_ok_and(open_ontologies::config::is_studio_origin)
+                                });
+                            if foreign {
+                                axum::http::Response::builder()
+                                    .status(403)
+                                    .body(axum::body::Body::from(
+                                        "Forbidden: Origin header is not allowed. Without a \
+                                         token only the Studio may call this server from a \
+                                         browser; set --token to accept other origins.",
+                                    ))
+                                    .unwrap()
+                            } else {
+                                next.run(req).await
+                            }
+                        },
+                    ))
+                    .layer(
+                        tower_http::cors::CorsLayer::new()
+                            .allow_origin(tower_http::cors::AllowOrigin::list(
+                                open_ontologies::config::STUDIO_ORIGINS
+                                    .iter()
+                                    .map(|o| axum::http::HeaderValue::from_static(o)),
+                            ))
+                            .allow_methods(tower_http::cors::Any)
+                            .allow_headers(tower_http::cors::Any)
+                            .expose_headers(tower_http::cors::Any),
+                    )
+            };
             let addr = format!("{host}:{port}");
             let listener = tokio::net::TcpListener::bind(&addr).await?;
             // Print the port actually bound, not the one asked for: with
@@ -2752,11 +2830,16 @@ async fn async_main() -> anyhow::Result<()> {
             eprintln!("Open Ontologies MCP server listening on http://{addr}/mcp");
             if token.is_some() {
                 eprintln!("  Authentication: bearer token required");
+            } else {
+                eprintln!(
+                    "  No token: browser requests are accepted only from the Studio \
+                     (set --token to allow other origins)"
+                );
             }
-            eprintln!("  /mcp accepts Host: {host_check}");
+            eprintln!("  /mcp and /api accept Host: {host_check}");
             if !open_ontologies::config::is_loopback_bind(&host) && extra_hosts.is_empty() {
                 eprintln!(
-                    "warning: bound to {host}, but /mcp answers 403 to any Host other than \
+                    "warning: bound to {host}, but /mcp and /api answer 403 to any Host other than \
                      localhost, 127.0.0.1 or ::1. Clients reaching this server by another \
                      address or name need it in --allowed-host, \
                      OPEN_ONTOLOGIES_HTTP_ALLOWED_HOSTS or [http] allowed_hosts."
