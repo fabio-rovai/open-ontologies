@@ -136,7 +136,7 @@ def onto_kgcl_diff(data_a: str, data_b: str, format: str = "turtle") -> dict:
 def onto_shacl(
     shapes: str, shapes_format: str = "turtle", inference: str | None = None
 ) -> dict:
-    """Validate the loaded graph against SHACL shapes.
+    """Validate the union of loaded graphs against SHACL shapes.
 
     Returns conformance plus each violation's focus node, path, offending value,
     message, severity and the constraint component that produced it. `inference`
@@ -148,7 +148,7 @@ def onto_shacl(
     from .shacl import shacl_validate
 
     return shacl_validate(
-        _engine.dump(), shapes, shapes_format=shapes_format, inference=inference
+        _engine.dump_union(), shapes, shapes_format=shapes_format, inference=inference
     )
 
 
@@ -156,7 +156,7 @@ def onto_shacl(
 def onto_vocab_check(
     data: str, data_format: str = "turtle", extra_namespaces: list[str] | None = None
 ) -> dict:
-    """Closed-world check: which terms in `data` are not declared in the loaded ontology.
+    """Closed-world check against declarations in all loaded graphs.
 
     RDF is open-world, so an invented predicate is merely unknown and passes both
     parsing and SHACL untouched. This closes that world against the loaded
@@ -168,7 +168,7 @@ def onto_vocab_check(
     from .vocab_check import vocab_check
 
     return vocab_check(
-        _engine.dump(),
+        _engine.dump_union(),
         data,
         data_format=data_format,
         extra_namespaces=extra_namespaces,

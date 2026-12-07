@@ -360,6 +360,8 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- Lite SHACL, vocabulary checks, stats and lint now include named graphs.
+
 - **A built Studio app starts its engine on a machine other than the one that
   built it** (#463). The app looked for the engine only at paths fixed at
   compile time. It now looks beside its own executable first, which is where

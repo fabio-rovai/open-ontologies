@@ -139,7 +139,7 @@ class OntologyEngine:
         }
 
     def _count(self, sparql: str) -> int:
-        for sol in self.store.query(sparql):
+        for sol in self.store.query(sparql, use_default_graph_as_union=True):
             return int(sol["n"].value)
         return 0
 
@@ -178,9 +178,16 @@ class OntologyEngine:
         return str(p)
 
     def dump(self, fmt: str = "turtle") -> str:
-        """Serialize the loaded store to a string (needed to hand it to pySHACL)."""
+        """Serialize the loaded store, using the default graph for triple formats."""
         out = _dump(self.store, None, resolve_format(fmt))
         return out.decode("utf-8") if isinstance(out, (bytes, bytearray)) else str(out)
+
+    def dump_union(self) -> str:
+        """Serialize the union of the default and named graphs as Turtle."""
+        triples = self.store.query(
+            "CONSTRUCT WHERE { ?s ?p ?o }", use_default_graph_as_union=True
+        )
+        return triples.serialize(format=ox.RdfFormat.TURTLE).decode("utf-8")
 
     @staticmethod
     def convert(data: str, from_fmt: str, to_fmt: str) -> str:
@@ -230,7 +237,7 @@ class OntologyEngine:
         return {"issue_count": len(issues), "issues": issues}
 
     def _terms(self, sparql: str) -> list[str]:
-        result = self.store.query(sparql)
+        result = self.store.query(sparql, use_default_graph_as_union=True)
         var = result.variables[0]
         out = []
         for sol in result:
