@@ -4,6 +4,21 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **SHACL: a property shape's nested `sh:property` is evaluated, not silently
+  skipped.** `core/property/property-001` and
+  `core/validation-reports/shared` answered `conforms: true` with an empty
+  `skipped_constraints` because the property loop never walked a property
+  shape's own `sh:property`. The nested shape's value nodes are now its focus
+  nodes, and nested `sh:class` results carry the nested shape's focus, path,
+  value and source shape (preserving the W3C multiset: two root nodes that
+  reach the same value produce two results). Any other nested constraint is
+  named in `skipped_constraints` and forces `conforms: null`, and a chain
+  deeper than 8 is recorded rather than followed. On the W3C SHACL suite this
+  moves 75 PASS / 11 FAIL to 77 PASS / 9 FAIL; the remaining 9 failures are
+  the custom-component, pre-binding and unsupported-SPARQL groups.
+
 ### Added
 
 - **`onto_marketplace` can search and install versioned releases from
