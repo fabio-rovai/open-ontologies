@@ -1394,6 +1394,89 @@ impl GraphStore {
         Ok(format!("Pushed to {}: HTTP {}", endpoint, resp.status()))
     }
 
+    /// The statements `subject` is the subject of, each spelled `<s> <p> o`
+    /// with the object in N-Triples, read across every graph but the internal
+    /// ledger and the inference graph (#464). A string that is not an IRI has
+    /// no statements.
+    ///
+    /// This is what a lock on `subject` covers, so what it reads is chosen for
+    /// that:
+    ///
+    /// * A blank-node object is spelled as the structure it heads,
+    ///   `[ <p> o ; ... ]` with its statements sorted, recursively, and never
+    ///   by its label. A label is local to one store, so the same restriction
+    ///   parsed twice would otherwise be two different statements. That is
+    ///   exact for the tree-shaped blank nodes Turtle writes (restrictions,
+    ///   lists, nested class expressions). It is NOT a canonicalisation of an
+    ///   arbitrary blank-node graph: a blank node reached twice is spelled out
+    ///   twice, one already on the path is spelled `[ cycle ]`, and nesting
+    ///   past [`Self::STRUCTURE_DEPTH`] is spelled `[ ... ]`, so two structures
+    ///   that differ only below that depth read the same.
+    /// * Statements in which `subject` is only the object or the predicate
+    ///   (`ex:B rdfs:subClassOf ex:A`, a restriction on another class whose
+    ///   filler is `ex:A`, an `owl:Axiom` whose `owl:annotatedSource` is
+    ///   `ex:A`) are not read. They are other terms' statements.
+    /// * The inference graph is not read. What is there was derived, not
+    ///   stated, and a proposed graph never carries it, so reading it would
+    ///   report every materialised conclusion as a change.
+    pub fn subject_statements(&self, subject: &str) -> anyhow::Result<BTreeSet<String>> {
+        let Ok(node) = NamedNode::new(subject) else {
+            return Ok(BTreeSet::new());
+        };
+        let snapshot = self.store.snapshot();
+        let inferred = NamedNode::new_unchecked(crate::reason::INFERRED_GRAPH);
+        let skip = |q: &Quad| {
+            tms::is_internal(q)
+                || matches!(&q.graph_name, GraphName::NamedNode(n) if *n == inferred)
+        };
+        let mut out = BTreeSet::new();
+        for quad in snapshot.quads_for_pattern(Some(node.as_ref().into()), None, None, None) {
+            let quad = quad?;
+            if skip(&quad) {
+                continue;
+            }
+            let object = Self::spell_object(&snapshot, &quad.object, &skip, &mut Vec::new())?;
+            out.insert(format!("{} {} {object}", quad.subject, quad.predicate));
+        }
+        Ok(out)
+    }
+
+    /// How deep [`subject_statements`](Self::subject_statements) follows
+    /// nested blank nodes before it stops spelling them out.
+    pub const STRUCTURE_DEPTH: usize = 256;
+
+    /// An object in N-Triples, or, for a blank node, the structure it heads.
+    fn spell_object(
+        snapshot: &oxigraph::store::StoreSnapshot,
+        object: &Term,
+        skip: &dyn Fn(&Quad) -> bool,
+        path: &mut Vec<BlankNode>,
+    ) -> anyhow::Result<String> {
+        let Term::BlankNode(b) = object else {
+            return Ok(object.to_string());
+        };
+        if path.contains(b) {
+            return Ok("[ cycle ]".to_string());
+        }
+        if path.len() >= Self::STRUCTURE_DEPTH {
+            return Ok("[ ... ]".to_string());
+        }
+        path.push(b.clone());
+        let mut parts = Vec::new();
+        for quad in snapshot.quads_for_pattern(Some(b.as_ref().into()), None, None, None) {
+            let quad = quad?;
+            if skip(&quad) {
+                continue;
+            }
+            let inner = Self::spell_object(snapshot, &quad.object, skip, path)?;
+            parts.push(format!("{} {inner}", quad.predicate));
+        }
+        path.pop();
+        parts.sort();
+        parts.dedup();
+        Ok(format!("[ {} ]", parts.join(" ; ")))
+    }
+
     /// Extract all triples as (subject, predicate, object) string tuples.
     ///
     /// Reads EVERY graph and drops the graph name. That is the right answer for

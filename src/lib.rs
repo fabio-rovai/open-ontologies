@@ -80,6 +80,9 @@ pub mod language;
 pub mod lineage;
 pub mod mapping;
 pub mod marketplace;
+/// ohi releases, searched and installed by reference with each file checked
+/// against the sha256 in its release metadata: the third marketplace source.
+pub mod ohi_source;
 /// Tolerating a request that arrives before `initialize` instead of exiting.
 /// Issue #260: one such request ended the process before the handshake was
 /// answered, on rmcp 1.4.0 and on 1.8.0 alike.
