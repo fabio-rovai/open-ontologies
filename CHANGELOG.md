@@ -360,6 +360,9 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- File-backed MCP loads now inherit the server auto-refresh setting when
+  the load does not specify an override.
+
 - **A built Studio app starts its engine on a machine other than the one that
   built it** (#463). The app looked for the engine only at paths fixed at
   compile time. It now looks beside its own executable first, which is where

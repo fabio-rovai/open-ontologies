@@ -47,7 +47,8 @@ pub struct OntoLoadInput {
     /// stem of `path`. When omitted for inline turtle, defaults to "default".
     pub name: Option<String>,
     /// When true, every subsequent read tool checks the source file's mtime
-    /// and recompiles if it changed. Has no effect for inline turtle.
+    /// and recompiles if it changed. Defaults to the server's cache setting.
+    /// Has no effect for inline turtle.
     pub auto_refresh: Option<bool>,
     /// When true, ignore the on-disk compile cache and re-parse from source.
     pub force_recompile: Option<bool>,
@@ -104,7 +105,7 @@ pub struct OntoRepoLoadInput {
     /// Optional registry name override (defaults to the file stem).
     pub registry_name: Option<String>,
     /// When true, every subsequent read tool checks the source file's mtime
-    /// and recompiles if it changed.
+    /// and recompiles if it changed. Defaults to the server's cache setting.
     pub auto_refresh: Option<bool>,
     /// When true, ignore the on-disk compile cache and re-parse from source.
     pub force_recompile: Option<bool>,
