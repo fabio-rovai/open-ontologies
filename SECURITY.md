@@ -11,9 +11,8 @@ If private reporting is unavailable to you, open a public issue that says only
 that you have a security report and asks for a contact address. Do not put the
 details in it.
 
-Expect a first response within five working days. If a report is valid, the fix
-and the advisory are published together, and you are credited unless you ask not
-to be.
+Expect a first response within five working days. If a report is valid, you are
+credited when we publish the advisory, unless you ask not to be.
 
 ## What this project is, for threat-modelling purposes
 
@@ -28,8 +27,16 @@ Running it on `0.0.0.0` without a token gives anyone who can reach the port full
 read and write access to the loaded graphs, and that is the configuration most
 likely to hurt someone.
 
-`/mcp` also checks the `Host` header against DNS rebinding and accepts only
-`localhost`, `127.0.0.1` and `::1` unless told otherwise. A server reached by
+A loopback bind keeps other machines out, not other web pages: a page open in
+the operator's browser can send requests to `127.0.0.1`. Without a token,
+`serve-http` therefore accepts browser requests only from the Studio
+(`tauri://localhost`, `http(s)://tauri.localhost`, and its dev server on port
+1420). Any other `Origin` gets 403 before a handler runs, and CORS grants no
+other origin. With a token set, the token is the check, and any origin may
+present it.
+
+`/mcp` and `/api` also check the `Host` header against DNS rebinding and accept
+only `localhost`, `127.0.0.1` and `::1` unless told otherwise. A server reached by
 another name (a LAN address, a container name, the reverse proxy's public
 name) needs it in `[http] allowed_hosts`, `OPEN_ONTOLOGIES_HTTP_ALLOWED_HOSTS`
 or `--allowed-host`. `"*"` turns the check off, which is only reasonable
