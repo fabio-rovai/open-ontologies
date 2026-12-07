@@ -17,10 +17,13 @@ pip install open-ontologies-lite        # one universal wheel, no compiler
 ## Use as a Python library
 
 ```python
+from pathlib import Path
+
 from open_ontologies_lite import OntologyEngine
 
 engine = OntologyEngine()
-engine.load(open("ontology.ttl").read())          # load Turtle
+ttl = Path("ontology.ttl").read_text(encoding="utf-8")
+engine.load(ttl)
 print(engine.stats())                              # {'triples':..,'classes':..,..}
 
 rows = engine.query(
