@@ -944,8 +944,8 @@ enum Commands {
     },
     /// Apply planned changes (safe or migrate)
     ///
-    /// Exit code: 1 when the plan removes a locked IRI and the mode is not
-    /// `force`, else 0.
+    /// Exit code: 1 when the plan removes a locked IRI, or changes a statement
+    /// a locked IRI is the subject of, and the mode is not `force`, else 0.
     Apply {
         #[arg(default_value = "safe")]
         mode: String,
@@ -953,7 +953,8 @@ enum Commands {
         #[arg(long)]
         plan_id: Option<String>,
     },
-    /// Lock IRIs to prevent removal: `apply` refuses a plan that removes one
+    /// Lock IRIs against removal and change: `apply` refuses a plan that
+    /// removes one or changes a statement it is the subject of
     Lock {
         iris: Vec<String>,
         #[arg(long)]
@@ -4087,7 +4088,7 @@ async fn async_main() -> anyhow::Result<()> {
                 .apply_plan(plan_id.as_deref(), &mode)
                 .unwrap_or_else(open_ontologies::output::error_json);
             // A refusal names its own exit code: 1 when the plan removes a
-            // locked IRI (#455).
+            // locked IRI (#455) or changes one's own statements (#464).
             output_result_with_exit(&result, cli.pretty);
         }
         Commands::Lock { iris, reason } => {

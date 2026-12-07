@@ -143,7 +143,7 @@ it withheld.
 | `onto_lint` | Check an ontology for quality issues: missing labels, comments, domains, ranges |
 | `onto_lint_feedback` | Accept or dismiss a lint issue to improve future lint runs. |
 | `onto_load` | Load an ontology file or inline Turtle content into the in-memory ontology store. |
-| `onto_lock` | Lock IRIs to prevent removal: plan lists a locked removal and apply refuses it unless the mode is `force`. |
+| `onto_lock` | Lock IRIs against removal and against changes to their own statements: plan lists a locked removal under `locked_violations` and a changed statement under `locked_changes`, and apply refuses either unless the mode is `force`. |
 | `onto_map` | Generate a mapping config by inspecting a data file's schema against the currently loaded ontology. |
 | `onto_marketplace` | Browse and install ontologies from the curated catalogue of 33 W3C/ISO/industry standards plus the open community-pack registry (community/registry.json, fetched at runtime; override with OPEN_ONTOLOGIES_COMMUNITY_REGISTRY). |
 | `onto_module_extract` | A MODULE over a signature, not a slice: the smallest subset of the axioms syntactic locality can justify, such that every entailment of the WHOLE ontology over those IRIs is still an entailment of the subset. |
