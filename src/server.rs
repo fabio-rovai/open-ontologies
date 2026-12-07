@@ -399,7 +399,9 @@ impl OpenOntologiesServer {
             let path = expand_tilde(&path);
             let opts = crate::registry::LoadOptions {
                 name: input.name,
-                auto_refresh: input.auto_refresh.unwrap_or(false),
+                auto_refresh: input
+                    .auto_refresh
+                    .unwrap_or(self.registry.config().auto_refresh),
                 force_recompile: input.force_recompile.unwrap_or(false),
             };
             match self.registry.load_file(&path, opts) {
@@ -521,7 +523,9 @@ impl OpenOntologiesServer {
         };
         let opts = crate::registry::LoadOptions {
             name: input.registry_name,
-            auto_refresh: input.auto_refresh.unwrap_or(false),
+            auto_refresh: input
+                .auto_refresh
+                .unwrap_or(self.registry.config().auto_refresh),
             force_recompile: input.force_recompile.unwrap_or(false),
         };
         match self.registry.load_file(&path.to_string_lossy(), opts) {
