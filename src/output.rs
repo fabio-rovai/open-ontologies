@@ -1062,6 +1062,20 @@ fn render_plan(v: &Value) -> String {
             format!("{} ({})", text(&l["iri"]), text(&l["reason"]))
         });
     }
+    // #464: a locked term the change keeps, with the statements it loses (-)
+    // and gains (+).
+    let changed = items(v, "locked_changes");
+    if !changed.is_empty() {
+        out.push_str(&format!("\nLocked terms changed: {}", changed.len()));
+        for c in changed {
+            out.push_str(&format!("\n  {} ({})", text(&c["iri"]), text(&c["reason"])));
+            for (key, sign) in [("removed", '-'), ("added", '+')] {
+                for st in items(c, key) {
+                    out.push_str(&format!("\n    {sign} {}", text(st)));
+                }
+            }
+        }
+    }
     let logic = &v["logic"];
     if logic.is_object() {
         if logic["checked_by"] == "not_checked" {
@@ -1126,6 +1140,18 @@ fn render_apply(v: &Value) -> String {
         if !unbridged.is_empty() {
             out.push_str(&format!("\nRemoved with no bridge: {}", unbridged.len()));
             push_lines(&mut out, unbridged, text);
+        }
+    }
+    for (key, what) in [
+        ("overrode_locks", "removed"),
+        ("overrode_locked_changes", "changed"),
+    ] {
+        let overrode = items(v, key);
+        if !overrode.is_empty() {
+            out.push_str(&format!("\nOverrode the lock on {} {what} term(s):", overrode.len()));
+            push_lines(&mut out, overrode, |l| {
+                format!("{} ({})", text(&l["iri"]), text(&l["reason"]))
+            });
         }
     }
     out
@@ -1607,5 +1633,46 @@ mod tests {
         );
         assert!(rendered.contains("SHACL:\n  conforms: undetermined"), "got: {rendered}");
         assert!(rendered.contains("Reasoning:\n  Reasoning (rdfs)"), "got: {rendered}");
+    }
+
+    /// #464: a plan that changes a locked term's statements says so in the
+    /// human rendering, statement by statement, and a forced apply names the
+    /// lock it overrode.
+    #[test]
+    fn plan_and_apply_render_locked_changes() {
+        let change = json!({
+            "iri": "urn:case#A",
+            "reason": "production",
+            "removed": ["<urn:case#A> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:case#P>"],
+            "added": ["<urn:case#A> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:case#Q>"],
+        });
+        let rendered = render(
+            "plan",
+            json!({"plan_id": "plan-1", "risk_score": "medium",
+                   "risk_reasons": ["the change alters 2 statement(s) of 1 locked IRI(s)"],
+                   "triple_delta": {"insertions": 1, "deletions": 1, "strategy": "delta"},
+                   "blast_radius": {"triples_affected": 0},
+                   "locked_violations": [], "locked_changes": [change.clone()]}),
+        );
+        assert!(
+            rendered.contains(
+                "Locked terms changed: 1\n  urn:case#A (production)\n    \
+                 - <urn:case#A> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:case#P>\n    \
+                 + <urn:case#A> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <urn:case#Q>"
+            ),
+            "got: {rendered}"
+        );
+        assert!(!rendered.contains("Locked terms touched"), "got: {rendered}");
+
+        let applied = render(
+            "apply",
+            json!({"ok": true, "plan_id": "plan-1", "mode": "force", "strategy": "delta",
+                   "triples_inserted": 1, "triples_deleted": 1, "triples_loaded": 3,
+                   "overrode_locked_changes": [change]}),
+        );
+        assert!(
+            applied.contains("Overrode the lock on 1 changed term(s):\n  urn:case#A (production)"),
+            "got: {applied}"
+        );
     }
 }

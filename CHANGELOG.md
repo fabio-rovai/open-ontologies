@@ -295,6 +295,30 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **A lock covers the locked term's own statements, not only its removal**
+  (#464). `plan` built `locked_violations` from the removed classes and
+  properties alone, so a locked `ex:A` could keep its name and take a
+  different `rdfs:subClassOf` parent and a different `rdfs:comment` with no
+  violation, risk `low`, and `apply safe` wrote the change. `plan` now lists,
+  under a new `locked_changes` key, every locked IRI the change keeps whose
+  statements it alters, with the statements (those with the locked IRI as
+  subject) that the change removes and adds; a non-empty `locked_changes`
+  raises the risk to at least `medium` and adds a `risk_reasons` line.
+  `locked_violations` still means removal, and a removed locked IRI is not
+  listed twice. A blank-node object, such as a restriction on the locked
+  class, is compared by the structure it heads, so restating it is no change
+  and a new filler is one; statements that only mention the locked IRI as
+  object or predicate are other terms' statements and are not covered. `apply`
+  reads the locks at apply time and refuses a locked change in every mode but
+  `force`, exactly as it refuses a locked removal: `ok: false`, `blocked:
+  true`, `locked_changes`, `exit_code: 1` and a message naming the IRI and each
+  statement; `force` lists what it overrode under `overrode_locked_changes`.
+  The CLI, `batch`, the MCP tools and the human-readable output carry it. The
+  regression tests (the issue's case through the library, the CLI batch and
+  the MCP handlers, plus the rendering) were run on the unfixed code and seen
+  failing first: no `locked_changes` key, and `apply safe` returned `ok: true`
+  with three triples deleted and three inserted.
+
 - **Batch reports failed reasoning and SHACL verdicts through its exit code**
   (#457). Local and daemon-backed runs exit 1 on a reported clash or SHACL
   violation and 2 when SHACL conformance is undetermined. The batch still

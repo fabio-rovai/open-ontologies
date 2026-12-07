@@ -128,3 +128,53 @@ async fn onto_apply_without_a_plan_reports_the_error() {
         "expected a no-plan error: {applied}"
     );
 }
+
+/// #464 through the MCP handlers: `onto_plan` reports a change to a locked
+/// term's statements under `locked_changes`, and `onto_apply` refuses it.
+#[tokio::test]
+async fn onto_apply_refuses_a_change_to_a_locked_terms_statements() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = StateDb::open(&tmp.path().join("state.db")).unwrap();
+    let graph = Arc::new(GraphStore::new());
+    graph
+        .load_turtle(
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> . \
+             @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . @prefix ex: <urn:case#> . \
+             ex:P a owl:Class . ex:Q a owl:Class . \
+             ex:A a owl:Class ; rdfs:subClassOf ex:P ; rdfs:comment \"A is a kind of P.\" .",
+            None,
+        )
+        .unwrap();
+    open_ontologies::plan::Planner::new(db.clone(), graph.clone())
+        .lock_iri("urn:case#A", "production");
+    let server = OpenOntologiesServer::new_with_graph(db, graph);
+
+    let plan: serde_json::Value = serde_json::from_str(
+        &server
+            .onto_plan(Parameters(OntoPlanInput {
+                new_turtle: "@prefix owl: <http://www.w3.org/2002/07/owl#> . \
+                    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . @prefix ex: <urn:case#> . \
+                    ex:P a owl:Class . ex:Q a owl:Class . \
+                    ex:A a owl:Class ; rdfs:subClassOf ex:Q ; rdfs:comment \"A is a kind of Q.\" ."
+                    .to_string(),
+                check_conservativity: Some(false),
+                ..plan_defaults()
+            }))
+            .await,
+    )
+    .unwrap();
+    assert_eq!(plan["locked_changes"][0]["iri"], "urn:case#A", "{plan}");
+    assert_ne!(plan["risk_score"], "low", "{plan}");
+
+    let applied: serde_json::Value = serde_json::from_str(
+        &server
+            .onto_apply(Parameters(OntoApplyInput {
+                mode: Some("safe".to_string()),
+                plan_id: None,
+            }))
+            .await,
+    )
+    .unwrap();
+    assert_eq!(applied["ok"], false, "{applied}");
+    assert_eq!(applied["locked_changes"][0]["iri"], "urn:case#A", "{applied}");
+}

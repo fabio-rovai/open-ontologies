@@ -742,7 +742,7 @@ pub struct OntoApplyInput {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct OntoLockInput {
-    /// IRIs to lock (prevent removal)
+    /// IRIs to lock (prevent removal, and changes to the statements each is the subject of)
     pub iris: Vec<String>,
     /// Reason for locking
     pub reason: Option<String>,
