@@ -148,7 +148,7 @@ pub struct EmbeddingsConfig {
     pub request_timeout_secs: Option<u64>,
 }
 
-/// Configuration for the on-disk N-Triples compile cache and TTL eviction.
+/// Configuration for the on-disk N-Quads compile cache and TTL eviction.
 /// Resolve the configured embedding provider name.
 ///
 /// Precedence: `OPEN_ONTOLOGIES_EMBEDDINGS_PROVIDER` env var > config field >
@@ -254,7 +254,7 @@ pub struct CacheConfig {
     /// Master switch for the compile cache. When false, every load re-parses
     /// from source and no metadata is recorded.
     pub enabled: bool,
-    /// Directory where N-Triples cache files are stored.
+    /// Directory where N-Quads cache files are stored.
     pub dir: String,
     /// If > 0, the active ontology will be unloaded from memory after this
     /// many seconds without access. The cache file is preserved and reloaded

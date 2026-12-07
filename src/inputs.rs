@@ -120,7 +120,7 @@ pub struct OntoCacheListInput {}
 pub struct OntoCacheRemoveInput {
     /// Name of the cached ontology to remove.
     pub name: String,
-    /// When true (default), also delete the on-disk N-Triples cache file.
+    /// When true (default), also delete the on-disk N-Quads cache file.
     /// When false, only the metadata row is removed.
     pub delete_file: Option<bool>,
 }

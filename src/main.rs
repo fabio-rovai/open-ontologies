@@ -22,7 +22,7 @@ data_dir = "~/.open-ontologies"
 # ontology_dirs = ["./ttl_data"]
 
 # [cache]
-# Compile-cache: parsed ontologies are written to N-Triples files for fast reload.
+# Compile-cache: parsed ontology datasets are written to N-Quads files for fast reload.
 # enabled = true
 # dir = "~/.open-ontologies/cache"
 # # Idle timeout in seconds before the active ontology is unloaded from memory.
