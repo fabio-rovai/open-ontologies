@@ -340,3 +340,48 @@ fn apply_exits_1_when_the_plan_removes_a_locked_iri() {
     assert_eq!(code, 1, "a refused apply must fail the run: {out}");
 }
 
+
+/// #464 at the CLI: a locked IRI that keeps its name and changes its parent
+/// and its comment is a locked change. The plan reports it under
+/// `locked_changes` with a risk above `low`, and the apply is refused and
+/// fails the run.
+#[test]
+fn apply_exits_1_when_the_plan_changes_a_locked_terms_statements() {
+    let d = store_dir();
+    let v1 = write(
+        d.path(),
+        "v1.ttl",
+        "@prefix ex: <urn:case#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         ex:P a owl:Class . ex:Q a owl:Class .\n\
+         ex:A a owl:Class ; rdfs:subClassOf ex:P ; rdfs:comment \"A is a kind of P.\" .",
+    );
+    let v2 = write(
+        d.path(),
+        "v2.ttl",
+        "@prefix ex: <urn:case#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         ex:P a owl:Class . ex:Q a owl:Class .\n\
+         ex:A a owl:Class ; rdfs:subClassOf ex:Q ; rdfs:comment \"A is a kind of Q.\" .",
+    );
+    let commands = serde_json::json!([
+        {"command": "load", "args": [v1]},
+        {"command": "lock", "args": ["urn:case#A"]},
+        {"command": "plan", "args": [v2, "--no-conservativity"]},
+        {"command": "apply", "args": ["safe"]}
+    ]);
+    let batch = write(d.path(), "batch.json", &commands.to_string());
+    let (code, out) = run(d.path(), &["batch", &batch]);
+    assert!(out.contains("\"locked_changes\""), "{out}");
+    assert!(!out.contains("\"risk_score\":\"low\""), "a locked change is not low risk: {out}");
+    assert!(out.contains("Apply refused"), "{out}");
+    assert_eq!(code, 1, "a refused apply must fail the run: {out}");
+
+    // The plan subcommand, outside batch, reports the same.
+    let (code, out) = run(d.path(), &["plan", &v2, "--no-conservativity"]);
+    assert_eq!(code, 0, "a plan is a report: {out}");
+    assert!(out.contains("\"locked_changes\""), "{out}");
+    let (code, out) = run(d.path(), &["apply", "safe"]);
+    assert!(out.contains("urn:case#A"), "the refusal names the IRI: {out}");
+    assert_eq!(code, 1, "{out}");
+}

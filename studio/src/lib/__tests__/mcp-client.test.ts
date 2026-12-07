@@ -68,3 +68,26 @@ describe('the project file auto-save writes', () => {
     expect(loadedPaths()).toEqual(['~/.open-ontologies/pizza.ttl'])
   })
 })
+
+// A panel that calls the engine before any MCP session exists gets HTTP 400
+// "Session ID is required", which Studio used to show in the panel instead of
+// opening a session and trying again.
+describe('an MCP call made before a session exists', () => {
+  it('opens a session and tries again', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const calls: string[] = []
+    let refused = false
+    vi.mocked(invoke).mockImplementation(async (cmd: string, args?: unknown) => {
+      if (cmd !== 'mcp_call') return undefined
+      const method = (args as { method: string }).method
+      calls.push(method)
+      if (method === 'tools/call' && !refused) {
+        refused = true
+        throw 'Failed to parse response: Bad Request: Session ID is required'
+      }
+      return { content: [{ type: 'text', text: 'done' }] }
+    })
+    expect(await mcp.callTool('onto_stats')).toBe('done')
+    expect(calls).toEqual(['tools/call', 'initialize', 'notifications/initialized', 'tools/call'])
+  })
+})

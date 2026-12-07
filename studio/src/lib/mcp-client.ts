@@ -21,10 +21,11 @@ async function mcpCall(method: string, params: Record<string, unknown> = {}): Pr
     return await invoke('mcp_call', { method, params });
   } catch (e) {
     // A restarted engine invalidates the stored session and every call then
-    // fails with "Session not found" until something re-initialises. Do it
-    // here, once, transparently: panels should never surface a dead session.
+    // fails with "Session not found" until something re-initialises. A panel
+    // that calls before any session exists gets "Session ID is required".
+    // Either way, initialise here once and retry.
     const msg = e instanceof Error ? e.message : String(e);
-    if (method !== 'initialize' && /session not found|not found/i.test(msg)) {
+    if (method !== 'initialize' && /session not found|not found|session id is required/i.test(msg)) {
       await invoke('mcp_call', {
         method: 'initialize',
         params: {

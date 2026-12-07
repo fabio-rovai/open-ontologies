@@ -6,6 +6,51 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **`onto_marketplace` can search and install versioned releases from
+  [ohi](https://ohi.dev), and checks each file's hash before loading it.**
+  The curated catalogue and the community registry only store a URL, with no
+  version or hash, so the same id can load a different file next time without
+  anyone noticing. The new `search` action finds the latest ohi release of
+  each ontology matching `query` and returns its reference
+  (`w3c/prov-o@2013`) and release page. `install` accepts that reference as
+  `id`. ohi references always contain a `/` and curated and community ids
+  never do, so they can't clash; a test checks this for every curated id and
+  every community pack, and that the registry rejects a `/`.
+  `install` picks one OWL file from the release, always the same one: the
+  publisher's original over a file ohi converted, Turtle over RDF/XML, then by
+  URL. It never loads the RDFS, SHACL, LinkML or Ossie files as the ontology,
+  and skips files that depend on other files. If the download's size
+  or sha256 doesn't match the release metadata, nothing is loaded and the
+  error shows both hashes. The result names the release that was loaded
+  (`ohi.reference`) and the reference that pins it (`ohi.pin`, such as
+  `w3c/prov-o@2013-no-revision`), because `@2013` means the latest revision of
+  2013 and moves when ohi publishes one.
+  `search` and `install` work the same way in the `marketplace` CLI command
+  and in `batch`. `ohi=false` on the tool, or `OPEN_ONTOLOGIES_OHI=0`, turns
+  ohi off. `list` never contacts ohi.
+  The client is the `ohi-sdk` crate with default features off, running on the
+  `reqwest 0.12` this crate already uses. `Cargo.lock` only gains `ohi-sdk`.
+  18 new tests in `tests/ohi_marketplace_test.rs` run offline against a fake
+  HTTP client that serves the same data ohi.dev serves for PROV-O, and two in
+  `src/output.rs` cover the text output. Seven mutations of
+  `src/ohi_source.rs` (no hash check, no size check, converted file before
+  original, SHACL loadable, RDFS loadable, no roots filter, no URL tie-break)
+  each made its test fail. Against ohi.dev, `install w3c/prov-o@2013` loaded
+  1,146 triples (30 classes, 59 properties) from the original Turtle file,
+  sha256 `7d203989…2b79a96`.
+  Review fixes on landing: an id with a `/` must be a reference, so a URL is
+  refused before any request instead of being fetched as release metadata and
+  reported as an ohi release, and a release whose file sits outside the
+  catalogue or that answers for another ontology is refused; a download longer
+  than its metadata says is refused from `Content-Length` or as soon as the
+  bytes pass it, and search and metadata responses stop at 8 MiB (a 300 MiB
+  answer to a 10-byte file had peaked at 666 MB); the MCP tool, the CLI and
+  `batch` take an injectable catalogue and each has a forged-file test that
+  fails when that path downloads with `fetch_url`; the result carries
+  `ohi.pin`, `license` is a string as for the other sources, ohi titles print
+  without control characters, and SECURITY.md and the `community` parameter
+  name api.ohi.dev.
+
 - **The front page has a Korean translation, `README.ko.md`, held to the
   English page by the same tests as the Chinese one.** It carries the same 20
   headings, and the three figures are drawn in Korean by the same generators:
@@ -314,6 +359,72 @@ All notable changes to Open Ontologies are documented here.
   University.
 
 ### Fixed
+
+- **A built Studio app starts its engine on a machine other than the one that
+  built it** (#463). The app looked for the engine only at paths fixed at
+  compile time. It now looks beside its own executable first, which is where
+  `tauri build` puts it.
+
+- **Studio's chat runs the tools for a request to act and for every slash
+  command** (#470). Only a request to build or sketch an ontology reached the
+  tools. Everything else was answered from the loaded graph with no tools, so
+  "install prov-o from the marketplace" never called `onto_marketplace`, and
+  `/validate`, `/reason`, `/enforce`, `/query`, `/stats`, `/save` and
+  `/expand` got an answer about the graph instead of running. A message now
+  goes to the agent loop, with tools, when it starts with a verb that names an
+  engine action (`run`, `validate`, `install`, `search` and eleven others, in
+  the agent's `routing.ts`) or names a tool or the marketplace; questions stay
+  on question answering. The verb is read before the build test, so `/expand`
+  with a topic that contains a build word, such as "buildings", no longer
+  starts a build workflow, which clears the graph first. A command typed and
+  sent as is (`/validate`) is replaced by the prompt that picking it fills in.
+  `onto_marketplace` joins `MUTATION_TOOLS` in the agent and in `useChat.ts`,
+  so the tree and the status bar reload after an install. The new
+  `slash-commands.test.ts` sends every slash command's prompt through the
+  agent's rule, and `routing.test.ts` covers free text and questions; 30 of
+  the new tests fail without the fix.
+
+- **Studio's chat works with hosted OpenAI-compatible APIs such as Gemini.**
+  The OpenAI-compatible provider sent `chat_template_kwargs` with every
+  request. Only Qwen-family servers read it, and Gemini's endpoint refuses any
+  request that carries it with HTTP 400 ("Unknown name chat_template_kwargs"),
+  so the chat failed on the first message. The key is now sent only when the
+  base URL's host is `localhost`, `127.0.0.1` or `[::1]`, where those servers
+  run. `openai-provider.test.ts` checks both cases; the hosted case fails
+  without the fix. The rebuilt `dist/index.js` also drops `displayModel`,
+  which the source lost in 8d2a60b.
+
+- **A Studio panel that calls the engine before the MCP session is open
+  retries instead of showing an error.** The engine answers such a call with
+  "Bad Request: Session ID is required", and `mcp-client.ts` only retried on
+  "Session not found", so the Findings panel showed "Failed to parse response:
+  Bad Request: Session ID is required" at startup. Both messages now open a
+  session and repeat the call. A new test in `mcp-client.test.ts` fails
+  without the fix.
+
+- **A lock covers the locked term's own statements, not only its removal**
+  (#464). `plan` built `locked_violations` from the removed classes and
+  properties alone, so a locked `ex:A` could keep its name and take a
+  different `rdfs:subClassOf` parent and a different `rdfs:comment` with no
+  violation, risk `low`, and `apply safe` wrote the change. `plan` now lists,
+  under a new `locked_changes` key, every locked IRI the change keeps whose
+  statements it alters, with the statements (those with the locked IRI as
+  subject) that the change removes and adds; a non-empty `locked_changes`
+  raises the risk to at least `medium` and adds a `risk_reasons` line.
+  `locked_violations` still means removal, and a removed locked IRI is not
+  listed twice. A blank-node object, such as a restriction on the locked
+  class, is compared by the structure it heads, so restating it is no change
+  and a new filler is one; statements that only mention the locked IRI as
+  object or predicate are other terms' statements and are not covered. `apply`
+  reads the locks at apply time and refuses a locked change in every mode but
+  `force`, exactly as it refuses a locked removal: `ok: false`, `blocked:
+  true`, `locked_changes`, `exit_code: 1` and a message naming the IRI and each
+  statement; `force` lists what it overrode under `overrode_locked_changes`.
+  The CLI, `batch`, the MCP tools and the human-readable output carry it. The
+  regression tests (the issue's case through the library, the CLI batch and
+  the MCP handlers, plus the rendering) were run on the unfixed code and seen
+  failing first: no `locked_changes` key, and `apply safe` returned `ok: true`
+  with three triples deleted and three inserted.
 
 - **Batch reports failed reasoning and SHACL verdicts through its exit code**
   (#457). Local and daemon-backed runs exit 1 on a reported clash or SHACL

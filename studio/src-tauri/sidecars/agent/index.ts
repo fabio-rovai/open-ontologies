@@ -25,11 +25,10 @@ import { retrieve, asContext, QA_SYSTEM_PROMPT } from './graphrag.js';
 import type { Provider, ToolSpec, ToolOutcome } from './providers/types.js';
 import { selectProvider } from './providers/alias.js';
 import { tokeniseInbound } from './tokenise.js';
+import { MUTATION_TOOLS, routeMessage } from './routing.js';
 import {
   buildWorkflow,
   sketchWorkflow,
-  isBuildRequest,
-  isSketchRequest,
   extractDomain,
   type WorkflowStep,
 } from './workflows.js';
@@ -48,12 +47,6 @@ When asked to build an ontology you will receive step-by-step instructions. Foll
 
 After any onto_load, call onto_stats to verify what was loaded.
 After all loads are done, call onto_save with path "~/.open-ontologies/studio-live.ttl".`;
-
-const MUTATION_TOOLS = new Set([
-  'onto_load', 'onto_clear', 'onto_apply', 'onto_reason',
-  'onto_rollback', 'onto_ingest', 'onto_extend', 'onto_import',
-  'onto_pull', 'onto_enrich',
-]);
 
 /**
  * Deliberate pacing for replayed results.
@@ -301,7 +294,8 @@ async function handleMessage(userMessage: string, mode: 'sketch' | 'build' = 'sk
       send({ type: 'text',
              content: `_${tok.count} sensitive value(s) tokenised before the model saw your question._\n` });
     }
-    if (isBuildRequest(userMessage) || isSketchRequest(userMessage)) {
+    const route = routeMessage(userMessage);
+    if (route === 'workflow') {
       const domain = extractDomain(userMessage);
       provider.reset();
       if (mode === 'sketch') {
@@ -310,6 +304,11 @@ async function handleMessage(userMessage: string, mode: 'sketch' | 'build' = 'sk
         await runWorkflow(`Building maximum-depth ontology: ${domain}`, buildWorkflow(domain));
       }
       send({ type: 'done', mutated: true });
+    } else if (route === 'agent') {
+      // A request to do something, such as an install from the marketplace or
+      // a slash command's prompt, needs the tools (#470).
+      const mutated = await runTurn(userMessage);
+      send({ type: 'done', mutated });
     } else {
       // Default is question answering over the graph, not ontology authoring.
       const mutated = await answerFromGraph(userMessage);
