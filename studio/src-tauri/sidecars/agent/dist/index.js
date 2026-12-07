@@ -13360,6 +13360,46 @@ function extractDomain(msg) {
   return msg.replace(/^(build|create|make|generate|sketch)\s+(an?\s+)?ontology\s*/i, "").trim() || msg;
 }
 
+// routing.ts
+var MUTATION_TOOLS = /* @__PURE__ */ new Set([
+  "onto_load",
+  "onto_clear",
+  "onto_apply",
+  "onto_reason",
+  "onto_rollback",
+  "onto_ingest",
+  "onto_extend",
+  "onto_import",
+  "onto_pull",
+  "onto_enrich",
+  "onto_marketplace"
+]);
+var ACTION_VERBS = /* @__PURE__ */ new Set([
+  "run",
+  "validate",
+  "lint",
+  "reason",
+  "enforce",
+  "query",
+  "expand",
+  "save",
+  "export",
+  "load",
+  "import",
+  "ingest",
+  "clear",
+  "install",
+  "search"
+]);
+var NAMES_A_TOOL = /\bonto_[a-z_]+|\bmarketplace\b/i;
+function routeMessage(message) {
+  const firstWord = message.trim().toLowerCase().match(/^(?:please\s+)?([a-z]+)/)?.[1];
+  if (firstWord && ACTION_VERBS.has(firstWord)) return "agent";
+  if (isBuildRequest(message) || isSketchRequest(message)) return "workflow";
+  if (NAMES_A_TOOL.test(message)) return "agent";
+  return "answer";
+}
+
 // index.ts
 var ENGINE_PORT = process.env.OPEN_ONTOLOGIES_STUDIO_PORT ?? "8137";
 var ENGINE_URL = process.env.ONTO_ENGINE_URL ?? `http://127.0.0.1:${ENGINE_PORT}/mcp`;
@@ -13372,18 +13412,6 @@ When asked to build an ontology you will receive step-by-step instructions. Foll
 
 After any onto_load, call onto_stats to verify what was loaded.
 After all loads are done, call onto_save with path "~/.open-ontologies/studio-live.ttl".`;
-var MUTATION_TOOLS = /* @__PURE__ */ new Set([
-  "onto_load",
-  "onto_clear",
-  "onto_apply",
-  "onto_reason",
-  "onto_rollback",
-  "onto_ingest",
-  "onto_extend",
-  "onto_import",
-  "onto_pull",
-  "onto_enrich"
-]);
 function sleep2(ms) {
   return new Promise((resolve4) => setTimeout(resolve4, ms));
 }
@@ -13563,7 +13591,8 @@ async function handleMessage(userMessage, mode = "sketch") {
 `
       });
     }
-    if (isBuildRequest(userMessage) || isSketchRequest(userMessage)) {
+    const route = routeMessage(userMessage);
+    if (route === "workflow") {
       const domain = extractDomain(userMessage);
       provider.reset();
       if (mode === "sketch") {
@@ -13572,6 +13601,9 @@ async function handleMessage(userMessage, mode = "sketch") {
         await runWorkflow(`Building maximum-depth ontology: ${domain}`, buildWorkflow(domain));
       }
       send({ type: "done", mutated: true });
+    } else if (route === "agent") {
+      const mutated = await runTurn(userMessage);
+      send({ type: "done", mutated });
     } else {
       const mutated = await answerFromGraph(userMessage);
       send({ type: "done", mutated });

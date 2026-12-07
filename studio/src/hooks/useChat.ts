@@ -120,7 +120,8 @@ listen<string>('agent-message', (event) => {
     }
 
     const MUTATION_TOOLS = ['onto_load', 'onto_clear', 'onto_apply', 'onto_reason',
-      'onto_rollback', 'onto_ingest', 'onto_extend', 'onto_import', 'onto_pull', 'onto_enrich'];
+      'onto_rollback', 'onto_ingest', 'onto_extend', 'onto_import', 'onto_pull', 'onto_enrich',
+      'onto_marketplace'];
     const isMutation = (tool: string) => MUTATION_TOOLS.some(t => tool === t || tool.endsWith(`__${t}`));
 
     const triggerGraphRefresh = (delay = 1000) => setTimeout(notifyGraphChanged, delay);
