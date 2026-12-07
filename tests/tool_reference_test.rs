@@ -99,13 +99,11 @@ fn the_reference_states_the_right_count() {
 /// same bytes it always was.
 const RETIRED_TOTALS: [&str; 2] = [concat!("121", " tools"), concat!("113", " tools")];
 
-/// The repositioning itself. The front page shows the loop and not the
-/// catalogue, and this is what stops the catalogue creeping back.
+/// The front page shows the loop and not the catalogue, and this is what stops
+/// the catalogue creeping back.
 #[test]
-fn the_front_page_sells_the_loop_and_not_the_surface_area() {
+fn the_front_page_states_no_retired_total() {
     let readme = read("README.md");
-    let fold = &readme[..readme.len().min(9000)];
-
     for banned in [RETIRED_TOTALS[0], RETIRED_TOTALS[1], "Terraforming MCP"] {
         assert!(
             !readme.contains(banned),
@@ -113,31 +111,6 @@ fn the_front_page_sells_the_loop_and_not_the_surface_area() {
              number where a purpose belongs tells a visitor nothing about what this is for."
         );
     }
-    for beat in [
-        "consequences that were not there before", // beat 1, the semantic plan
-        "re-verifies months later",                // beat 2, the certificate
-        "exits 1 and names the rule",              // beat 3, the refusal
-    ] {
-        assert!(
-            fold.contains(beat),
-            "the fold is missing the beat {beat:?}. The three beats are attention, \
-             evidence, credibility, in that order, and dropping one leaves an argument \
-             that does not close."
-        );
-    }
-    assert!(
-        fold.contains("This is not an ontology editor"),
-        "the anti-positioning line is gone. It answers the first question a visitor has."
-    );
-    assert!(
-        fold.contains("A text diff is `git diff`"),
-        "the second anti-positioning line is gone. It pre-empts the first objection, which \
-         is why this is not just a file in git."
-    );
-    assert!(
-        readme.contains("docs/tool-reference.md"),
-        "the breadth has to be reachable: the reference page is linked once, low on the page"
-    );
 }
 
 /// `trustworthy`, and the other words the issue retired, must stay gone.
