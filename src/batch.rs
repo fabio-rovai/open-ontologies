@@ -21,6 +21,9 @@ pub struct BatchRunner {
     /// True when the daemon runs this batch for a client, in the one process
     /// that serves every client. See [`BatchRunner::in_daemon`].
     in_daemon: bool,
+    /// The ohi catalogue for `marketplace search` and ohi installs. `None` is
+    /// ohi.dev, or the mirror in the environment; a test passes its own.
+    ohi: Option<crate::ohi_source::Ohi>,
 }
 
 /// A parsed batch command with its arguments.
@@ -32,7 +35,14 @@ struct BatchCmd {
 
 impl BatchRunner {
     pub fn new(db: StateDb, graph: Arc<GraphStore>, pretty: bool) -> Self {
-        Self { db, graph, pretty, human: false, in_daemon: false }
+        Self { db, graph, pretty, human: false, in_daemon: false, ohi: None }
+    }
+
+    /// Use this ohi catalogue instead of the environment's. Tests hand it a
+    /// catalogue that serves forged files.
+    pub fn with_ohi(mut self, ohi: crate::ohi_source::Ohi) -> Self {
+        self.ohi = Some(ohi);
+        self
     }
 
     /// Mark the runner as the daemon's, which serves every client from one
@@ -1436,9 +1446,17 @@ impl BatchRunner {
         use crate::marketplace;
         let action = match args.first() {
             Some(a) => a.as_str(),
-            None => return json!({"error": "marketplace requires 'list' or 'install'"}),
+            None => return json!({"error": "marketplace requires 'list', 'search' or 'install'"}),
         };
         match action {
+            "search" => {
+                let query = Self::flag_value(args, "--query").unwrap_or_default();
+                let domain = Self::flag_value(args, "--domain");
+                match marketplace::search_in(self.ohi.as_ref(), &query, domain.as_deref()).await {
+                    Ok(v) => v,
+                    Err(e) => json!({"error": e}),
+                }
+            }
             "list" => {
                 let domain = Self::flag_value(args, "--domain");
                 let (items, community_error) = marketplace::cli_list(domain.as_deref()).await;
@@ -1453,15 +1471,11 @@ impl BatchRunner {
                     Some(id) => id,
                     None => return json!({"error": "marketplace install requires --id"}),
                 };
-                let pack = match marketplace::cli_resolve(&id).await {
+                let pack = match marketplace::resolve_in(self.ohi.as_ref(), &id).await {
                     Ok(p) => p,
                     Err(e) => return json!({"error": e}),
                 };
-                let content = match crate::graph::GraphStore::fetch_url(&pack.url).await {
-                    Ok(c) => c,
-                    Err(e) => return json!({"error": e.to_string()}),
-                };
-                match self.graph.load_content_with_base(&content, pack.format, Some(&pack.url)) {
+                match marketplace::install_into(&self.graph, &pack).await {
                     Ok(count) => {
                         let stats = self.graph.get_stats().unwrap_or_default();
                         json!({
@@ -1470,12 +1484,13 @@ impl BatchRunner {
                             "name": pack.name,
                             "triples_loaded": count,
                             "stats": serde_json::from_str::<serde_json::Value>(&stats).unwrap_or_default(),
+                            "ohi": pack.ohi.as_ref().map(|f| f.json()),
                         })
                     }
-                    Err(e) => json!({"error": format!("Parse error: {}", e)}),
+                    Err(e) => json!({"error": e}),
                 }
             }
-            _ => json!({"error": format!("Unknown marketplace action: '{}'. Use 'list' or 'install'.", action)}),
+            _ => json!({"error": format!("Unknown marketplace action: '{}'. Use 'list', 'search' or 'install'.", action)}),
         }
     }
 

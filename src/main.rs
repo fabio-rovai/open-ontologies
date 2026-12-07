@@ -487,14 +487,18 @@ enum Commands {
     },
     /// Browse and install standard ontologies from marketplace
     Marketplace {
-        /// Action: "list" or "install"
+        /// Action: "list", "search" (ohi releases) or "install"
         action: String,
-        /// Ontology ID (for install)
+        /// Ontology ID (for install): a curated or community ID, or an ohi
+        /// reference such as w3c/prov-o@2013
         #[arg(long)]
         id: Option<String>,
-        /// Filter by domain (for list)
+        /// Filter by domain (for list), or by ohi domain id (for search)
         #[arg(long)]
         domain: Option<String>,
+        /// Words to search ohi for (for search)
+        #[arg(long)]
+        query: Option<String>,
     },
     /// Resolve and load owl:imports chain
     ImportOwl {
@@ -1547,7 +1551,7 @@ impl Commands {
                 }
                 cmd("lock", a)
             }
-            Commands::Marketplace { action, id, domain } => {
+            Commands::Marketplace { action, id, domain, query } => {
                 let mut a = vec![action.clone()];
                 if let Some(i) = id {
                     a.push("--id".into());
@@ -1556,6 +1560,10 @@ impl Commands {
                 if let Some(d) = domain {
                     a.push("--domain".into());
                     a.push(d.clone());
+                }
+                if let Some(q) = query {
+                    a.push("--query".into());
+                    a.push(q.clone());
                 }
                 cmd("marketplace", a)
             }
@@ -3355,9 +3363,23 @@ async fn async_main() -> anyhow::Result<()> {
         }
 
         // ─── Remote ─────────────────────────────────────────────────
-        Commands::Marketplace { action, id, domain } => {
+        Commands::Marketplace { action, id, domain, query } => {
             use open_ontologies::marketplace;
             match action.as_str() {
+                "search" => {
+                    match marketplace::cli_search(
+                        query.as_deref().unwrap_or_default(),
+                        domain.as_deref(),
+                    )
+                    .await
+                    {
+                        Ok(v) => output_json(&v, cli.pretty),
+                        Err(e) => {
+                            output_json(&serde_json::json!({"error": e}), cli.pretty);
+                            std::process::exit(1);
+                        }
+                    }
+                }
                 "list" => {
                     let (items, community_error) =
                         marketplace::cli_list(domain.as_deref()).await;
@@ -3383,11 +3405,11 @@ async fn async_main() -> anyhow::Result<()> {
                             std::process::exit(1);
                         }
                     };
-                    let (entry_id, entry_name, entry_url, entry_format) =
-                        (pack.id, pack.name, pack.url, pack.format);
                     let (_db, graph) = setup(&cli.data_dir)?;
-                    let content = GraphStore::fetch_url(&entry_url).await?;
-                    match graph.load_content_with_base(&content, entry_format, Some(&entry_url)) {
+                    let installed = marketplace::install_into(&graph, &pack).await;
+                    let ohi = pack.ohi.as_ref().map(|f| f.json());
+                    let (entry_id, entry_name, entry_url) = (pack.id, pack.name, pack.url);
+                    match installed {
                         Ok(count) => {
                             let stats = graph.get_stats().unwrap_or_default();
                             let stats_v = serde_json::from_str::<serde_json::Value>(&stats)
@@ -3430,21 +3452,19 @@ async fn async_main() -> anyhow::Result<()> {
                                     "name": entry_name,
                                     "triples_loaded": count,
                                     "stats": stats_v,
+                                    "ohi": ohi,
                                 }),
                                 cli.pretty,
                             );
                         }
                         Err(e) => {
-                            output_json(
-                                &serde_json::json!({"error": format!("Parse error: {}", e)}),
-                                cli.pretty,
-                            );
+                            output_json(&serde_json::json!({"error": e}), cli.pretty);
                             std::process::exit(1);
                         }
                     }
                 }
                 _ => {
-                    eprintln!("Unknown action: '{}'. Use 'list' or 'install'.", action);
+                    eprintln!("Unknown action: '{}'. Use 'list', 'search' or 'install'.", action);
                     std::process::exit(1);
                 }
             }
@@ -4663,7 +4683,7 @@ mod proxy_serialization_tests {
             Commands::MonitorClear,
             Commands::Drift { file_a: "a.ttl".into(), file_b: "b.ttl".into() },
             Commands::Lock { iris: vec!["http://example.org/A".into()], reason: None },
-            Commands::Marketplace { action: "list".into(), id: None, domain: None },
+            Commands::Marketplace { action: "list".into(), id: None, domain: None, query: None },
             Commands::Preserve {
                 projection: Some("p.ttl".into()),
                 projection_graph: None,

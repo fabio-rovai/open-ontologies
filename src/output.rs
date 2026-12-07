@@ -511,17 +511,68 @@ fn render_marketplace(v: &Value) -> String {
         }
         return out;
     }
+    if let Some(hits) = v.get("hits").and_then(Value::as_array) {
+        return render_ohi_search(v, hits);
+    }
     if v.get("installed").is_some() {
         let stats = &v["stats"];
-        return format!(
+        let mut out = format!(
             "Installed \"{}\": {} triple(s) loaded ({} classes, {} properties).",
             text(&v["name"]),
             text(&v["triples_loaded"]),
             text(&stats["classes"]),
             text(&stats["properties"])
         );
+        if let Some(ohi) = v.get("ohi").filter(|o| o.is_object()) {
+            out.push_str(&format!(
+                "\nohi release {}, file {} ({}), sha256 {} matches the release metadata.",
+                printable(&ohi["reference"]),
+                printable(&ohi["file"]),
+                printable(&ohi["format"]),
+                printable(&ohi["sha256"])
+            ));
+            if ohi.get("pin").is_some_and(Value::is_string) {
+                out.push_str(&format!(
+                    "\nTo load exactly this file again, install {}.",
+                    printable(&ohi["pin"])
+                ));
+            }
+        }
+        return out;
     }
     unrendered(Some("marketplace"), v)
+}
+
+/// [`text`] without control characters, for strings from the ohi catalogue,
+/// which nobody here reviews: an escape sequence in a title would otherwise
+/// reach the terminal as a command.
+fn printable(v: &Value) -> String {
+    text(v).chars().filter(|c| !c.is_control()).collect()
+}
+
+/// `marketplace search`: one ohi release per line, with the reference that
+/// `marketplace install --id` takes.
+fn render_ohi_search(v: &Value, hits: &[Value]) -> String {
+    if hits.is_empty() {
+        return "No ohi releases found.".into();
+    }
+    let mut out = format!(
+        "{} of {} ohi release(s):\n",
+        hits.len(),
+        text(&v["total"])
+    );
+    for h in hits {
+        let mut line = format!("  {:30} {}", printable(&h["id"]), printable(&h["name"]));
+        if h.get("installable").and_then(Value::as_bool) == Some(false) {
+            line.push_str("  (no OWL file to install)");
+        }
+        out.push_str(&line);
+        out.push('\n');
+    }
+    if v.get("search_cutoff").and_then(Value::as_bool) == Some(true) {
+        out.push_str("The search stopped early, so the list may be incomplete.\n");
+    }
+    out.trim_end().into()
 }
 
 fn render_import_owl(v: &Value) -> String {
@@ -1674,5 +1725,92 @@ mod tests {
             applied.contains("Overrode the lock on 1 changed term(s):\n  urn:case#A (production)"),
             "got: {applied}"
         );
+    }
+
+    #[test]
+    fn an_ohi_search_lists_the_references_install_takes() {
+        let rendered = render(
+            "marketplace",
+            json!({
+                "count": 2, "total": 41, "search_cutoff": false,
+                "hits": [
+                    {"id": "w3c/prov-o@2013", "name": "PROV-O", "installable": true},
+                    {"id": "w3c/prov-dm@2013", "name": "PROV-DM", "installable": false},
+                ],
+            }),
+        );
+        assert!(rendered.starts_with("2 of 41 ohi release(s):"), "got: {rendered}");
+        assert!(rendered.contains("w3c/prov-o@2013"), "got: {rendered}");
+        assert!(
+            rendered.contains("PROV-DM  (no OWL file to install)"),
+            "got: {rendered}"
+        );
+        assert!(!rendered.contains("stopped early"), "got: {rendered}");
+
+        let cut = render(
+            "marketplace",
+            json!({"count": 1, "total": 9, "search_cutoff": true,
+                   "hits": [{"id": "a/b@1", "name": "B", "installable": true}]}),
+        );
+        assert!(cut.contains("The search stopped early"), "got: {cut}");
+        assert_eq!(
+            render("marketplace", json!({"count": 0, "total": 0, "hits": []})),
+            "No ohi releases found."
+        );
+    }
+
+    /// ohi titles and file names come from a catalogue nobody here reviews, so
+    /// an escape sequence in one would reach the terminal as a command. They
+    /// are printed without their control characters.
+    #[test]
+    fn ohi_strings_reach_the_terminal_without_control_characters() {
+        let search = render(
+            "marketplace",
+            json!({
+                "count": 1, "total": 1, "search_cutoff": false,
+                "hits": [{"id": "w3c/x@1\u{1b}]0;owned\u{7}", "name": "X\u{1b}[2J\r\u{9b}31mY",
+                          "installable": true}],
+            }),
+        );
+        assert!(!search.chars().any(|c| c.is_control() && c != '\n'), "got: {search:?}");
+        assert!(search.contains("w3c/x@1]0;owned") && search.contains("X[2J31mY"), "got: {search:?}");
+
+        let install = render(
+            "marketplace",
+            json!({
+                "ok": true, "installed": "w3c/x@1", "name": "X", "triples_loaded": 1,
+                "stats": {"classes": 1, "properties": 1},
+                "ohi": {"reference": "w3c/x@1\u{1b}[31m", "format": "owl-turtle",
+                        "file": "https://api.ohi.dev/files/packages/w3c/x/1/x.ttl\u{1b}[0m",
+                        "sha256": "ab12", "pin": "w3c/x@1-no-revision"},
+            }),
+        );
+        assert!(!install.chars().any(|c| c.is_control() && c != '\n'), "got: {install:?}");
+    }
+
+    #[test]
+    fn an_ohi_install_names_the_release_file_and_its_hash() {
+        let rendered = render(
+            "marketplace",
+            json!({
+                "ok": true, "installed": "w3c/prov-o@2013", "name": "PROV-O",
+                "triples_loaded": 1146, "stats": {"classes": 31, "properties": 50},
+                "ohi": {"reference": "w3c/prov-o@2013", "format": "owl-turtle",
+                        "file": "https://api.ohi.dev/files/packages/w3c/prov-o/2013/prov-o.ttl",
+                        "sha256": "ab12"},
+            }),
+        );
+        assert!(rendered.starts_with("Installed \"PROV-O\": 1146 triple(s)"), "got: {rendered}");
+        assert!(
+            rendered.contains("ohi release w3c/prov-o@2013, file https://api.ohi.dev/files/packages/w3c/prov-o/2013/prov-o.ttl (owl-turtle), sha256 ab12 matches the release metadata."),
+            "got: {rendered}"
+        );
+        // A curated install says nothing about ohi.
+        let curated = render(
+            "marketplace",
+            json!({"ok": true, "installed": "foaf", "name": "FOAF", "triples_loaded": 3,
+                   "stats": {"classes": 1, "properties": 1}, "ohi": null}),
+        );
+        assert!(!curated.contains("ohi"), "got: {curated}");
     }
 }

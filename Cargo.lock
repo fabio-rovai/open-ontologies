@@ -2721,6 +2721,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ohi-sdk"
+version = "0.18.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f35548c7680cae692a87478cffa187db0b73d5db0dece3c83cdcffed57ffd083"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2770,6 +2780,7 @@ dependencies = [
  "duckdb",
  "instant-distance",
  "libc",
+ "ohi-sdk",
  "oxigraph",
  "parquet",
  "proptest",
