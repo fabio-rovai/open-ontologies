@@ -320,6 +320,43 @@ All notable changes to Open Ontologies are documented here.
   compile time. It now looks beside its own executable first, which is where
   `tauri build` puts it.
 
+- **Studio's chat runs the tools for a request to act and for every slash
+  command** (#470). Only a request to build or sketch an ontology reached the
+  tools. Everything else was answered from the loaded graph with no tools, so
+  "install prov-o from the marketplace" never called `onto_marketplace`, and
+  `/validate`, `/reason`, `/enforce`, `/query`, `/stats`, `/save` and
+  `/expand` got an answer about the graph instead of running. A message now
+  goes to the agent loop, with tools, when it starts with a verb that names an
+  engine action (`run`, `validate`, `install`, `search` and eleven others, in
+  the agent's `routing.ts`) or names a tool or the marketplace; questions stay
+  on question answering. The verb is read before the build test, so `/expand`
+  with a topic that contains a build word, such as "buildings", no longer
+  starts a build workflow, which clears the graph first. A command typed and
+  sent as is (`/validate`) is replaced by the prompt that picking it fills in.
+  `onto_marketplace` joins `MUTATION_TOOLS` in the agent and in `useChat.ts`,
+  so the tree and the status bar reload after an install. The new
+  `slash-commands.test.ts` sends every slash command's prompt through the
+  agent's rule, and `routing.test.ts` covers free text and questions; 30 of
+  the new tests fail without the fix.
+
+- **Studio's chat works with hosted OpenAI-compatible APIs such as Gemini.**
+  The OpenAI-compatible provider sent `chat_template_kwargs` with every
+  request. Only Qwen-family servers read it, and Gemini's endpoint refuses any
+  request that carries it with HTTP 400 ("Unknown name chat_template_kwargs"),
+  so the chat failed on the first message. The key is now sent only when the
+  base URL's host is `localhost`, `127.0.0.1` or `[::1]`, where those servers
+  run. `openai-provider.test.ts` checks both cases; the hosted case fails
+  without the fix. The rebuilt `dist/index.js` also drops `displayModel`,
+  which the source lost in 8d2a60b.
+
+- **A Studio panel that calls the engine before the MCP session is open
+  retries instead of showing an error.** The engine answers such a call with
+  "Bad Request: Session ID is required", and `mcp-client.ts` only retried on
+  "Session not found", so the Findings panel showed "Failed to parse response:
+  Bad Request: Session ID is required" at startup. Both messages now open a
+  session and repeat the call. A new test in `mcp-client.test.ts` fails
+  without the fix.
+
 - **Batch reports failed reasoning and SHACL verdicts through its exit code**
   (#457). Local and daemon-backed runs exit 1 on a reported clash or SHACL
   violation and 2 when SHACL conformance is undetermined. The batch still
