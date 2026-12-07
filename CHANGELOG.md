@@ -315,6 +315,11 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **A built Studio app starts its engine on a machine other than the one that
+  built it** (#463). The app looked for the engine only at paths fixed at
+  compile time. It now looks beside its own executable first, which is where
+  `tauri build` puts it.
+
 - **Batch reports failed reasoning and SHACL verdicts through its exit code**
   (#457). Local and daemon-backed runs exit 1 on a reported clash or SHACL
   violation and 2 when SHACL conformance is undetermined. The batch still
