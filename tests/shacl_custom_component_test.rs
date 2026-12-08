@@ -55,7 +55,8 @@ ex:PersonShape a sh:NodeShape ;
 "#;
 
 /// `optional-001`/`validator-001`: the ASK validator sees `$value`, `$this` and
-/// the component's parameter values; an absent optional parameter is unbound.
+/// the component's parameter values; on a node shape `$value` is the focus node.
+/// An absent optional parameter is unbound, so `COALESCE` sees its default.
 #[test]
 fn ask_component_binds_parameters_and_optional_parameter() {
     let r = validate("ask", ASK_DATA, ASK_SHAPES);
