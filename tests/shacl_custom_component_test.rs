@@ -114,3 +114,260 @@ fn select_component_reports_one_result_per_row() {
         "http://ex.org/LanguageComponent"
     );
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A component that is not evaluated is recorded, never silently passed.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const NESTED_PARAM_DATA: &str = r#"
+@prefix ex: <http://ex.org/> .
+ex:alice a ex:Person ; ex:address ex:addr .
+ex:addr ex:label "Paris"@fr .
+"#;
+
+/// A parameter carried by a nested `sh:property` shape is not reached: the
+/// nested walk evaluates Core constraints only. Before this it was neither
+/// evaluated nor recorded, so a component that never ran answered clean.
+#[test]
+fn a_nested_property_shape_parameter_is_recorded_not_passed() {
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:LanguageComponent a sh:ConstraintComponent ;
+  sh:parameter [ sh:path ex:lang ] ;
+  sh:propertyValidator [
+    a sh:SPARQLSelectValidator ;
+    sh:select "SELECT DISTINCT $this ?value WHERE { $this $PATH ?value . FILTER (!langMatches(lang(?value), $lang)) }"
+  ] .
+ex:PersonShape a sh:NodeShape ;
+  sh:targetClass ex:Person ;
+  sh:property [
+    sh:path ex:address ;
+    sh:property ex:NestedLabelShape
+  ] .
+ex:NestedLabelShape sh:path ex:label ; ex:lang "en" .
+"#;
+    let r = validate("nested-param", NESTED_PARAM_DATA, shapes);
+    assert!(
+        r["conforms"].is_null(),
+        "an unevaluated nested custom component must not answer true: {r}"
+    );
+    let skipped = r["skipped_constraints"]
+        .as_array()
+        .expect("skipped_constraints array");
+    assert!(
+        skipped.iter().any(|s| {
+            // The entry names the nested shape that carries the parameter, not
+            // the outer property shape the caller walked from.
+            s["shape"] == "http://ex.org/NestedLabelShape"
+                && s["constraint"] == "custom"
+                && s["reason"]
+                    .as_str()
+                    .is_some_and(|m| m.contains("http://ex.org/lang"))
+        }),
+        "the skipped entry must name the nested shape and the parameter it could not evaluate: {r}"
+    );
+}
+
+const NODE_ASK_BIND_DATA: &str = r#"
+@prefix ex: <http://ex.org/> .
+ex:alice a ex:Person .
+"#;
+
+/// `sparql/pre-binding/unsupported-sparql-006`: `BIND (true AS ?value)` in a
+/// node-shape ASK validator reassigns a variable the engine pre-binds, which
+/// SHACL Appendix A forbids. It used to be executed, so the fixture answered
+/// `conforms:false` instead of the `sht:Failure` it declares.
+#[test]
+fn a_node_ask_that_reassigns_the_pre_bound_value_is_recorded() {
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:LanguageComponent a sh:ConstraintComponent ;
+  sh:parameter [ sh:path ex:lang ] ;
+  sh:validator [
+    a sh:SPARQLAskValidator ;
+    sh:ask "ASK { BIND (true AS ?value) . FILTER (isLiteral(?value) && langMatches(lang(?value), $lang)) }"
+  ] .
+ex:PersonShape a sh:NodeShape ;
+  sh:targetClass ex:Person ;
+  ex:lang "en" .
+"#;
+    let r = validate("node-ask-bind", NODE_ASK_BIND_DATA, shapes);
+    assert!(
+        r["conforms"].is_null(),
+        "the pre-bound ?value cannot be reassigned, so the component cannot run: {r}"
+    );
+    let skipped = r["skipped_constraints"]
+        .as_array()
+        .expect("skipped_constraints array");
+    assert!(
+        skipped.iter().any(|s| {
+            s["reason"].as_str().is_some_and(|m| {
+                m.contains("?value") && m.contains("pre-bound")
+            })
+        }),
+        "the skipped entry must name the pre-binding construct and variable: {r}"
+    );
+}
+
+/// A `sh:propertyValidator` that carries only `sh:ask` is a partial validator:
+/// the engine cannot run it and must say so rather than call it clean.
+#[test]
+fn a_property_validator_without_select_is_recorded() {
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:LanguageComponent a sh:ConstraintComponent ;
+  sh:parameter [ sh:path ex:lang ] ;
+  sh:propertyValidator [
+    a sh:SPARQLAskValidator ;
+    sh:ask "ASK { $this $PATH ?value . FILTER (!langMatches(lang(?value), $lang)) }"
+  ] .
+ex:CountryShape a sh:NodeShape ;
+  sh:targetClass ex:Country ;
+  sh:property [ sh:path ex:label ; ex:lang "en" ] .
+"#;
+    let r = validate("property-validator-no-select", SELECT_DATA, shapes);
+    assert!(
+        r["conforms"].is_null(),
+        "a propertyValidator with no sh:select is not evaluated, so no verdict: {r}"
+    );
+    let skipped = r["skipped_constraints"]
+        .as_array()
+        .expect("skipped_constraints array");
+    assert!(
+        skipped.iter().any(|s| {
+            s["constraint"] == "custom"
+                && s["reason"]
+                    .as_str()
+                    .is_some_and(|m| m.contains("no sh:select"))
+        }),
+        "the skipped entry must say the validator has no sh:select: {r}"
+    );
+}
+
+/// Two targeted shapes share one property shape whose path cannot be
+/// translated. The custom pass visits that shape once per target; the skip is
+/// recorded once, not once per visit.
+#[test]
+fn an_unsupported_path_is_recorded_once_per_shape() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:alice a ex:Person .
+ex:bob a ex:Person .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:LanguageComponent a sh:ConstraintComponent ;
+  sh:parameter [ sh:path ex:lang ] ;
+  sh:propertyValidator [
+    a sh:SPARQLSelectValidator ;
+    sh:select "SELECT DISTINCT $this ?value WHERE { $this $PATH ?value . FILTER (!langMatches(lang(?value), $lang)) }"
+  ] .
+ex:BadPathShape
+  sh:path [ sh:inversePath ex:q ; sh:oneOrMorePath ex:r ] ;
+  ex:lang "en" .
+ex:ShapeA a sh:NodeShape ; sh:targetNode ex:alice ; sh:property ex:BadPathShape .
+ex:ShapeB a sh:NodeShape ; sh:targetNode ex:bob ; sh:property ex:BadPathShape .
+"#;
+    let r = validate("unsupported-path-once", data, shapes);
+    assert!(r["conforms"].is_null(), "the path was not evaluated: {r}");
+    let skipped = r["skipped_constraints"]
+        .as_array()
+        .expect("skipped_constraints array");
+    let count = skipped
+        .iter()
+        .filter(|s| {
+            s["shape"] == "http://ex.org/BadPathShape"
+                && s["reason"]
+                    .as_str()
+                    .is_some_and(|m| m.starts_with("unsupported property path"))
+        })
+        .count();
+    assert_eq!(
+        count, 1,
+        "one shape that cannot be evaluated is recorded once: {r}"
+    );
+}
+
+/// A shape that supplies some but not all of a component's mandatory
+/// parameters looks like an attempt to use it, so the missing value is
+/// recorded instead of read as "this component does not apply".
+#[test]
+fn a_missing_mandatory_parameter_is_recorded() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:alice a ex:Person .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:PairComponent a sh:ConstraintComponent ;
+  sh:parameter [ sh:path ex:first ] ;
+  sh:parameter [ sh:path ex:second ] ;
+  sh:validator [
+    a sh:SPARQLAskValidator ;
+    sh:ask "ASK { FILTER (STRLEN($first) > 0 && STRLEN($second) > 0) }"
+  ] .
+ex:PersonShape a sh:NodeShape ;
+  sh:targetClass ex:Person ;
+  ex:first "a" .
+"#;
+    let r = validate("missing-mandatory", data, shapes);
+    assert!(
+        r["conforms"].is_null(),
+        "the component could not be instantiated, so no verdict: {r}"
+    );
+    let skipped = r["skipped_constraints"]
+        .as_array()
+        .expect("skipped_constraints array");
+    assert!(
+        skipped.iter().any(|s| {
+            s["constraint"] == "custom"
+                && s["reason"].as_str().is_some_and(|m| {
+                    m.contains("requires a value for parameter http://ex.org/second")
+                })
+        }),
+        "the skipped entry must name the missing parameter: {r}"
+    );
+}
+
+/// The `sparql/pre-binding/unsupported-sparql-006` fixture shape: a component
+/// declares only `sh:validator` (ASK), used on a property shape. The form is
+/// not implemented, and the ASK also reassigns the pre-bound `?value`, so the
+/// reason must name that construct, not only the missing validator form.
+#[test]
+fn a_property_shape_validator_ask_that_reassigns_value_is_named() {
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:LanguageComponent a sh:ConstraintComponent ;
+  sh:parameter [ sh:path ex:lang ] ;
+  sh:validator [
+    a sh:SPARQLAskValidator ;
+    sh:ask "ASK { BIND (true AS ?value) . FILTER (isLiteral(?value) && langMatches(lang(?value), $lang)) }"
+  ] .
+ex:CountryShape a sh:NodeShape ;
+  sh:targetClass ex:Country ;
+  sh:property [ sh:path ex:label ; ex:lang "en" ] .
+"#;
+    let r = validate("property-validator-ask-bind", SELECT_DATA, shapes);
+    assert!(
+        r["conforms"].is_null(),
+        "the component cannot be evaluated, so no verdict: {r}"
+    );
+    let skipped = r["skipped_constraints"]
+        .as_array()
+        .expect("skipped_constraints array");
+    assert!(
+        skipped.iter().any(|s| {
+            s["reason"].as_str().is_some_and(|m| {
+                m.contains("no sh:propertyValidator")
+                    && m.contains("assigning to ?value")
+            })
+        }),
+        "the reason must name the missing validator form and the pre-binding: {r}"
+    );
+}
