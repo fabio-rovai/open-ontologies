@@ -4,6 +4,39 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **SHACL-SPARQL custom constraint components are evaluated.** A component is
+  any `rdfs:subClassOf* sh:ConstraintComponent`; its `sh:parameter` paths name
+  the variables (`ex:lang` becomes `$lang`), and `sh:optional true` makes a
+  parameter optional. A node shape's `sh:validator` ASK runs once per focus
+  node and a false answer is a violation; a property shape's
+  `sh:propertyValidator` SELECT runs once per focus node and every row is a
+  result with `$this` as the focus, `$PATH` substituted through the parsed
+  query, and `?value` as the value. `optional-001`,
+  `propertyValidator-select-001` and `validator-001` now PASS, so the
+  12-case `sparql/component` group moves from 77 PASS / 9 FAIL to 80 PASS /
+  5 FAIL. The whole-stack column is FAIL 11 → 5 and UNDETERMINED 34 → 35,
+  because `sparql/pre-binding/unsupported-sparql-006` is now correctly
+  undetermined rather than a wrong FAIL answer. The pass walks a target
+  shape's direct `sh:property` shapes only: a custom component on a nested
+  property shape (depth ≥ 2) is still not evaluated, and that is now recorded
+  in `skipped_constraints` — naming the parameter — instead of passing
+  silently.
+
+- **SHACL: a property shape's nested `sh:property` is evaluated, not silently
+  skipped.** `core/property/property-001` and
+  `core/validation-reports/shared` answered `conforms: true` with an empty
+  `skipped_constraints` because the property loop never walked a property
+  shape's own `sh:property`. The nested shape's value nodes are now its focus
+  nodes, and nested `sh:class` results carry the nested shape's focus, path,
+  value and source shape (preserving the W3C multiset: two root nodes that
+  reach the same value produce two results). Any other nested constraint is
+  named in `skipped_constraints` and forces `conforms: null`, and a chain
+  deeper than 8 is recorded rather than followed. On the W3C SHACL suite this
+  moves 75 PASS / 11 FAIL to 77 PASS / 9 FAIL; the remaining 9 failures are
+  the custom-component, pre-binding and unsupported-SPARQL groups.
+
 ### Added
 
 - **`onto_marketplace` can search and install versioned releases from

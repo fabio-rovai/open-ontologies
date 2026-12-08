@@ -1606,6 +1606,23 @@ impl GraphStore {
         }
     }
 
+    /// Run an ASK over exactly the graphs a scope names, under the same
+    /// dataset and ledger rules as
+    /// [`sparql_select_scoped`](Self::sparql_select_scoped).
+    ///
+    /// SHACL-SPARQL reads an ASK validator's `false` as a violation, so the
+    /// answer has to come from the scoped dataset and not from the raw store.
+    pub fn sparql_ask_scoped(&self, query: &str, scope: &ReadScope) -> anyhow::Result<bool> {
+        let store = &self.store;
+        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        scope.apply(prepared.dataset_mut())?;
+        self.hide_ledger(prepared.dataset_mut())?;
+        let QueryResults::Boolean(value) = prepared.on_store(store).execute()? else {
+            anyhow::bail!("a scoped ASK needs an ASK query");
+        };
+        Ok(value)
+    }
+
     /// [`sparql_select_union_prebound`](Self::sparql_select_union_prebound),
     /// restricted to the graphs a scope names.
     pub fn sparql_select_scoped_prebound(
