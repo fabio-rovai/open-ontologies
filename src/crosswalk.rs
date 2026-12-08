@@ -69,7 +69,7 @@
 //! # What is NOT checked, and is said rather than hidden
 //!
 //! This is not a proof. The comparison is over NAMED superclasses entailed by
-//! this engine's OWL 2 RL rule table, which is 29 of the profile's 78 rules,
+//! this engine's OWL 2 RL rule table, which is 33 of the profile's 78 rules,
 //! and a class whose relationship is expressible only through a construct
 //! those rules do not evaluate contributes nothing to either side. So a
 //! `certified_exact` here means "nothing this engine can see refutes it", not
@@ -401,7 +401,7 @@ pub fn report(rows: &[Certified], gaps: &[Gap]) -> serde_json::Value {
                   comparable, including a term with no hierarchy at all, is \
                   not_refuted_nothing_compared and is NOT certified. A SKOS scheme's hierarchy is \
                   its skos:broader closure. It is NOT a proof: the \
-                  comparison is over 29 of OWL 2 RL's 78 rules, and an axiom no rule fires on \
+                  comparison is over 33 of OWL 2 RL's 78 rules, and an axiom no rule fires on \
                   contributes to neither side. Run onto_dlp_boundary to see which of your \
                   axioms were invisible. No Lean checker has a theorem about SKOS match types, \
                   so nothing here is certified in this repository's sense of that word.",
@@ -557,8 +557,9 @@ pub fn certify_files(
 ///   count. Reasoning here is monotone, so the probe can only add clashes,
 ///   and a higher count is exactly the mapping's contribution.
 ///
-/// The limit travels with the answer: those ten are the rules this engine
-/// LOOKS FOR, out of the seventeen in OWL 2 RL that conclude false. A clean
+/// The limit travels with the answer: these are the rules this engine LOOKS
+/// FOR, fourteen of the seventeen in OWL 2 RL that conclude false
+/// ([`crate::reason::clash_coverage_words`]). A clean
 /// probe is not a proof of compatibility.
 pub fn contradiction_probe(
     source: &Arc<GraphStore>,
@@ -623,6 +624,7 @@ pub fn contradiction_probe(
         "no_contradiction_among_the_rules_this_engine_looks_for"
     };
 
+    let (looked, unlooked) = crate::reason::clash_coverage_words();
     Ok(serde_json::json!({
         "carried": carried.len(),
         "carried_claims": carried,
@@ -638,7 +640,7 @@ pub fn contradiction_probe(
         "verdict": verdict,
         // A contradiction is a finding a script must not walk past.
         "exit_code": if found { 1 } else { 0 },
-        "means": "the target's own axioms, plus the source's entailed subsumptions translated \
+        "means": format!("the target's own axioms, plus the source's entailed subsumptions translated \
                   through the mapping, reasoned together, with one witness individual typed \
                   into every target class that received a carried claim so that a class the \
                   claims make unsatisfiable shows up as a clash. Only clashes the carried \
@@ -646,9 +648,9 @@ pub fn contradiction_probe(
                   reported under target_alone and are not blamed on the mapping. A \
                   contradiction here is a DISAGREEMENT and not a granularity gap: either the \
                   mapping row is wrong or the two ontologies encode incompatible claims, and a \
-                  person has to decide which. A clean probe is NOT proof of compatibility: ten \
+                  person has to decide which. A clean probe is NOT proof of compatibility: {looked} \
                   of the seventeen OWL 2 RL rules that conclude false are looked for, and \
-                  nothing was checked about the other seven.",
+                  nothing was checked about the other {unlooked}."),
     }))
 }
 

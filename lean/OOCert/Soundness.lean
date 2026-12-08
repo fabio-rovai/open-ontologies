@@ -34,7 +34,7 @@ user-supplied Horn rule in one certificate. Such a certificate is relative to
 those rules, so its entailment relation quantifies over models of `G` that also
 satisfy them, and that is a smaller class. Every per-rule case below reads its
 condition off `Model I G`, which such an interpretation still is, so all
-twenty-nine cases are reused with no change to what any of them proves.
+thirty-three cases are reused with no change to what any of them proves.
 
 The `#guard_msgs` at the end pins the axioms the theorem depends on. If a
 `sorry` ever enters this file, or a `native_decide`, the build fails there.
@@ -209,6 +209,53 @@ theorem checkStep_sound {inG derived : Triple → Bool} {st : Step}
     rw [← e]
     rw [← e] at s
     exact s
+  -- eq-trans and the three eq-rep rules read the same condition as eq-sym and
+  -- nothing else: the sameAs premise makes two denotations equal, and the other
+  -- premise is rewritten along that equality. No new field of `Conditions`.
+  case eqTrans =>
+    rcases premises with _ | ⟨⟨x, sa1, y⟩, _ | ⟨⟨y', sa2, z⟩, _ | _⟩⟩ <;>
+      simp only [decide_eq_true_eq, Bool.false_eq_true] at h
+    obtain ⟨rfl, rfl, rfl, h1, h2, rfl⟩ := h
+    intro I hPI
+    have M : Model I G := hP I hPI
+    have s1 := hk _ h1 I hPI
+    have s2 := hk _ h2 I hPI
+    dsimp only [Interp.sat] at s1 s2 ⊢
+    rw [M.conds.same _ _ s1]
+    exact s2
+  case eqRepS =>
+    rcases premises with _ | ⟨⟨s, sa, s2⟩, _ | ⟨⟨s', p, o⟩, _ | _⟩⟩ <;>
+      simp only [decide_eq_true_eq, Bool.false_eq_true] at h
+    obtain ⟨rfl, rfl, h1, h2, rfl⟩ := h
+    intro I hPI
+    have M : Model I G := hP I hPI
+    have s1 := hk _ h1 I hPI
+    have t := hk _ h2 I hPI
+    dsimp only [Interp.sat] at s1 t ⊢
+    rw [← M.conds.same _ _ s1]
+    exact t
+  case eqRepP =>
+    rcases premises with _ | ⟨⟨p, sa, p2⟩, _ | ⟨⟨s, p', o⟩, _ | _⟩⟩ <;>
+      simp only [decide_eq_true_eq, Bool.false_eq_true] at h
+    obtain ⟨rfl, rfl, h1, h2, rfl⟩ := h
+    intro I hPI
+    have M : Model I G := hP I hPI
+    have s1 := hk _ h1 I hPI
+    have t := hk _ h2 I hPI
+    dsimp only [Interp.sat] at s1 t ⊢
+    rw [← M.conds.same _ _ s1]
+    exact t
+  case eqRepO =>
+    rcases premises with _ | ⟨⟨o, sa, o2⟩, _ | ⟨⟨s, p, o'⟩, _ | _⟩⟩ <;>
+      simp only [decide_eq_true_eq, Bool.false_eq_true] at h
+    obtain ⟨rfl, rfl, h1, h2, rfl⟩ := h
+    intro I hPI
+    have M : Model I G := hP I hPI
+    have s1 := hk _ h1 I hPI
+    have t := hk _ h2 I hPI
+    dsimp only [Interp.sat] at s1 t ⊢
+    rw [← M.conds.same _ _ s1]
+    exact t
   case scmEqc1 =>
     rcases premises with _ | ⟨⟨a, e, b⟩, _ | _⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h

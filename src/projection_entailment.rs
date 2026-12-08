@@ -32,7 +32,7 @@
 //! and a retriever that dropped a triple have opposite fixes, and a tool that
 //! reports both as "not preserved" sends every investigation to the wrong team.
 //! `ungrounded_in_source` does NOT mean the claim is false. RDF entailment is
-//! open-world and this engine covers 29 of OWL 2 RL's 78 rules, so it means
+//! open-world and this engine covers 33 of OWL 2 RL's 78 rules, so it means
 //! "not derivable from `G` under this profile" and nothing stronger.
 //!
 //! # Why membership is decided over the certificate FILES
@@ -424,7 +424,7 @@ pub enum Membership {
     /// Concluded by a line in the derivation file.
     Derived,
     /// In neither. Under this profile and this rule table only; the engine
-    /// covers 29 of OWL 2 RL's 78 rules and this is not "false".
+    /// covers 33 of OWL 2 RL's 78 rules and this is not "false".
     NotDerivable,
 }
 
@@ -905,7 +905,7 @@ pub enum GoalVerdict {
     /// The ENGINE derived it and no checker looked.
     PreservedUnchecked,
     /// Not derivable from `P` under this profile. Bounded by a rule table
-    /// implementing 29 of OWL 2 RL's 78 rules, so it is not "P does not entail
+    /// implementing 33 of OWL 2 RL's 78 rules, so it is not "P does not entail
     /// q".
     LostUnderProfileUnchecked,
     /// Neither certificate has it. The source does not derive it either, so
@@ -988,7 +988,7 @@ impl GoalVerdict {
                  layer exists to stop being trusted",
             GoalVerdict::LostUnderProfileUnchecked =>
                 "the source derives it and the projection does not, under this profile. The \
-                 retrieval finding. The engine implements 29 of OWL 2 RL's 78 rules, so this is \
+                 retrieval finding. The engine implements 33 of OWL 2 RL's 78 rules, so this is \
                  bounded by the rule table and is NOT 'the projection does not entail it'",
             GoalVerdict::UngroundedInSource =>
                 "NEITHER the source nor the projection derives it. The projection did not lose \
@@ -1338,7 +1338,7 @@ const LIMITS: &str =
     "OOCert's entailment relation is not datatype-aware: \"1\"^^xsd:int and \"1\"^^xsd:integer are \
      two distinct terms, so a preserved_checked on one says nothing about the other. A lost_* \
      verdict is an engine opinion about a NEGATIVE and carries no certificate in this layer, \
-     ever. The rule table is this engine's, not W3C's: 29 of OWL 2 RL's 78 rules.";
+     ever. The rule table is this engine's, not W3C's: 33 of OWL 2 RL's 78 rules.";
 
 // ───────────────────────────────────────────────────────────────────────────
 // The entry point

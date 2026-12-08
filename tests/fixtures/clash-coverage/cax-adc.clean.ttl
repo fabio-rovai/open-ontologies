@@ -1,0 +1,9 @@
+# cax-adc  T(?x, rdf:type, owl:AllDisjointClasses) T(?x, owl:members, ?list) LIST[?list, ?c1, ..., ?cn] T(?z, rdf:type, ?ci) T(?z, rdf:type, ?cj) -> false   for 1 <= i < j <= n
+# The twin: leo is in one member of the list only.
+@prefix : <http://ex.org/clash#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+[] a owl:AllDisjointClasses ; owl:members ( :Herbivore :Carnivore :Omnivore ) .
+:leo a :Herbivore .

@@ -1,0 +1,27 @@
+# COVERAGE FIXTURE. Deliberate test data, not an ontology about anything.
+#
+# RULE: eq-rep-o
+# W3C OWL 2 Web Ontology Language Profiles (Second Edition), section 4.3,
+# Table 4: The Semantics of Equality.
+# https://www.w3.org/TR/owl2-profiles/#Reasoning_in_OWL_2_RL_and_RDF_Graphs_using_Rules
+#
+#   T(?o, owl:sameAs, ?o2)  T(?s, ?p, ?o)
+#     ->  T(?s, ?p, ?o2)
+#
+# WHY IT EXISTS. Almost no document in this repository asserts owl:sameAs, so
+# tools/horn_differential.py would compare the Rust and Python engines on eq-rep-o
+# zero times. The rule joined the built-in table in #454.
+#
+# EXPECTED: eq-rep-o fires and concludes
+#   :s :knows :o2
+#
+# Any graph stating an identity also fires the rest of the eq-* family: eq-sym
+# turns ":a owl:sameAs :b" round, and eq-trans then closes the pair to
+# ":a owl:sameAs :a". A fixture for an eq-* rule is therefore minimal WITHIN the
+# family, and the coverage test allows the family and nothing else.
+
+@prefix : <http://ex.org/cover/eq-rep-o#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+:o owl:sameAs :o2 .
+:s :knows :o .

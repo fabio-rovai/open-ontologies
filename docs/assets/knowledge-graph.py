@@ -10,6 +10,8 @@ Run:
         docs/assets/knowledge-graph.svg docs/assets/kgcert/prove.json docs/assets/kgcert/mu.json en
     python3 docs/assets/knowledge-graph.py DIR/asserted.tsv DIR/derivations.tsv \
         docs/assets/knowledge-graph.zh-CN.svg docs/assets/kgcert/prove.json docs/assets/kgcert/mu.json zh
+    python3 docs/assets/knowledge-graph.py DIR/asserted.tsv DIR/derivations.tsv \
+        docs/assets/knowledge-graph.ko.svg docs/assets/kgcert/prove.json docs/assets/kgcert/mu.json ko
 
 `--oo-cert PATH` names the checker; it defaults to lean/.lake/build/bin/oo-cert.
 The figure cannot be drawn without it, because the fifth beat is a run of it
@@ -305,6 +307,49 @@ TEXT = {
         "mu_typed": "被标注为 {t}，从来不是类",
         "mu_undeclared": "该文件从未使用过的名称",
         "mu_other": "超出该文件的语言范围",
+    },
+    "ko": {
+        "headline": "ies-core.ttl, 추론하고 증명하다",
+        "sub": "Studio 3D 보기: 단언된 트리플 {a}개와 {rules}로 도출된 {d}개에서 노드 {n}개와 엣지 {e}개를 그림",
+        "cols": ("파일", "무엇이 되는가", "누가 읽는가"),
+        "graphhead": "ies-core의 용어 {n}개, 하나의 연결 그래프 · subClassOf, rdf:type, domain, range",
+        "beat1": "1 · 사람이 단언한다",
+        "beat2": "2 · 엔진이 도출한다",
+        "beat3": "3 · Lean이 {n}개 전부를 담은 증명서 하나를 검사하고 받아들인다",
+        "beat4_cert": "4 · 증명기 넷이 절을 읽는다. Vampire의 반박은 검사되고, 나머지는 의견만 낸다",
+        "beat4_plain": "4 · 증명기 넷이 다른 파일을 읽고 의견만 낸다",
+        "beat5": "5 · 한 줄을 위조하자 같은 검사기가 거부한다",
+        "beat6": "6 · 이 파일에 물을 수 없는 질문은 묻지 않은 채 돌아온다",
+        "legend_head": "증명을 동반한 추론",
+        "legend_file": "ies-core.ttl · 트리플 {n:,}개",
+        "asserted": ("단언", "ies-core.ttl에서 읽음. 사람이 주장한 것"),
+        "certified": ("인증됨", "도출한 뒤 증명함. 증명서 하나, 실행 한 번"),
+        "rejected": ("거부됨", "위조. 검사기가 exit {code}로 끝나고 규칙 {rule} 지목"),
+        "unasked": ("묻지 않음", "파일의 언어 밖 질문. 어떤 판정자에게도 묻지 않음"),
+        "worth_head": "판정 하나의 가치",
+        "w_cert": "증명서",
+        "w_cert1_fo": "파일 하나에 {n}줄 전부. Lean 4와 Isabelle/HOL이 읽는다.",
+        "w_cert2_fo": "OOCert.certificate_sound. Vampire의 반박은 {t}.",
+        "w_cert1": "파일 하나에 {n}줄 전부. Lean 4와 Isabelle/HOL이 읽는다.",
+        "w_cert2": "OOCert.certificate_sound. 누구나 다시 실행할 수 있다.",
+        "w_op": "의견",
+        "w_op1_fo": "E, Z3, Mace4도 절을 읽고 단어 하나를 출력한다.",
+        "w_op1": "Vampire, E, Z3, Mace4는 다른 파일을 읽는다.",
+        "w_op2": "프로그램을 믿거나 아무것도 믿지 않거나. 검사할 대상이 없다.",
+        "w_mu": "무",
+        "w_mu1": "{s} \u2291 {o}, 묻지 않은 채 반환.",
+        "w_mu2": "{s}: {why}. 전제가 성립하지 않는다.",
+        "j_cert": "증명서", "j_same": "같은 바이트", "j_op": "의견",
+        "j_checks": "검사함", "j_noproof": "증명 없음",
+        "disagree": "불일치 · 라인을 멈춤",
+        "forged": "이 줄은 위조됨",
+        "refused": "exit {code}, {rule} 단계 거부",
+        "mu_badge": "묻지 않고 반환 · {s}: {why}",
+        "mu_individual": "{t} 개체, 클래스가 아님",
+        "mu_individual_plain": "개체일 뿐, 클래스가 아님",
+        "mu_typed": "{t} 타입, 클래스가 아님",
+        "mu_undeclared": "파일이 한 번도 쓰지 않은 이름",
+        "mu_other": "파일의 언어 밖",
     },
 }
 

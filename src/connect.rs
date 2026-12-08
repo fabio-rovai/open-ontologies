@@ -23,8 +23,28 @@ pub async fn proxy_batch(
     json: bool,
     pretty: bool,
 ) -> anyhow::Result<Option<i32>> {
+    proxy(info, input, Some(bail), json, pretty).await
+}
+
+pub async fn proxy_command(
+    info: &DaemonInfo,
+    input: &str,
+    json: bool,
+    pretty: bool,
+) -> anyhow::Result<Option<i32>> {
+    proxy(info, input, None, json, pretty).await
+}
+
+async fn proxy(
+    info: &DaemonInfo,
+    input: &str,
+    batch_bail: Option<bool>,
+    json: bool,
+    pretty: bool,
+) -> anyhow::Result<Option<i32>> {
     let client = reqwest::Client::new();
-    let url = format!("{}/api/batch{}", info.url, if bail { "?bail=true" } else { "" });
+    let query = if batch_bail == Some(true) { "?bail=true" } else { "" };
+    let url = format!("{}/api/batch{query}", info.url);
 
     // The endpoint sniffs the body rather than the header, but saying which form
     // is being sent costs nothing and keeps the request honest.
@@ -90,7 +110,12 @@ pub async fn proxy_batch(
         } else {
             println!("{}", crate::output::render_human_for(command, result));
         }
-        if result.get("error").is_some() {
+        // The proxy also carries standalone commands. Their exit contract is
+        // independent of the explicit `batch` command.
+        if batch_bail.is_some() {
+            let (code, _) = crate::batch::result_status(command, result);
+            exit_code = exit_code.max(code);
+        } else if result.get("error").is_some() {
             exit_code = 1;
         }
     }

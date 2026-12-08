@@ -346,7 +346,7 @@ fn the_report_does_not_claim_a_word_it_has_not_earned() {
         assert!(!js.contains(forbidden), "the report claims {forbidden}, which nothing proved");
     }
     assert!(js.contains("checked_by_this_engine"), "it must say whose opinion this is");
-    assert!(js.contains("29 of OWL 2 RL's 78 rules"), "and how much of the profile it read");
+    assert!(js.contains("33 of OWL 2 RL's 78 rules"), "and how much of the profile it read");
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -420,5 +420,6 @@ fn a_probe_that_finds_nothing_says_only_that_and_names_its_limit() {
     // repository exists to refuse.
     let means = js["means"].as_str().unwrap_or_default();
     assert!(means.contains("NOT proof of compatibility"), "{means}");
-    assert!(means.contains("ten of the seventeen"), "it must state how much it looked at: {means}");
+    assert!(means.contains("fourteen of the seventeen"), "it must state how much it looked at: {means}");
+    assert!(means.contains("the other three"), "and how much it did not: {means}");
 }

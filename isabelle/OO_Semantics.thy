@@ -211,8 +211,15 @@ definition c_rng_bwd :: "'d interp \<Rightarrow> bool" where
    owl:sameAs to hold reflexively across the ENTIRE universe, and NO arm of this table
    consumes that: eq-ref is absent, and eq-sym needs only the forward direction (from
    (x,y) in IEXT(sameAs) get x = y, so (y,x) = (x,y) in IEXT, and sameAs in IP comes from
-   the premise's own truth via M5).  Symmetry alone would be the true minimum and is
-   implied by what is written here. *)
+   the premise's own truth via M5).
+   The four rows added for #454 need the forward direction and nothing else either.
+   eq-trans: x = y and y = z give (x,z) = (x,y).  eq-rep-s, eq-rep-p, eq-rep-o: the
+   sameAs premise makes the replaced term denote the SAME element as the term it replaces,
+   so the head is the second premise read again, including, for eq-rep-p, membership of
+   the predicate's denotation in IP.  Until #454 symmetry alone was the true minimum.  It
+   no longer is: the eq-rep rows need sameAs-related elements to be interchangeable in
+   every position of every extension and in IP, which symmetry does not give.  That
+   indiscernibility is now the minimum, and it is implied by what is written here. *)
 
 definition c_sameAs_fwd :: "'d interp \<Rightarrow> bool" where
   "c_sameAs_fwd I \<longleftrightarrow> (\<forall>a b. (a,b) \<in> IEXT I (IS I owl_sameAs) \<longrightarrow> a = b)"

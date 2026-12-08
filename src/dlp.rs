@@ -202,8 +202,8 @@ const OWL_INVERSE_FUNCTIONAL: &str = owl!("InverseFunctionalProperty");
 /// of these rules conclude `false` rather than a triple, `src/reason.rs` names
 /// the same seventeen in a list written before this one and without reference
 /// to it, and `the_seventeen_false_concluding_rules_agree_with_the_engine`
-/// fails if the two ever differ. The total of 78 and the counts 29 / 10 / 7 /
-/// 32 are asserted by `the_rule_table_adds_up`, so a mistyped row cannot pass.
+/// fails if the two ever differ. The total of 78 and the counts 33 / 14 / 3 /
+/// 28 are asserted by `the_rule_table_adds_up`, so a mistyped row cannot pass.
 ///
 /// One defect in the recommendation, noted because a reader may hit it:
 /// Appendix 6.3's standalone RL grammar alternates on `superComplementOf`,
@@ -1010,7 +1010,7 @@ impl DlpBoundary {
             .map(|r| r.name)
             .collect();
         // Per profile, counted rather than written down. A run at `rdfs`
-        // evaluates a fraction of the table, and a report that said 29 to such
+        // evaluates a fraction of the table, and a report that said 33 to such
         // a run would be describing a table the run never used. The profiles
         // nest: `owl-rl` adds to `rdfs` and `owl-rl-ext` adds to `owl-rl`.
         let at_rdfs = crate::reason::RULES_EVALUATED.iter().filter(|(_, p)| *p == "rdfs").count();
@@ -1336,11 +1336,11 @@ impl DlpBoundary {
     /// The axioms stated by typing a node rather than by a predicate: the six
     /// property characteristics, and the four list-shaped forms.
     ///
-    /// The four list-shaped ones are INSIDE the fragment and are exactly where
-    /// this engine's rule table stops: `cax-adc`, `prp-adp`, `eq-diff2` and
-    /// `eq-diff3` are all in `reason::CLASH_RULES_NOT_DETECTED` because the
-    /// clash detector reads no RDF lists. The pairwise spellings of the same
-    /// three axioms ARE detected, which is the difference a reader needs.
+    /// The four list-shaped ones are INSIDE the fragment. Their rules, `cax-adc`,
+    /// `prp-adp`, `eq-diff2` and `eq-diff3`, were in
+    /// `reason::CLASH_RULES_NOT_DETECTED` until #454, when the clash detector
+    /// learned to read the RDF list; they are detected now and stay
+    /// uncertifiable, as their pairwise spellings are not.
     fn typed_axiom(s: &str, o: &str) -> Option<Classified> {
         let (kind, rules): (&'static str, Vec<&'static str>) = match o {
             OWL_ALL_DISJOINT_CLASSES => ("owl:AllDisjointClasses", vec!["cax-adc"]),

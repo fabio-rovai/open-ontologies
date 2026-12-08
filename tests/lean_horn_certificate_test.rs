@@ -127,8 +127,10 @@ fn the_built_in_table_earns_the_absolute_verdict() {
 
 #[test]
 fn a_user_rule_never_earns_the_absolute_verdict() {
-    // The laundering guard. `user_rules.tsv` is the built-in table plus one
-    // invented rule asserting that every supplier is compliant. The same
+    // The laundering guard. `user_rules.tsv` is a table that is not the
+    // built-in one: the twenty-seven rows `builtin_rules.tsv` had before #454,
+    // plus one invented rule asserting that every supplier is compliant. Any
+    // table other than the built-in one earns the weaker verdict. The same
     // certificate still checks, because the inference is still valid, and the
     // verdict must say what it is relative to.
     if skip() {
@@ -206,11 +208,13 @@ fn the_built_in_rules_are_emitted_as_data() {
     let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
     assert_eq!(
         lines.len(),
-        27,
-        "twenty-seven of the engine's rules are Horn rules. Four are not and stay as hardcoded \
-         arms: cls-int1, cls-int2, cls-uni and cls-oo all read an RDF list off the graph, so the \
-         LIST is a premise and the premise count is data rather than fixed by the rule. That is \
-         the boundary of the Horn family, not a gap in it. If this number changed, say which rule \
+        31,
+        "thirty-one rows: twenty-nine of the engine's thirty-three rules are Horn rules, and \
+         scm-eqc1 and scm-eqp1 each take two rows (eq-trans, eq-rep-s, eq-rep-p and eq-rep-o \
+         joined in #454). Four are not Horn rules and stay as hardcoded arms: cls-int1, \
+         cls-int2, cls-uni and cls-oo all read an RDF list off the graph, so the LIST is a \
+         premise and the premise count is data rather than fixed by the rule. That is the \
+         boundary of the Horn family, not a gap in it. If this number changed, say which rule \
          moved and why."
     );
     // The table printed here is the one the absolute verdict is pinned to, so it

@@ -183,7 +183,7 @@ workflows by a test.
 
 The adversarial review of that comparison established four things about the Lean layer that the
 Lean's own build could never have shown, and they are the current work rather than a footnote:
-eight of the twenty-seven rules were assumed as primitive semantic conditions rather than
+eight of the then twenty-seven rules were assumed as primitive semantic conditions rather than
 derived, so the machine-checked content for those arms was close to nothing, and the Isabelle
 derives them; the Lean's model class is larger than the specification's, so non-entailment does
 not transfer outward to a conforming interpretation; the two checkers print the same verdict word

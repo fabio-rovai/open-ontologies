@@ -1,0 +1,6111 @@
+{
+ "source": "docs/assets/knowledge-graph.py",
+ "lang": "ko",
+ "box": {
+  "w": 1200,
+  "h": 830,
+  "graph": [
+   566,
+   138,
+   1166,
+   584
+  ]
+ },
+ "headline": "ies-core.ttl, 추론하고 증명하다",
+ "sub": "Studio 3D 보기: 단언된 트리플 1083개와 rdfs11 x257, rdfs5 x8로 도출된 265개에서 노드 243개와 엣지 687개를 그림",
+ "cols": [
+  "파일",
+  "무엇이 되는가",
+  "누가 읽는가"
+ ],
+ "graphhead": "ies-core의 용어 233개, 하나의 연결 그래프 · subClassOf, rdf:type, domain, range",
+ "nodes": [
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Accent>",
+   "label": "Accent",
+   "kind": "class",
+   "x": 1108.7,
+   "y": 459.84,
+   "depth": 0.3721,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Access>",
+   "label": "Access",
+   "kind": "class",
+   "x": 660.42,
+   "y": 263.73,
+   "depth": 0.6684,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Accessed>",
+   "label": "Accessed",
+   "kind": "class",
+   "x": 757.68,
+   "y": 261.11,
+   "depth": 0.8903,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Accessor>",
+   "label": "Accessor",
+   "kind": "class",
+   "x": 661.57,
+   "y": 223.42,
+   "depth": 0.9011,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Account>",
+   "label": "Account",
+   "kind": "class",
+   "x": 639.96,
+   "y": 325.98,
+   "depth": 0.7449,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/AccountAdminActivity>",
+   "label": "AccountAdminActivity",
+   "kind": "class",
+   "x": 635.25,
+   "y": 219.04,
+   "depth": 0.7891,
+   "deg": 7,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/AccountClosure>",
+   "label": "AccountClosure",
+   "kind": "class",
+   "x": 703.71,
+   "y": 210.39,
+   "depth": 0.7057,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/AccountDetails>",
+   "label": "AccountDetails",
+   "kind": "class",
+   "x": 916.33,
+   "y": 397.63,
+   "depth": 0.8331,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/AccountHolder>",
+   "label": "AccountHolder",
+   "kind": "class",
+   "x": 662.13,
+   "y": 201.57,
+   "depth": 0.8711,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/AccountInCommunication>",
+   "label": "AccountInCommunication",
+   "kind": "class",
+   "x": 752.05,
+   "y": 168.0,
+   "depth": 0.8077,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/AccountNumber>",
+   "label": "AccountNumber",
+   "kind": "class",
+   "x": 925.04,
+   "y": 449.9,
+   "depth": 0.2233,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/AccountOpening>",
+   "label": "AccountOpening",
+   "kind": "class",
+   "x": 608.4,
+   "y": 250.13,
+   "depth": 0.8116,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/AccountProvider>",
+   "label": "AccountProvider",
+   "kind": "class",
+   "x": 791.25,
+   "y": 193.51,
+   "depth": 0.7063,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/AccountUpdate>",
+   "label": "AccountUpdate",
+   "kind": "class",
+   "x": 668.49,
+   "y": 212.98,
+   "depth": 0.7631,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/ActiveParticipation>",
+   "label": "ActiveParticipation",
+   "kind": "class",
+   "x": 775.32,
+   "y": 226.96,
+   "depth": 0.8286,
+   "deg": 12,
+   "labelled": true
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Activity>",
+   "label": "Activity",
+   "kind": "class",
+   "x": 685.76,
+   "y": 256.25,
+   "depth": 0.684,
+   "deg": 31,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Actor>",
+   "label": "Actor",
+   "kind": "class",
+   "x": 681.66,
+   "y": 367.42,
+   "depth": 0.5995,
+   "deg": 8,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Address>",
+   "label": "Address",
+   "kind": "class",
+   "x": 1024.02,
+   "y": 320.63,
+   "depth": 0.0684,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/ArbitraryPeriod>",
+   "label": "ArbitraryPeriod",
+   "kind": "class",
+   "x": 996.37,
+   "y": 499.86,
+   "depth": 0.7976,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Arrival>",
+   "label": "Arrival",
+   "kind": "class",
+   "x": 855.69,
+   "y": 247.21,
+   "depth": 0.6432,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Artefact>",
+   "label": "Artefact",
+   "kind": "class",
+   "x": 739.04,
+   "y": 334.18,
+   "depth": 0.616,
+   "deg": 11,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Assessment>",
+   "label": "Assessment",
+   "kind": "class",
+   "x": 769.99,
+   "y": 204.51,
+   "depth": 0.6571,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Assessor>",
+   "label": "Assessor",
+   "kind": "class",
+   "x": 849.16,
+   "y": 258.98,
+   "depth": 0.7427,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Attendance>",
+   "label": "Attendance",
+   "kind": "class",
+   "x": 795.68,
+   "y": 187.89,
+   "depth": 0.8401,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/BirthState>",
+   "label": "BirthState",
+   "kind": "class",
+   "x": 633.25,
+   "y": 374.46,
+   "depth": 0.638,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Capability>",
+   "label": "Capability",
+   "kind": "class",
+   "x": 757.44,
+   "y": 541.28,
+   "depth": 0.9059,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/CharacterString>",
+   "label": "CharacterString",
+   "kind": "class",
+   "x": 671.97,
+   "y": 435.91,
+   "depth": 0.7453,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Characteristic>",
+   "label": "Characteristic",
+   "kind": "class",
+   "x": 836.39,
+   "y": 389.62,
+   "depth": 0.4293,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/CoLocation>",
+   "label": "CoLocation",
+   "kind": "class",
+   "x": 773.47,
+   "y": 357.15,
+   "depth": 0.5834,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Color>",
+   "label": "Color",
+   "kind": "class",
+   "x": 809.56,
+   "y": 358.41,
+   "depth": 0.4337,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/CommercialOrganization>",
+   "label": "CommercialOrganization",
+   "kind": "class",
+   "x": 982.92,
+   "y": 222.0,
+   "depth": 0.3202,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Communication>",
+   "label": "Communication",
+   "kind": "class",
+   "x": 617.34,
+   "y": 224.44,
+   "depth": 0.7377,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/ContinuousAccess>",
+   "label": "ContinuousAccess",
+   "kind": "class",
+   "x": 690.1,
+   "y": 168.0,
+   "depth": 0.7211,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Contract>",
+   "label": "Contract",
+   "kind": "class",
+   "x": 774.3,
+   "y": 277.9,
+   "depth": 0.5638,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Country>",
+   "label": "Country",
+   "kind": "class",
+   "x": 783.73,
+   "y": 467.66,
+   "depth": 0.7787,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Create>",
+   "label": "Create",
+   "kind": "class",
+   "x": 709.54,
+   "y": 241.87,
+   "depth": 0.6191,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Created>",
+   "label": "Created",
+   "kind": "class",
+   "x": 713.33,
+   "y": 194.98,
+   "depth": 0.8751,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Creator>",
+   "label": "Creator",
+   "kind": "class",
+   "x": 837.43,
+   "y": 241.04,
+   "depth": 0.7094,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/CriminalOrganization>",
+   "label": "CriminalOrganization",
+   "kind": "class",
+   "x": 1136.0,
+   "y": 376.94,
+   "depth": 0.3613,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/DeathState>",
+   "label": "DeathState",
+   "kind": "class",
+   "x": 641.44,
+   "y": 415.8,
+   "depth": 0.7063,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Department>",
+   "label": "Department",
+   "kind": "class",
+   "x": 921.07,
+   "y": 224.71,
+   "depth": 0.399,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Departure>",
+   "label": "Departure",
+   "kind": "class",
+   "x": 608.47,
+   "y": 377.53,
+   "depth": 0.7075,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Destroy>",
+   "label": "Destroy",
+   "kind": "class",
+   "x": 597.03,
+   "y": 250.71,
+   "depth": 0.7656,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Destroyed>",
+   "label": "Destroyed",
+   "kind": "class",
+   "x": 692.85,
+   "y": 233.41,
+   "depth": 0.9095,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Destroyer>",
+   "label": "Destroyer",
+   "kind": "class",
+   "x": 751.01,
+   "y": 181.63,
+   "depth": 0.7835,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Disposition>",
+   "label": "Disposition",
+   "kind": "class",
+   "x": 840.87,
+   "y": 521.85,
+   "depth": 0.8467,
+   "deg": 8,
+   "labelled": true
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/DocumentFormat>",
+   "label": "DocumentFormat",
+   "kind": "class",
+   "x": 957.89,
+   "y": 394.9,
+   "depth": 0.8381,
+   "deg": 7,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/DocumentSection>",
+   "label": "DocumentSection",
+   "kind": "class",
+   "x": 1025.35,
+   "y": 211.72,
+   "depth": 0.4493,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Easting>",
+   "label": "Easting",
+   "kind": "class",
+   "x": 807.12,
+   "y": 462.24,
+   "depth": 0.9652,
+   "deg": 8,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/EducationalOrganization>",
+   "label": "EducationalOrganization",
+   "kind": "class",
+   "x": 1110.81,
+   "y": 366.93,
+   "depth": 0.1062,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/EndToEndActivity>",
+   "label": "EndToEndActivity",
+   "kind": "class",
+   "x": 613.41,
+   "y": 287.8,
+   "depth": 0.7911,
+   "deg": 7,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/EndToEndTransaction>",
+   "label": "EndToEndTransaction",
+   "kind": "class",
+   "x": 619.62,
+   "y": 310.44,
+   "depth": 0.7229,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Entitlement>",
+   "label": "Entitlement",
+   "kind": "class",
+   "x": 596.0,
+   "y": 283.68,
+   "depth": 0.7387,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Ethnicity>",
+   "label": "Ethnicity",
+   "kind": "class",
+   "x": 831.86,
+   "y": 519.07,
+   "depth": 0.729,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Exchange>",
+   "label": "Exchange",
+   "kind": "class",
+   "x": 747.95,
+   "y": 258.24,
+   "depth": 0.586,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/ExchangeMovement>",
+   "label": "ExchangeMovement",
+   "kind": "class",
+   "x": 649.16,
+   "y": 202.44,
+   "depth": 0.7338,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Facility>",
+   "label": "Facility",
+   "kind": "class",
+   "x": 1100.79,
+   "y": 429.89,
+   "depth": 0.2033,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/FiniteSetOfSpatiotemporalExtents>",
+   "label": "FiniteSetOfSpatiotemporalExtents",
+   "kind": "class",
+   "x": 901.45,
+   "y": 416.58,
+   "depth": 0.4675,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/FirstLineOfAddress>",
+   "label": "FirstLineOfAddress",
+   "kind": "class",
+   "x": 1020.68,
+   "y": 485.14,
+   "depth": 0.2645,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Forgery>",
+   "label": "Forgery",
+   "kind": "class",
+   "x": 1115.76,
+   "y": 338.93,
+   "depth": 0.1268,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/FoundOrganization>",
+   "label": "FoundOrganization",
+   "kind": "class",
+   "x": 927.19,
+   "y": 418.68,
+   "depth": 0.1643,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/FusionOfIntegralParts>",
+   "label": "FusionOfIntegralParts",
+   "kind": "class",
+   "x": 676.49,
+   "y": 282.04,
+   "depth": 0.6789,
+   "deg": 41,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Gender>",
+   "label": "Gender",
+   "kind": "class",
+   "x": 749.65,
+   "y": 546.2,
+   "depth": 0.8692,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/GeoIdentity>",
+   "label": "GeoIdentity",
+   "kind": "class",
+   "x": 828.77,
+   "y": 424.46,
+   "depth": 0.983,
+   "deg": 12,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/GeoPoint>",
+   "label": "GeoPoint",
+   "kind": "class",
+   "x": 744.32,
+   "y": 476.93,
+   "depth": 0.7896,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/GeographicFeature>",
+   "label": "GeographicFeature",
+   "kind": "class",
+   "x": 1082.93,
+   "y": 419.25,
+   "depth": 0.1425,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/GivenName>",
+   "label": "GivenName",
+   "kind": "class",
+   "x": 1082.59,
+   "y": 388.92,
+   "depth": 0.1072,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/GovernanceActivity>",
+   "label": "GovernanceActivity",
+   "kind": "class",
+   "x": 738.55,
+   "y": 277.82,
+   "depth": 0.5707,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/GovernmentOrganization>",
+   "label": "GovernmentOrganization",
+   "kind": "class",
+   "x": 996.68,
+   "y": 415.11,
+   "depth": 0.0914,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/HumanMadeSystem>",
+   "label": "HumanMadeSystem",
+   "kind": "class",
+   "x": 681.27,
+   "y": 321.61,
+   "depth": 0.6189,
+   "deg": 10,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/ICalRepresentation>",
+   "label": "ICalRepresentation",
+   "kind": "class",
+   "x": 926.51,
+   "y": 339.38,
+   "depth": 0.9336,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/ISO3166_1Alpha_3>",
+   "label": "ISO3166_1Alpha_3",
+   "kind": "class",
+   "x": 854.31,
+   "y": 414.85,
+   "depth": 0.9954,
+   "deg": 8,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Identifier>",
+   "label": "Identifier",
+   "kind": "class",
+   "x": 886.29,
+   "y": 453.65,
+   "depth": 0.9631,
+   "deg": 14,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/IndividualDocument>",
+   "label": "IndividualDocument",
+   "kind": "class",
+   "x": 870.04,
+   "y": 356.35,
+   "depth": 0.6709,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/IndividualDocumentID>",
+   "label": "IndividualDocumentID",
+   "kind": "class",
+   "x": 1078.16,
+   "y": 249.89,
+   "depth": 0.2864,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/InformationProcessingSystem>",
+   "label": "InformationProcessingSystem",
+   "kind": "class",
+   "x": 725.07,
+   "y": 338.65,
+   "depth": 0.5794,
+   "deg": 8,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/InformationProcessingSystemInCommunication>",
+   "label": "InformationProcessingSystemInCommunication",
+   "kind": "class",
+   "x": 832.05,
+   "y": 269.9,
+   "depth": 0.7897,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Installed>",
+   "label": "Installed",
+   "kind": "class",
+   "x": 596.0,
+   "y": 289.26,
+   "depth": 0.8874,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/IntelligenceAgency>",
+   "label": "IntelligenceAgency",
+   "kind": "class",
+   "x": 1017.59,
+   "y": 395.32,
+   "depth": 0.0654,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/IntermittentAccess>",
+   "label": "IntermittentAccess",
+   "kind": "class",
+   "x": 596.0,
+   "y": 315.35,
+   "depth": 0.7097,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/InternationalCoalition>",
+   "label": "InternationalCoalition",
+   "kind": "class",
+   "x": 1076.81,
+   "y": 285.56,
+   "depth": 0.1606,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Journey>",
+   "label": "Journey",
+   "kind": "class",
+   "x": 639.64,
+   "y": 236.56,
+   "depth": 0.7542,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Language>",
+   "label": "Language",
+   "kind": "class",
+   "x": 760.88,
+   "y": 537.42,
+   "depth": 0.6797,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/LanguageProficiency>",
+   "label": "LanguageProficiency",
+   "kind": "class",
+   "x": 806.51,
+   "y": 539.87,
+   "depth": 0.7923,
+   "deg": 8,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Latitude>",
+   "label": "Latitude",
+   "kind": "class",
+   "x": 846.39,
+   "y": 388.9,
+   "depth": 0.9784,
+   "deg": 8,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/LawEnforcementOrganization>",
+   "label": "LawEnforcementOrganization",
+   "kind": "class",
+   "x": 1066.35,
+   "y": 420.47,
+   "depth": 0.6153,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/LegalOwner>",
+   "label": "LegalOwner",
+   "kind": "class",
+   "x": 818.63,
+   "y": 195.62,
+   "depth": 0.7415,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/LegalOwnership>",
+   "label": "LegalOwnership",
+   "kind": "class",
+   "x": 596.0,
+   "y": 301.86,
+   "depth": 0.7897,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/LifecycleActivity>",
+   "label": "LifecycleActivity",
+   "kind": "class",
+   "x": 633.24,
+   "y": 258.36,
+   "depth": 0.6867,
+   "deg": 7,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/LineOfAddress>",
+   "label": "LineOfAddress",
+   "kind": "class",
+   "x": 948.3,
+   "y": 446.98,
+   "depth": 0.5751,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/LivingOrganism>",
+   "label": "LivingOrganism",
+   "kind": "class",
+   "x": 675.0,
+   "y": 404.27,
+   "depth": 0.642,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/LivingSystem>",
+   "label": "LivingSystem",
+   "kind": "class",
+   "x": 665.58,
+   "y": 378.0,
+   "depth": 0.6892,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Location>",
+   "label": "Location",
+   "kind": "class",
+   "x": 801.55,
+   "y": 467.83,
+   "depth": 0.7476,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Longitude>",
+   "label": "Longitude",
+   "kind": "class",
+   "x": 840.89,
+   "y": 458.27,
+   "depth": 0.9883,
+   "deg": 8,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Measure>",
+   "label": "Measure",
+   "kind": "class",
+   "x": 746.11,
+   "y": 369.72,
+   "depth": 0.4043,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Meeting>",
+   "label": "Meeting",
+   "kind": "class",
+   "x": 668.39,
+   "y": 218.46,
+   "depth": 0.6676,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/MilitaryOrganization>",
+   "label": "MilitaryOrganization",
+   "kind": "class",
+   "x": 977.67,
+   "y": 237.97,
+   "depth": 0.2518,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Modifier>",
+   "label": "Modifier",
+   "kind": "class",
+   "x": 810.44,
+   "y": 289.53,
+   "depth": 0.7773,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Modify>",
+   "label": "Modify",
+   "kind": "class",
+   "x": 612.47,
+   "y": 279.18,
+   "depth": 0.7529,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Movement>",
+   "label": "Movement",
+   "kind": "class",
+   "x": 719.38,
+   "y": 221.01,
+   "depth": 0.6532,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Name>",
+   "label": "Name",
+   "kind": "class",
+   "x": 873.31,
+   "y": 446.23,
+   "depth": 0.916,
+   "deg": 16,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/NamingScheme>",
+   "label": "NamingScheme",
+   "kind": "class",
+   "x": 723.22,
+   "y": 467.38,
+   "depth": 0.5936,
+   "deg": 8,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Nation>",
+   "label": "Nation",
+   "kind": "class",
+   "x": 671.18,
+   "y": 327.4,
+   "depth": 0.6017,
+   "deg": 10,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Nickname>",
+   "label": "Nickname",
+   "kind": "class",
+   "x": 1008.1,
+   "y": 344.78,
+   "depth": 0.0572,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Northing>",
+   "label": "Northing",
+   "kind": "class",
+   "x": 814.89,
+   "y": 431.61,
+   "depth": 0.9521,
+   "deg": 8,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/NotForProfitOrganization>",
+   "label": "NotForProfitOrganization",
+   "kind": "class",
+   "x": 1002.49,
+   "y": 452.22,
+   "depth": 0.1572,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/OSGridReference>",
+   "label": "OSGridReference",
+   "kind": "class",
+   "x": 1035.74,
+   "y": 465.64,
+   "depth": 0.2024,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Observation>",
+   "label": "Observation",
+   "kind": "class",
+   "x": 701.5,
+   "y": 245.74,
+   "depth": 0.5953,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Observed>",
+   "label": "Observed",
+   "kind": "class",
+   "x": 846.82,
+   "y": 287.43,
+   "depth": 0.6739,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Observer>",
+   "label": "Observer",
+   "kind": "class",
+   "x": 759.11,
+   "y": 185.38,
+   "depth": 0.855,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Organization>",
+   "label": "Organization",
+   "kind": "class",
+   "x": 654.17,
+   "y": 332.61,
+   "depth": 0.6464,
+   "deg": 10,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/OrganizationIdentifier>",
+   "label": "OrganizationIdentifier",
+   "kind": "class",
+   "x": 1084.93,
+   "y": 458.37,
+   "depth": 0.2493,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/OrganizationName>",
+   "label": "OrganizationName",
+   "kind": "class",
+   "x": 1043.3,
+   "y": 383.06,
+   "depth": 0.0697,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/OwnedLegally>",
+   "label": "OwnedLegally",
+   "kind": "class",
+   "x": 631.84,
+   "y": 251.68,
+   "depth": 0.9008,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/PartNumber>",
+   "label": "PartNumber",
+   "kind": "class",
+   "x": 921.0,
+   "y": 383.91,
+   "depth": 0.1362,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/PartOfFacility>",
+   "label": "PartOfFacility",
+   "kind": "class",
+   "x": 1116.68,
+   "y": 300.39,
+   "depth": 0.2337,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Participation>",
+   "label": "Participation",
+   "kind": "class",
+   "x": 760.8,
+   "y": 233.01,
+   "depth": 0.8042,
+   "deg": 27,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/ParticipationInGoverance>",
+   "label": "ParticipationInGoverance",
+   "kind": "class",
+   "x": 792.11,
+   "y": 315.69,
+   "depth": 0.7111,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/ParticularPeriod>",
+   "label": "ParticularPeriod",
+   "kind": "class",
+   "x": 1054.42,
+   "y": 429.37,
+   "depth": 0.7776,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/PartyInCommunication>",
+   "label": "PartyInCommunication",
+   "kind": "class",
+   "x": 760.01,
+   "y": 296.52,
+   "depth": 0.594,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Person>",
+   "label": "Person",
+   "kind": "class",
+   "x": 754.45,
+   "y": 393.87,
+   "depth": 0.6156,
+   "deg": 10,
+   "labelled": true
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/PersonInCommunication>",
+   "label": "PersonInCommunication",
+   "kind": "class",
+   "x": 751.86,
+   "y": 222.61,
+   "depth": 0.8872,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/PersonName>",
+   "label": "PersonName",
+   "kind": "class",
+   "x": 789.5,
+   "y": 411.33,
+   "depth": 0.9688,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/PersonOrOrganization>",
+   "label": "PersonOrOrganization",
+   "kind": "class",
+   "x": 717.49,
+   "y": 374.55,
+   "depth": 0.5763,
+   "deg": 8,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/PersonTitle>",
+   "label": "PersonTitle",
+   "kind": "class",
+   "x": 911.08,
+   "y": 488.98,
+   "depth": 0.393,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Possession>",
+   "label": "Possession",
+   "kind": "class",
+   "x": 1049.38,
+   "y": 498.98,
+   "depth": 0.4181,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/PostalCode>",
+   "label": "PostalCode",
+   "kind": "class",
+   "x": 1072.6,
+   "y": 347.18,
+   "depth": 0.0693,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Provision>",
+   "label": "Provision",
+   "kind": "class",
+   "x": 686.1,
+   "y": 175.8,
+   "depth": 0.8435,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/RealEstate>",
+   "label": "RealEstate",
+   "kind": "class",
+   "x": 1113.93,
+   "y": 292.48,
+   "depth": 0.5446,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Recognizer>",
+   "label": "Recognizer",
+   "kind": "class",
+   "x": 833.29,
+   "y": 213.78,
+   "depth": 0.7565,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/RecurringTimespan>",
+   "label": "RecurringTimespan",
+   "kind": "class",
+   "x": 1013.45,
+   "y": 177.72,
+   "depth": 0.8548,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/RegionOfCountry>",
+   "label": "RegionOfCountry",
+   "kind": "class",
+   "x": 1050.47,
+   "y": 419.57,
+   "depth": 0.1036,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/RegionOfEarth>",
+   "label": "RegionOfEarth",
+   "kind": "class",
+   "x": 1082.38,
+   "y": 291.2,
+   "depth": 0.6004,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/RegionalConsituency>",
+   "label": "RegionalConsituency",
+   "kind": "class",
+   "x": 658.04,
+   "y": 346.27,
+   "depth": 0.6315,
+   "deg": 10,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Religion>",
+   "label": "Religion",
+   "kind": "class",
+   "x": 946.47,
+   "y": 280.62,
+   "depth": 0.1702,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/ReligiousOrganization>",
+   "label": "ReligiousOrganization",
+   "kind": "class",
+   "x": 981.76,
+   "y": 211.24,
+   "depth": 0.4794,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/ReplaceableLifespan>",
+   "label": "ReplaceableLifespan",
+   "kind": "class",
+   "x": 626.45,
+   "y": 234.98,
+   "depth": 0.6796,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Representation>",
+   "label": "Representation",
+   "kind": "class",
+   "x": 910.71,
+   "y": 393.43,
+   "depth": 0.8749,
+   "deg": 26,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/RepresentationScheme>",
+   "label": "RepresentationScheme",
+   "kind": "class",
+   "x": 640.1,
+   "y": 513.3,
+   "depth": 0.7075,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/RightGrantingArtefact>",
+   "label": "RightGrantingArtefact",
+   "kind": "class",
+   "x": 836.14,
+   "y": 270.89,
+   "depth": 0.633,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/RightHolder>",
+   "label": "RightHolder",
+   "kind": "class",
+   "x": 825.21,
+   "y": 207.19,
+   "depth": 0.7979,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/RightTo>",
+   "label": "RightTo",
+   "kind": "class",
+   "x": 646.99,
+   "y": 276.62,
+   "depth": 0.912,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/RoomNumber>",
+   "label": "RoomNumber",
+   "kind": "class",
+   "x": 1132.49,
+   "y": 361.43,
+   "depth": 0.1845,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SerialNumber>",
+   "label": "SerialNumber",
+   "kind": "class",
+   "x": 1011.35,
+   "y": 232.07,
+   "depth": 0.5796,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SetOfCharacterStrings>",
+   "label": "SetOfCharacterStrings",
+   "kind": "class",
+   "x": 799.3,
+   "y": 442.43,
+   "depth": 1.0,
+   "deg": 14,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SetOfIndividualDocuments>",
+   "label": "SetOfIndividualDocuments",
+   "kind": "class",
+   "x": 923.36,
+   "y": 412.77,
+   "depth": 0.9168,
+   "deg": 7,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SetOfInformationProcessingSystems>",
+   "label": "SetOfInformationProcessingSystems",
+   "kind": "class",
+   "x": 596.0,
+   "y": 410.83,
+   "depth": 0.984,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SetOfLivingOrganisms>",
+   "label": "SetOfLivingOrganisms",
+   "kind": "class",
+   "x": 839.12,
+   "y": 528.52,
+   "depth": 0.7752,
+   "deg": 8,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SetOfNames>",
+   "label": "SetOfNames",
+   "kind": "class",
+   "x": 645.63,
+   "y": 508.38,
+   "depth": 0.6744,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SetOfPersons>",
+   "label": "SetOfPersons",
+   "kind": "class",
+   "x": 776.49,
+   "y": 546.7,
+   "depth": 0.8269,
+   "deg": 7,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SetOfRepresentations>",
+   "label": "SetOfRepresentations",
+   "kind": "class",
+   "x": 680.38,
+   "y": 509.65,
+   "depth": 0.6653,
+   "deg": 7,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SetOfSetOfSigns>",
+   "label": "SetOfSetOfSigns",
+   "kind": "class",
+   "x": 675.7,
+   "y": 530.48,
+   "depth": 0.6974,
+   "deg": 7,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SetOfSigns>",
+   "label": "SetOfSigns",
+   "kind": "class",
+   "x": 878.96,
+   "y": 413.57,
+   "depth": 0.9351,
+   "deg": 21,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SetOfStatesWithParticularDuration>",
+   "label": "SetOfStatesWithParticularDuration",
+   "kind": "class",
+   "x": 972.99,
+   "y": 339.57,
+   "depth": 0.7322,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SetOfTimeBoundedStates>",
+   "label": "SetOfTimeBoundedStates",
+   "kind": "class",
+   "x": 997.19,
+   "y": 409.72,
+   "depth": 0.8799,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SetOfUniverseMates>",
+   "label": "SetOfUniverseMates",
+   "kind": "class",
+   "x": 691.85,
+   "y": 484.66,
+   "depth": 0.9823,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Sex>",
+   "label": "Sex",
+   "kind": "class",
+   "x": 899.1,
+   "y": 460.67,
+   "depth": 0.6739,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Sign>",
+   "label": "Sign",
+   "kind": "class",
+   "x": 719.15,
+   "y": 438.65,
+   "depth": 0.6691,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/SimilarUniverseMates>",
+   "label": "SimilarUniverseMates",
+   "kind": "class",
+   "x": 734.63,
+   "y": 455.32,
+   "depth": 0.9275,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Skill>",
+   "label": "Skill",
+   "kind": "class",
+   "x": 806.77,
+   "y": 553.95,
+   "depth": 0.844,
+   "deg": 7,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Surname>",
+   "label": "Surname",
+   "kind": "class",
+   "x": 1119.91,
+   "y": 280.12,
+   "depth": 0.3214,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/System>",
+   "label": "System",
+   "kind": "class",
+   "x": 675.8,
+   "y": 354.23,
+   "depth": 0.6513,
+   "deg": 11,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/TOID>",
+   "label": "TOID",
+   "kind": "class",
+   "x": 1080.75,
+   "y": 319.81,
+   "depth": 0.1013,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Team>",
+   "label": "Team",
+   "kind": "class",
+   "x": 948.67,
+   "y": 506.18,
+   "depth": 0.4324,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Tendency>",
+   "label": "Tendency",
+   "kind": "class",
+   "x": 795.8,
+   "y": 554.0,
+   "depth": 0.8918,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/TerroristOrganization>",
+   "label": "TerroristOrganization",
+   "kind": "class",
+   "x": 1040.4,
+   "y": 295.98,
+   "depth": 0.1025,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Ticket>",
+   "label": "Ticket",
+   "kind": "class",
+   "x": 802.73,
+   "y": 346.1,
+   "depth": 0.6032,
+   "deg": 4,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Title>",
+   "label": "Title",
+   "kind": "class",
+   "x": 813.53,
+   "y": 382.77,
+   "depth": 0.9781,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/TransactionActivity>",
+   "label": "TransactionActivity",
+   "kind": "class",
+   "x": 719.15,
+   "y": 282.23,
+   "depth": 0.5759,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Usage>",
+   "label": "Usage",
+   "kind": "class",
+   "x": 1078.04,
+   "y": 239.58,
+   "depth": 0.498,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/Vehicle>",
+   "label": "Vehicle",
+   "kind": "class",
+   "x": 713.75,
+   "y": 353.27,
+   "depth": 0.5938,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/VersionNumber>",
+   "label": "VersionNumber",
+   "kind": "class",
+   "x": 830.74,
+   "y": 481.43,
+   "depth": 0.9622,
+   "deg": 7,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/VersionOfDocument>",
+   "label": "VersionOfDocument",
+   "kind": "class",
+   "x": 953.77,
+   "y": 437.2,
+   "depth": 0.8923,
+   "deg": 8,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/WorkOfDocumentation>",
+   "label": "WorkOfDocumentation",
+   "kind": "class",
+   "x": 998.26,
+   "y": 412.43,
+   "depth": 0.8197,
+   "deg": 11,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/aCopyOf>",
+   "label": "aCopyOf",
+   "kind": "class",
+   "x": 1024.63,
+   "y": 411.48,
+   "depth": 0.6805,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/allHaveCharacteristic>",
+   "label": "allHaveCharacteristic",
+   "kind": "class",
+   "x": 922.92,
+   "y": 388.64,
+   "depth": 0.3891,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/allHaveDisposition>",
+   "label": "allHaveDisposition",
+   "kind": "class",
+   "x": 975.32,
+   "y": 540.45,
+   "depth": 0.8179,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/assessed>",
+   "label": "assessed",
+   "kind": "class",
+   "x": 917.69,
+   "y": 168.0,
+   "depth": 0.5949,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/attribute>",
+   "label": "attribute",
+   "kind": "class",
+   "x": 978.87,
+   "y": 325.82,
+   "depth": 0.2742,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/category>",
+   "label": "category",
+   "kind": "class",
+   "x": 999.3,
+   "y": 424.11,
+   "depth": 0.34,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/documentedBy>",
+   "label": "documentedBy",
+   "kind": "class",
+   "x": 1136.0,
+   "y": 442.88,
+   "depth": 0.7615,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/duration>",
+   "label": "duration",
+   "kind": "class",
+   "x": 916.65,
+   "y": 295.36,
+   "depth": 0.6548,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/endBoundOfSet>",
+   "label": "endBoundOfSet",
+   "kind": "class",
+   "x": 1123.75,
+   "y": 372.08,
+   "depth": 0.8109,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/finiteMembershipCount>",
+   "label": "finiteMembershipCount",
+   "kind": "class",
+   "x": 963.87,
+   "y": 530.95,
+   "depth": 0.4733,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/format>",
+   "label": "format",
+   "kind": "class",
+   "x": 1090.92,
+   "y": 375.81,
+   "depth": 0.7217,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/formatOfIndividualDocument>",
+   "label": "formatOfIndividualDocument",
+   "kind": "class",
+   "x": 1021.44,
+   "y": 377.91,
+   "depth": 0.7191,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/hasAssociatedRepresentation>",
+   "label": "hasAssociatedRepresentation",
+   "kind": "class",
+   "x": 1011.17,
+   "y": 284.58,
+   "depth": 0.6885,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/hasCharacteristic>",
+   "label": "hasCharacteristic",
+   "kind": "class",
+   "x": 934.75,
+   "y": 433.25,
+   "depth": 0.3615,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/hasEthnicity>",
+   "label": "hasEthnicity",
+   "kind": "class",
+   "x": 877.83,
+   "y": 475.32,
+   "depth": 0.5751,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/hasGeoSparqlRepresentation>",
+   "label": "hasGeoSparqlRepresentation",
+   "kind": "class",
+   "x": 1034.31,
+   "y": 242.93,
+   "depth": 0.8339,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/hasICalRepresentation>",
+   "label": "hasICalRepresentation",
+   "kind": "class",
+   "x": 1075.41,
+   "y": 283.61,
+   "depth": 0.8608,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/hasIdentifiedGender>",
+   "label": "hasIdentifiedGender",
+   "kind": "class",
+   "x": 1056.73,
+   "y": 268.21,
+   "depth": 0.4677,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/hasName>",
+   "label": "hasName",
+   "kind": "class",
+   "x": 1012.96,
+   "y": 472.38,
+   "depth": 0.6822,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/hasQuantity>",
+   "label": "hasQuantity",
+   "kind": "class",
+   "x": 641.67,
+   "y": 356.59,
+   "depth": 0.2669,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/hasSex>",
+   "label": "hasSex",
+   "kind": "class",
+   "x": 904.08,
+   "y": 423.41,
+   "depth": 0.5171,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/hasSkill>",
+   "label": "hasSkill",
+   "kind": "class",
+   "x": 975.04,
+   "y": 341.3,
+   "depth": 0.8355,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/hasTheme>",
+   "label": "hasTheme",
+   "kind": "class",
+   "x": 875.26,
+   "y": 272.57,
+   "depth": 0.4761,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/iCalRRuleRepresentation>",
+   "label": "iCalRRuleRepresentation",
+   "kind": "class",
+   "x": 1136.0,
+   "y": 431.21,
+   "depth": 0.6073,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/inLanguage>",
+   "label": "inLanguage",
+   "kind": "class",
+   "x": 918.64,
+   "y": 519.25,
+   "depth": 0.7319,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/inRepresentation>",
+   "label": "inRepresentation",
+   "kind": "class",
+   "x": 999.09,
+   "y": 315.84,
+   "depth": 0.8109,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/isDisposedTo>",
+   "label": "isDisposedTo",
+   "kind": "class",
+   "x": 865.06,
+   "y": 415.16,
+   "depth": 0.7215,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/isIdentifiedBy>",
+   "label": "isIdentifiedBy",
+   "kind": "class",
+   "x": 1065.53,
+   "y": 485.07,
+   "depth": 0.8876,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/isRepresentedAs>",
+   "label": "isRepresentedAs",
+   "kind": "class",
+   "x": 1002.64,
+   "y": 266.55,
+   "depth": 0.7259,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/iso8601DurationRepresentation>",
+   "label": "iso8601DurationRepresentation",
+   "kind": "class",
+   "x": 1132.28,
+   "y": 294.88,
+   "depth": 0.6098,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/iso8601PeriodRepresentation>",
+   "label": "iso8601PeriodRepresentation",
+   "kind": "class",
+   "x": 1136.0,
+   "y": 453.52,
+   "depth": 0.7037,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/published>",
+   "label": "published",
+   "kind": "class",
+   "x": 1124.41,
+   "y": 374.49,
+   "depth": 0.7145,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/representationValue>",
+   "label": "representationValue",
+   "kind": "class",
+   "x": 966.05,
+   "y": 462.53,
+   "depth": 0.7457,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/schemeMasteredIn>",
+   "label": "schemeMasteredIn",
+   "kind": "class",
+   "x": 835.24,
+   "y": 380.19,
+   "depth": 0.4939,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/schemeOwner>",
+   "label": "schemeOwner",
+   "kind": "class",
+   "x": 831.68,
+   "y": 401.39,
+   "depth": 0.4796,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/similarState>",
+   "label": "similarState",
+   "kind": "class",
+   "x": 846.72,
+   "y": 385.94,
+   "depth": 0.7804,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/spokenLanguage>",
+   "label": "spokenLanguage",
+   "kind": "class",
+   "x": 873.37,
+   "y": 518.94,
+   "depth": 0.5927,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/startBoundOfSet>",
+   "label": "startBoundOfSet",
+   "kind": "class",
+   "x": 1132.17,
+   "y": 429.37,
+   "depth": 0.8221,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/core/v0/ont/versionOf>",
+   "label": "versionOf",
+   "kind": "class",
+   "x": 1097.58,
+   "y": 445.89,
+   "depth": 0.8122,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/top/v0/ont/IntermittentTimespan>",
+   "label": "IntermittentTimespan",
+   "kind": "class",
+   "x": 1136.0,
+   "y": 168.0,
+   "depth": 0.8338,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/top/v0/ont/Period>",
+   "label": "Period",
+   "kind": "class",
+   "x": 1136.0,
+   "y": 532.04,
+   "depth": 0.7644,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/top/v0/ont/SetOfSetOfStates>",
+   "label": "SetOfSetOfStates",
+   "kind": "class",
+   "x": 653.24,
+   "y": 554.0,
+   "depth": 0.6404,
+   "deg": 6,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/top/v0/ont/SetOfSpatiotemporalExtents>",
+   "label": "SetOfSpatiotemporalExtents",
+   "kind": "class",
+   "x": 861.54,
+   "y": 372.27,
+   "depth": 0.3078,
+   "deg": 5,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/top/v0/ont/SetOfStates>",
+   "label": "SetOfStates",
+   "kind": "class",
+   "x": 863.31,
+   "y": 467.38,
+   "depth": 0.8852,
+   "deg": 35,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/top/v0/ont/SpatiotemporalExtent>",
+   "label": "SpatiotemporalExtent",
+   "kind": "class",
+   "x": 931.58,
+   "y": 461.79,
+   "depth": 0.1696,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/top/v0/ont/State>",
+   "label": "State",
+   "kind": "class",
+   "x": 722.37,
+   "y": 293.77,
+   "depth": 0.7241,
+   "deg": 86,
+   "labelled": true
+  },
+  {
+   "name": "<http://purl.org/ies/top/v0/ont/TemporallyContinuousState>",
+   "label": "TemporallyContinuousState",
+   "kind": "class",
+   "x": 738.55,
+   "y": 168.0,
+   "depth": 0.7392,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/top/v0/ont/TemporallyIntermittentState>",
+   "label": "TemporallyIntermittentState",
+   "kind": "class",
+   "x": 596.0,
+   "y": 387.41,
+   "depth": 0.6925,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://purl.org/ies/top/v0/ont/Thing>",
+   "label": "Thing",
+   "kind": "class",
+   "x": 925.13,
+   "y": 256.57,
+   "depth": 0.2451,
+   "deg": 2,
+   "labelled": false
+  },
+  {
+   "name": "<http://qudt.org/schema/qudt/Quantity>",
+   "label": "Quantity",
+   "kind": "class",
+   "x": 607.87,
+   "y": 330.68,
+   "depth": 0.2533,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://www.opengis.net/ont/geosparql#Feature>",
+   "label": "Feature",
+   "kind": "class",
+   "x": 835.82,
+   "y": 554.0,
+   "depth": 0.8179,
+   "deg": 3,
+   "labelled": false
+  },
+  {
+   "name": "<http://www.w3.org/1999/02/22-rdf-syntax-ns#Property>",
+   "label": "Property",
+   "kind": "class",
+   "x": 989.37,
+   "y": 384.28,
+   "depth": 0.631,
+   "deg": 38,
+   "labelled": true
+  },
+  {
+   "name": "<http://www.w3.org/2000/01/rdf-schema#Class>",
+   "label": "Class",
+   "kind": "class",
+   "x": 759.67,
+   "y": 349.24,
+   "depth": 0.7604,
+   "deg": 131,
+   "labelled": true
+  },
+  {
+   "name": "<http://www.w3.org/2000/01/rdf-schema#Literal>",
+   "label": "Literal",
+   "kind": "class",
+   "x": 975.78,
+   "y": 332.22,
+   "depth": 0.0,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://www.w3.org/2000/01/rdf-schema#Resource>",
+   "label": "Resource",
+   "kind": "class",
+   "x": 887.28,
+   "y": 168.0,
+   "depth": 0.5594,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://www.w3.org/2001/XMLSchema#duration>",
+   "label": "duration",
+   "kind": "class",
+   "x": 1136.0,
+   "y": 227.52,
+   "depth": 0.4749,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://www.w3.org/2001/XMLSchema#integer>",
+   "label": "integer",
+   "kind": "class",
+   "x": 934.09,
+   "y": 554.0,
+   "depth": 0.3927,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://www.w3.org/2002/07/owl#ObjectProperty>",
+   "label": "ObjectProperty",
+   "kind": "class",
+   "x": 596.0,
+   "y": 343.3,
+   "depth": 0.3785,
+   "deg": 1,
+   "labelled": false
+  },
+  {
+   "name": "<http://www.w3.org/2004/02/skos/core#Concept>",
+   "label": "Concept",
+   "kind": "class",
+   "x": 1032.84,
+   "y": 359.32,
+   "depth": 0.2854,
+   "deg": 44,
+   "labelled": true
+  },
+  {
+   "name": "ies-core.ttl",
+   "label": "ies-core.ttl",
+   "kind": "file",
+   "x": 86.0,
+   "y": 178.0,
+   "depth": 1.0,
+   "deg": 2,
+   "labelled": true
+  },
+  {
+   "name": "certificate",
+   "label": "certificate",
+   "kind": "file",
+   "x": 196.0,
+   "y": 214.0,
+   "depth": 1.0,
+   "deg": 3,
+   "labelled": true
+  },
+  {
+   "name": "problem.tsv",
+   "label": "problem.tsv",
+   "kind": "file",
+   "x": 196.0,
+   "y": 396.0,
+   "depth": 1.0,
+   "deg": 5,
+   "labelled": true
+  },
+  {
+   "name": "Lean 4 · oo-cert",
+   "label": "Lean 4 · oo-cert",
+   "kind": "lean",
+   "x": 318.0,
+   "y": 168.0,
+   "depth": 1.0,
+   "deg": 1,
+   "labelled": true
+  },
+  {
+   "name": "Isabelle/HOL",
+   "label": "Isabelle/HOL",
+   "kind": "program",
+   "x": 318.0,
+   "y": 250.0,
+   "depth": 1.0,
+   "deg": 1,
+   "labelled": true
+  },
+  {
+   "name": "Vampire",
+   "label": "Vampire",
+   "kind": "program",
+   "x": 318.0,
+   "y": 336.0,
+   "depth": 1.0,
+   "deg": 2,
+   "labelled": true
+  },
+  {
+   "name": "E",
+   "label": "E",
+   "kind": "program",
+   "x": 318.0,
+   "y": 384.0,
+   "depth": 1.0,
+   "deg": 1,
+   "labelled": true
+  },
+  {
+   "name": "Z3",
+   "label": "Z3",
+   "kind": "program",
+   "x": 318.0,
+   "y": 432.0,
+   "depth": 1.0,
+   "deg": 1,
+   "labelled": true
+  },
+  {
+   "name": "Mace4",
+   "label": "Mace4",
+   "kind": "program",
+   "x": 318.0,
+   "y": 480.0,
+   "depth": 1.0,
+   "deg": 1,
+   "labelled": true
+  },
+  {
+   "name": "oo-resolution",
+   "label": "oo-resolution",
+   "kind": "program",
+   "x": 444.0,
+   "y": 336.0,
+   "depth": 1.0,
+   "deg": 1,
+   "labelled": true
+  }
+ ],
+ "edges": [
+  [
+   0,
+   232,
+   "asserted"
+  ],
+  [
+   1,
+   15,
+   "asserted"
+  ],
+  [
+   1,
+   226,
+   "asserted"
+  ],
+  [
+   2,
+   116,
+   "asserted"
+  ],
+  [
+   2,
+   226,
+   "asserted"
+  ],
+  [
+   3,
+   116,
+   "asserted"
+  ],
+  [
+   3,
+   226,
+   "asserted"
+  ],
+  [
+   4,
+   50,
+   "asserted"
+  ],
+  [
+   4,
+   226,
+   "asserted"
+  ],
+  [
+   5,
+   15,
+   "asserted"
+  ],
+  [
+   5,
+   226,
+   "asserted"
+  ],
+  [
+   6,
+   5,
+   "asserted"
+  ],
+  [
+   6,
+   226,
+   "asserted"
+  ],
+  [
+   7,
+   137,
+   "asserted"
+  ],
+  [
+   7,
+   226,
+   "asserted"
+  ],
+  [
+   8,
+   116,
+   "asserted"
+  ],
+  [
+   8,
+   226,
+   "asserted"
+  ],
+  [
+   9,
+   116,
+   "asserted"
+  ],
+  [
+   9,
+   226,
+   "asserted"
+  ],
+  [
+   10,
+   232,
+   "asserted"
+  ],
+  [
+   11,
+   5,
+   "asserted"
+  ],
+  [
+   11,
+   226,
+   "asserted"
+  ],
+  [
+   12,
+   116,
+   "asserted"
+  ],
+  [
+   12,
+   226,
+   "asserted"
+  ],
+  [
+   13,
+   5,
+   "asserted"
+  ],
+  [
+   13,
+   226,
+   "asserted"
+  ],
+  [
+   14,
+   116,
+   "asserted"
+  ],
+  [
+   14,
+   226,
+   "asserted"
+  ],
+  [
+   15,
+   61,
+   "asserted"
+  ],
+  [
+   15,
+   226,
+   "asserted"
+  ],
+  [
+   16,
+   219,
+   "asserted"
+  ],
+  [
+   16,
+   226,
+   "asserted"
+  ],
+  [
+   17,
+   232,
+   "asserted"
+  ],
+  [
+   18,
+   214,
+   "asserted"
+  ],
+  [
+   18,
+   226,
+   "asserted"
+  ],
+  [
+   19,
+   219,
+   "asserted"
+  ],
+  [
+   19,
+   226,
+   "asserted"
+  ],
+  [
+   20,
+   219,
+   "asserted"
+  ],
+  [
+   20,
+   226,
+   "asserted"
+  ],
+  [
+   21,
+   15,
+   "asserted"
+  ],
+  [
+   21,
+   226,
+   "asserted"
+  ],
+  [
+   22,
+   14,
+   "asserted"
+  ],
+  [
+   22,
+   226,
+   "asserted"
+  ],
+  [
+   23,
+   116,
+   "asserted"
+  ],
+  [
+   23,
+   226,
+   "asserted"
+  ],
+  [
+   24,
+   90,
+   "asserted"
+  ],
+  [
+   24,
+   226,
+   "asserted"
+  ],
+  [
+   25,
+   45,
+   "asserted"
+  ],
+  [
+   25,
+   226,
+   "asserted"
+  ],
+  [
+   26,
+   157,
+   "asserted"
+  ],
+  [
+   26,
+   226,
+   "asserted"
+  ],
+  [
+   27,
+   216,
+   "asserted"
+  ],
+  [
+   27,
+   226,
+   "asserted"
+  ],
+  [
+   28,
+   61,
+   "asserted"
+  ],
+  [
+   28,
+   226,
+   "asserted"
+  ],
+  [
+   29,
+   27,
+   "asserted"
+  ],
+  [
+   29,
+   226,
+   "asserted"
+  ],
+  [
+   30,
+   232,
+   "asserted"
+  ],
+  [
+   31,
+   15,
+   "asserted"
+  ],
+  [
+   31,
+   226,
+   "asserted"
+  ],
+  [
+   32,
+   1,
+   "asserted"
+  ],
+  [
+   32,
+   220,
+   "asserted"
+  ],
+  [
+   32,
+   226,
+   "asserted"
+  ],
+  [
+   33,
+   20,
+   "asserted"
+  ],
+  [
+   33,
+   226,
+   "asserted"
+  ],
+  [
+   34,
+   92,
+   "asserted"
+  ],
+  [
+   34,
+   226,
+   "asserted"
+  ],
+  [
+   35,
+   88,
+   "asserted"
+  ],
+  [
+   35,
+   226,
+   "asserted"
+  ],
+  [
+   36,
+   14,
+   "asserted"
+  ],
+  [
+   36,
+   226,
+   "asserted"
+  ],
+  [
+   37,
+   14,
+   "asserted"
+  ],
+  [
+   37,
+   226,
+   "asserted"
+  ],
+  [
+   38,
+   232,
+   "asserted"
+  ],
+  [
+   39,
+   90,
+   "asserted"
+  ],
+  [
+   39,
+   226,
+   "asserted"
+  ],
+  [
+   40,
+   232,
+   "asserted"
+  ],
+  [
+   41,
+   219,
+   "asserted"
+  ],
+  [
+   41,
+   226,
+   "asserted"
+  ],
+  [
+   42,
+   88,
+   "asserted"
+  ],
+  [
+   42,
+   226,
+   "asserted"
+  ],
+  [
+   43,
+   14,
+   "asserted"
+  ],
+  [
+   43,
+   226,
+   "asserted"
+  ],
+  [
+   44,
+   14,
+   "asserted"
+  ],
+  [
+   44,
+   226,
+   "asserted"
+  ],
+  [
+   45,
+   217,
+   "asserted"
+  ],
+  [
+   45,
+   226,
+   "asserted"
+  ],
+  [
+   46,
+   145,
+   "asserted"
+  ],
+  [
+   46,
+   226,
+   "asserted"
+  ],
+  [
+   47,
+   232,
+   "asserted"
+  ],
+  [
+   48,
+   63,
+   "asserted"
+  ],
+  [
+   48,
+   226,
+   "asserted"
+  ],
+  [
+   49,
+   232,
+   "asserted"
+  ],
+  [
+   50,
+   15,
+   "asserted"
+  ],
+  [
+   50,
+   226,
+   "asserted"
+  ],
+  [
+   51,
+   50,
+   "asserted"
+  ],
+  [
+   51,
+   226,
+   "asserted"
+  ],
+  [
+   52,
+   15,
+   "asserted"
+  ],
+  [
+   52,
+   226,
+   "asserted"
+  ],
+  [
+   53,
+   149,
+   "asserted"
+  ],
+  [
+   53,
+   226,
+   "asserted"
+  ],
+  [
+   54,
+   168,
+   "asserted"
+  ],
+  [
+   54,
+   226,
+   "asserted"
+  ],
+  [
+   55,
+   15,
+   "asserted"
+  ],
+  [
+   55,
+   226,
+   "asserted"
+  ],
+  [
+   56,
+   232,
+   "asserted"
+  ],
+  [
+   57,
+   216,
+   "asserted"
+  ],
+  [
+   57,
+   226,
+   "asserted"
+  ],
+  [
+   58,
+   232,
+   "asserted"
+  ],
+  [
+   59,
+   232,
+   "asserted"
+  ],
+  [
+   60,
+   232,
+   "asserted"
+  ],
+  [
+   61,
+   219,
+   "asserted"
+  ],
+  [
+   61,
+   226,
+   "asserted"
+  ],
+  [
+   62,
+   149,
+   "asserted"
+  ],
+  [
+   62,
+   217,
+   "asserted"
+  ],
+  [
+   62,
+   226,
+   "asserted"
+  ],
+  [
+   63,
+   72,
+   "asserted"
+  ],
+  [
+   63,
+   226,
+   "asserted"
+  ],
+  [
+   64,
+   92,
+   "asserted"
+  ],
+  [
+   64,
+   226,
+   "asserted"
+  ],
+  [
+   65,
+   232,
+   "asserted"
+  ],
+  [
+   66,
+   232,
+   "asserted"
+  ],
+  [
+   67,
+   15,
+   "asserted"
+  ],
+  [
+   67,
+   226,
+   "asserted"
+  ],
+  [
+   68,
+   232,
+   "asserted"
+  ],
+  [
+   69,
+   20,
+   "asserted"
+  ],
+  [
+   69,
+   161,
+   "asserted"
+  ],
+  [
+   69,
+   226,
+   "asserted"
+  ],
+  [
+   70,
+   137,
+   "asserted"
+  ],
+  [
+   70,
+   226,
+   "asserted"
+  ],
+  [
+   71,
+   63,
+   "asserted"
+  ],
+  [
+   71,
+   226,
+   "asserted"
+  ],
+  [
+   72,
+   100,
+   "asserted"
+  ],
+  [
+   72,
+   226,
+   "asserted"
+  ],
+  [
+   73,
+   20,
+   "asserted"
+  ],
+  [
+   73,
+   226,
+   "asserted"
+  ],
+  [
+   74,
+   232,
+   "asserted"
+  ],
+  [
+   75,
+   16,
+   "asserted"
+  ],
+  [
+   75,
+   69,
+   "asserted"
+  ],
+  [
+   75,
+   226,
+   "asserted"
+  ],
+  [
+   76,
+   14,
+   "asserted"
+  ],
+  [
+   76,
+   226,
+   "asserted"
+  ],
+  [
+   77,
+   219,
+   "asserted"
+  ],
+  [
+   77,
+   226,
+   "asserted"
+  ],
+  [
+   78,
+   232,
+   "asserted"
+  ],
+  [
+   79,
+   1,
+   "asserted"
+  ],
+  [
+   79,
+   221,
+   "asserted"
+  ],
+  [
+   79,
+   226,
+   "asserted"
+  ],
+  [
+   80,
+   232,
+   "asserted"
+  ],
+  [
+   81,
+   50,
+   "asserted"
+  ],
+  [
+   81,
+   99,
+   "asserted"
+  ],
+  [
+   81,
+   226,
+   "asserted"
+  ],
+  [
+   82,
+   150,
+   "asserted"
+  ],
+  [
+   82,
+   226,
+   "asserted"
+  ],
+  [
+   83,
+   159,
+   "asserted"
+  ],
+  [
+   83,
+   226,
+   "asserted"
+  ],
+  [
+   84,
+   63,
+   "asserted"
+  ],
+  [
+   84,
+   226,
+   "asserted"
+  ],
+  [
+   85,
+   232,
+   "asserted"
+  ],
+  [
+   86,
+   140,
+   "asserted"
+  ],
+  [
+   86,
+   226,
+   "asserted"
+  ],
+  [
+   87,
+   52,
+   "asserted"
+  ],
+  [
+   87,
+   226,
+   "asserted"
+  ],
+  [
+   88,
+   15,
+   "asserted"
+  ],
+  [
+   88,
+   226,
+   "asserted"
+  ],
+  [
+   89,
+   232,
+   "asserted"
+  ],
+  [
+   90,
+   219,
+   "asserted"
+  ],
+  [
+   90,
+   226,
+   "asserted"
+  ],
+  [
+   91,
+   90,
+   "asserted"
+  ],
+  [
+   91,
+   161,
+   "asserted"
+  ],
+  [
+   91,
+   226,
+   "asserted"
+  ],
+  [
+   92,
+   219,
+   "asserted"
+  ],
+  [
+   92,
+   224,
+   "asserted"
+  ],
+  [
+   92,
+   226,
+   "asserted"
+  ],
+  [
+   93,
+   63,
+   "asserted"
+  ],
+  [
+   93,
+   226,
+   "asserted"
+  ],
+  [
+   94,
+   27,
+   "asserted"
+  ],
+  [
+   94,
+   226,
+   "asserted"
+  ],
+  [
+   95,
+   31,
+   "asserted"
+  ],
+  [
+   95,
+   226,
+   "asserted"
+  ],
+  [
+   96,
+   232,
+   "asserted"
+  ],
+  [
+   97,
+   14,
+   "asserted"
+  ],
+  [
+   97,
+   226,
+   "asserted"
+  ],
+  [
+   98,
+   88,
+   "asserted"
+  ],
+  [
+   98,
+   226,
+   "asserted"
+  ],
+  [
+   99,
+   15,
+   "asserted"
+  ],
+  [
+   99,
+   226,
+   "asserted"
+  ],
+  [
+   100,
+   137,
+   "asserted"
+  ],
+  [
+   100,
+   144,
+   "asserted"
+  ],
+  [
+   100,
+   226,
+   "asserted"
+  ],
+  [
+   101,
+   138,
+   "asserted"
+  ],
+  [
+   101,
+   148,
+   "asserted"
+  ],
+  [
+   101,
+   226,
+   "asserted"
+  ],
+  [
+   102,
+   133,
+   "asserted"
+  ],
+  [
+   102,
+   226,
+   "asserted"
+  ],
+  [
+   103,
+   232,
+   "asserted"
+  ],
+  [
+   104,
+   63,
+   "asserted"
+  ],
+  [
+   104,
+   226,
+   "asserted"
+  ],
+  [
+   105,
+   232,
+   "asserted"
+  ],
+  [
+   106,
+   232,
+   "asserted"
+  ],
+  [
+   107,
+   15,
+   "asserted"
+  ],
+  [
+   107,
+   226,
+   "asserted"
+  ],
+  [
+   108,
+   116,
+   "asserted"
+  ],
+  [
+   108,
+   226,
+   "asserted"
+  ],
+  [
+   109,
+   14,
+   "asserted"
+  ],
+  [
+   109,
+   226,
+   "asserted"
+  ],
+  [
+   110,
+   69,
+   "asserted"
+  ],
+  [
+   110,
+   123,
+   "asserted"
+  ],
+  [
+   110,
+   226,
+   "asserted"
+  ],
+  [
+   111,
+   232,
+   "asserted"
+  ],
+  [
+   112,
+   232,
+   "asserted"
+  ],
+  [
+   113,
+   141,
+   "asserted"
+  ],
+  [
+   113,
+   226,
+   "asserted"
+  ],
+  [
+   114,
+   232,
+   "asserted"
+  ],
+  [
+   115,
+   232,
+   "asserted"
+  ],
+  [
+   116,
+   219,
+   "asserted"
+  ],
+  [
+   116,
+   226,
+   "asserted"
+  ],
+  [
+   117,
+   116,
+   "asserted"
+  ],
+  [
+   117,
+   226,
+   "asserted"
+  ],
+  [
+   118,
+   214,
+   "asserted"
+  ],
+  [
+   118,
+   226,
+   "asserted"
+  ],
+  [
+   119,
+   15,
+   "asserted"
+  ],
+  [
+   119,
+   226,
+   "asserted"
+  ],
+  [
+   120,
+   91,
+   "asserted"
+  ],
+  [
+   120,
+   123,
+   "asserted"
+  ],
+  [
+   120,
+   226,
+   "asserted"
+  ],
+  [
+   121,
+   14,
+   "asserted"
+  ],
+  [
+   121,
+   226,
+   "asserted"
+  ],
+  [
+   122,
+   100,
+   "asserted"
+  ],
+  [
+   122,
+   226,
+   "asserted"
+  ],
+  [
+   123,
+   16,
+   "asserted"
+  ],
+  [
+   123,
+   226,
+   "asserted"
+  ],
+  [
+   124,
+   232,
+   "asserted"
+  ],
+  [
+   125,
+   232,
+   "asserted"
+  ],
+  [
+   126,
+   232,
+   "asserted"
+  ],
+  [
+   127,
+   116,
+   "asserted"
+  ],
+  [
+   127,
+   226,
+   "asserted"
+  ],
+  [
+   128,
+   232,
+   "asserted"
+  ],
+  [
+   129,
+   116,
+   "asserted"
+  ],
+  [
+   129,
+   226,
+   "asserted"
+  ],
+  [
+   130,
+   213,
+   "asserted"
+  ],
+  [
+   130,
+   226,
+   "asserted"
+  ],
+  [
+   131,
+   232,
+   "asserted"
+  ],
+  [
+   132,
+   232,
+   "asserted"
+  ],
+  [
+   133,
+   110,
+   "asserted"
+  ],
+  [
+   133,
+   226,
+   "asserted"
+  ],
+  [
+   134,
+   232,
+   "asserted"
+  ],
+  [
+   135,
+   232,
+   "asserted"
+  ],
+  [
+   136,
+   61,
+   "asserted"
+  ],
+  [
+   136,
+   226,
+   "asserted"
+  ],
+  [
+   137,
+   152,
+   "asserted"
+  ],
+  [
+   137,
+   226,
+   "asserted"
+  ],
+  [
+   138,
+   150,
+   "asserted"
+  ],
+  [
+   138,
+   226,
+   "asserted"
+  ],
+  [
+   139,
+   116,
+   "asserted"
+  ],
+  [
+   139,
+   226,
+   "asserted"
+  ],
+  [
+   140,
+   116,
+   "asserted"
+  ],
+  [
+   140,
+   226,
+   "asserted"
+  ],
+  [
+   141,
+   116,
+   "asserted"
+  ],
+  [
+   141,
+   226,
+   "asserted"
+  ],
+  [
+   142,
+   232,
+   "asserted"
+  ],
+  [
+   143,
+   232,
+   "asserted"
+  ],
+  [
+   144,
+   152,
+   "asserted"
+  ],
+  [
+   144,
+   226,
+   "asserted"
+  ],
+  [
+   145,
+   137,
+   "asserted"
+  ],
+  [
+   145,
+   226,
+   "asserted"
+  ],
+  [
+   146,
+   226,
+   "asserted"
+  ],
+  [
+   147,
+   217,
+   "asserted"
+  ],
+  [
+   147,
+   226,
+   "asserted"
+  ],
+  [
+   148,
+   150,
+   "asserted"
+  ],
+  [
+   148,
+   226,
+   "asserted"
+  ],
+  [
+   149,
+   147,
+   "asserted"
+  ],
+  [
+   149,
+   226,
+   "asserted"
+  ],
+  [
+   150,
+   151,
+   "asserted"
+  ],
+  [
+   150,
+   226,
+   "asserted"
+  ],
+  [
+   151,
+   215,
+   "asserted"
+  ],
+  [
+   151,
+   226,
+   "asserted"
+  ],
+  [
+   152,
+   217,
+   "asserted"
+  ],
+  [
+   152,
+   226,
+   "asserted"
+  ],
+  [
+   153,
+   217,
+   "asserted"
+  ],
+  [
+   153,
+   226,
+   "asserted"
+  ],
+  [
+   154,
+   217,
+   "asserted"
+  ],
+  [
+   154,
+   226,
+   "asserted"
+  ],
+  [
+   155,
+   217,
+   "asserted"
+  ],
+  [
+   155,
+   226,
+   "asserted"
+  ],
+  [
+   156,
+   147,
+   "asserted"
+  ],
+  [
+   156,
+   226,
+   "asserted"
+  ],
+  [
+   157,
+   219,
+   "asserted"
+  ],
+  [
+   157,
+   226,
+   "asserted"
+  ],
+  [
+   158,
+   155,
+   "asserted"
+  ],
+  [
+   158,
+   226,
+   "asserted"
+  ],
+  [
+   159,
+   25,
+   "asserted"
+  ],
+  [
+   159,
+   149,
+   "asserted"
+  ],
+  [
+   159,
+   226,
+   "asserted"
+  ],
+  [
+   160,
+   232,
+   "asserted"
+  ],
+  [
+   161,
+   61,
+   "asserted"
+  ],
+  [
+   161,
+   226,
+   "asserted"
+  ],
+  [
+   162,
+   232,
+   "asserted"
+  ],
+  [
+   163,
+   232,
+   "asserted"
+  ],
+  [
+   164,
+   45,
+   "asserted"
+  ],
+  [
+   164,
+   226,
+   "asserted"
+  ],
+  [
+   165,
+   232,
+   "asserted"
+  ],
+  [
+   166,
+   73,
+   "asserted"
+  ],
+  [
+   166,
+   226,
+   "asserted"
+  ],
+  [
+   167,
+   100,
+   "asserted"
+  ],
+  [
+   167,
+   226,
+   "asserted"
+  ],
+  [
+   168,
+   15,
+   "asserted"
+  ],
+  [
+   168,
+   226,
+   "asserted"
+  ],
+  [
+   169,
+   232,
+   "asserted"
+  ],
+  [
+   170,
+   69,
+   "asserted"
+  ],
+  [
+   170,
+   226,
+   "asserted"
+  ],
+  [
+   171,
+   72,
+   "asserted"
+  ],
+  [
+   171,
+   226,
+   "asserted"
+  ],
+  [
+   172,
+   154,
+   "asserted"
+  ],
+  [
+   172,
+   173,
+   "asserted"
+  ],
+  [
+   172,
+   226,
+   "asserted"
+  ],
+  [
+   173,
+   145,
+   "asserted"
+  ],
+  [
+   173,
+   226,
+   "asserted"
+  ],
+  [
+   174,
+   73,
+   "asserted"
+  ],
+  [
+   174,
+   173,
+   "asserted"
+  ],
+  [
+   174,
+   225,
+   "asserted"
+  ],
+  [
+   175,
+   27,
+   "asserted"
+  ],
+  [
+   175,
+   216,
+   "asserted"
+  ],
+  [
+   175,
+   225,
+   "asserted"
+  ],
+  [
+   176,
+   45,
+   "asserted"
+  ],
+  [
+   176,
+   217,
+   "asserted"
+  ],
+  [
+   176,
+   225,
+   "asserted"
+  ],
+  [
+   177,
+   21,
+   "asserted"
+  ],
+  [
+   177,
+   225,
+   "asserted"
+  ],
+  [
+   177,
+   228,
+   "asserted"
+  ],
+  [
+   178,
+   222,
+   "asserted"
+  ],
+  [
+   178,
+   225,
+   "asserted"
+  ],
+  [
+   178,
+   227,
+   "asserted"
+  ],
+  [
+   179,
+   218,
+   "asserted"
+  ],
+  [
+   179,
+   225,
+   "asserted"
+  ],
+  [
+   179,
+   232,
+   "asserted"
+  ],
+  [
+   180,
+   173,
+   "asserted"
+  ],
+  [
+   180,
+   225,
+   "asserted"
+  ],
+  [
+   181,
+   153,
+   "asserted"
+  ],
+  [
+   181,
+   219,
+   "asserted"
+  ],
+  [
+   181,
+   225,
+   "asserted"
+  ],
+  [
+   182,
+   118,
+   "asserted"
+  ],
+  [
+   182,
+   154,
+   "asserted"
+  ],
+  [
+   182,
+   225,
+   "asserted"
+  ],
+  [
+   183,
+   57,
+   "asserted"
+  ],
+  [
+   183,
+   225,
+   "asserted"
+  ],
+  [
+   183,
+   230,
+   "asserted"
+  ],
+  [
+   184,
+   46,
+   "asserted"
+  ],
+  [
+   184,
+   173,
+   "asserted"
+  ],
+  [
+   184,
+   225,
+   "asserted"
+  ],
+  [
+   185,
+   46,
+   "asserted"
+  ],
+  [
+   185,
+   73,
+   "asserted"
+  ],
+  [
+   185,
+   225,
+   "asserted"
+  ],
+  [
+   186,
+   137,
+   "asserted"
+  ],
+  [
+   186,
+   225,
+   "asserted"
+  ],
+  [
+   187,
+   27,
+   "asserted"
+  ],
+  [
+   187,
+   218,
+   "asserted"
+  ],
+  [
+   187,
+   225,
+   "asserted"
+  ],
+  [
+   188,
+   53,
+   "asserted"
+  ],
+  [
+   188,
+   120,
+   "asserted"
+  ],
+  [
+   188,
+   225,
+   "asserted"
+  ],
+  [
+   189,
+   225,
+   "asserted"
+  ],
+  [
+   190,
+   70,
+   "asserted"
+  ],
+  [
+   190,
+   130,
+   "asserted"
+  ],
+  [
+   190,
+   225,
+   "asserted"
+  ],
+  [
+   191,
+   225,
+   "asserted"
+  ],
+  [
+   192,
+   100,
+   "asserted"
+  ],
+  [
+   192,
+   225,
+   "asserted"
+  ],
+  [
+   193,
+   94,
+   "asserted"
+  ],
+  [
+   193,
+   223,
+   "asserted"
+  ],
+  [
+   193,
+   231,
+   "asserted"
+  ],
+  [
+   194,
+   120,
+   "asserted"
+  ],
+  [
+   194,
+   156,
+   "asserted"
+  ],
+  [
+   194,
+   225,
+   "asserted"
+  ],
+  [
+   195,
+   225,
+   "asserted"
+  ],
+  [
+   196,
+   15,
+   "asserted"
+  ],
+  [
+   196,
+   222,
+   "asserted"
+  ],
+  [
+   196,
+   225,
+   "asserted"
+  ],
+  [
+   197,
+   225,
+   "asserted"
+  ],
+  [
+   198,
+   82,
+   "asserted"
+  ],
+  [
+   198,
+   137,
+   "asserted"
+  ],
+  [
+   198,
+   225,
+   "asserted"
+  ],
+  [
+   199,
+   137,
+   "asserted"
+  ],
+  [
+   199,
+   137,
+   "asserted"
+  ],
+  [
+   199,
+   225,
+   "asserted"
+  ],
+  [
+   200,
+   45,
+   "asserted"
+  ],
+  [
+   200,
+   219,
+   "asserted"
+  ],
+  [
+   200,
+   225,
+   "asserted"
+  ],
+  [
+   201,
+   72,
+   "asserted"
+  ],
+  [
+   201,
+   225,
+   "asserted"
+  ],
+  [
+   202,
+   137,
+   "asserted"
+  ],
+  [
+   202,
+   225,
+   "asserted"
+  ],
+  [
+   203,
+   153,
+   "asserted"
+  ],
+  [
+   203,
+   225,
+   "asserted"
+  ],
+  [
+   203,
+   229,
+   "asserted"
+  ],
+  [
+   204,
+   118,
+   "asserted"
+  ],
+  [
+   204,
+   225,
+   "asserted"
+  ],
+  [
+   205,
+   118,
+   "asserted"
+  ],
+  [
+   205,
+   173,
+   "asserted"
+  ],
+  [
+   205,
+   225,
+   "asserted"
+  ],
+  [
+   206,
+   137,
+   "asserted"
+  ],
+  [
+   206,
+   225,
+   "asserted"
+  ],
+  [
+   207,
+   75,
+   "asserted"
+  ],
+  [
+   207,
+   101,
+   "asserted"
+  ],
+  [
+   207,
+   225,
+   "asserted"
+  ],
+  [
+   208,
+   101,
+   "asserted"
+  ],
+  [
+   208,
+   123,
+   "asserted"
+  ],
+  [
+   208,
+   225,
+   "asserted"
+  ],
+  [
+   209,
+   158,
+   "asserted"
+  ],
+  [
+   209,
+   219,
+   "asserted"
+  ],
+  [
+   209,
+   225,
+   "asserted"
+  ],
+  [
+   210,
+   82,
+   "asserted"
+  ],
+  [
+   210,
+   83,
+   "asserted"
+  ],
+  [
+   210,
+   225,
+   "asserted"
+  ],
+  [
+   211,
+   118,
+   "asserted"
+  ],
+  [
+   211,
+   154,
+   "asserted"
+  ],
+  [
+   211,
+   225,
+   "asserted"
+  ],
+  [
+   212,
+   172,
+   "asserted"
+  ],
+  [
+   212,
+   173,
+   "asserted"
+  ],
+  [
+   212,
+   225,
+   "asserted"
+  ],
+  [
+   1,
+   61,
+   "certified"
+  ],
+  [
+   1,
+   219,
+   "certified"
+  ],
+  [
+   2,
+   219,
+   "certified"
+  ],
+  [
+   3,
+   219,
+   "certified"
+  ],
+  [
+   4,
+   15,
+   "certified"
+  ],
+  [
+   4,
+   61,
+   "certified"
+  ],
+  [
+   4,
+   219,
+   "certified"
+  ],
+  [
+   5,
+   61,
+   "certified"
+  ],
+  [
+   5,
+   219,
+   "certified"
+  ],
+  [
+   6,
+   15,
+   "certified"
+  ],
+  [
+   6,
+   61,
+   "certified"
+  ],
+  [
+   6,
+   219,
+   "certified"
+  ],
+  [
+   7,
+   152,
+   "certified"
+  ],
+  [
+   7,
+   217,
+   "certified"
+  ],
+  [
+   8,
+   219,
+   "certified"
+  ],
+  [
+   9,
+   219,
+   "certified"
+  ],
+  [
+   11,
+   15,
+   "certified"
+  ],
+  [
+   11,
+   61,
+   "certified"
+  ],
+  [
+   11,
+   219,
+   "certified"
+  ],
+  [
+   12,
+   219,
+   "certified"
+  ],
+  [
+   13,
+   15,
+   "certified"
+  ],
+  [
+   13,
+   61,
+   "certified"
+  ],
+  [
+   13,
+   219,
+   "certified"
+  ],
+  [
+   14,
+   219,
+   "certified"
+  ],
+  [
+   15,
+   219,
+   "certified"
+  ],
+  [
+   21,
+   61,
+   "certified"
+  ],
+  [
+   21,
+   219,
+   "certified"
+  ],
+  [
+   22,
+   116,
+   "certified"
+  ],
+  [
+   22,
+   219,
+   "certified"
+  ],
+  [
+   23,
+   219,
+   "certified"
+  ],
+  [
+   24,
+   219,
+   "certified"
+  ],
+  [
+   25,
+   217,
+   "certified"
+  ],
+  [
+   26,
+   219,
+   "certified"
+  ],
+  [
+   28,
+   219,
+   "certified"
+  ],
+  [
+   29,
+   216,
+   "certified"
+  ],
+  [
+   31,
+   61,
+   "certified"
+  ],
+  [
+   31,
+   219,
+   "certified"
+  ],
+  [
+   32,
+   15,
+   "certified"
+  ],
+  [
+   32,
+   61,
+   "certified"
+  ],
+  [
+   32,
+   219,
+   "certified"
+  ],
+  [
+   33,
+   219,
+   "certified"
+  ],
+  [
+   34,
+   219,
+   "certified"
+  ],
+  [
+   34,
+   224,
+   "certified"
+  ],
+  [
+   35,
+   15,
+   "certified"
+  ],
+  [
+   35,
+   61,
+   "certified"
+  ],
+  [
+   35,
+   219,
+   "certified"
+  ],
+  [
+   36,
+   116,
+   "certified"
+  ],
+  [
+   36,
+   219,
+   "certified"
+  ],
+  [
+   37,
+   116,
+   "certified"
+  ],
+  [
+   37,
+   219,
+   "certified"
+  ],
+  [
+   39,
+   219,
+   "certified"
+  ],
+  [
+   42,
+   15,
+   "certified"
+  ],
+  [
+   42,
+   61,
+   "certified"
+  ],
+  [
+   42,
+   219,
+   "certified"
+  ],
+  [
+   43,
+   116,
+   "certified"
+  ],
+  [
+   43,
+   219,
+   "certified"
+  ],
+  [
+   44,
+   116,
+   "certified"
+  ],
+  [
+   44,
+   219,
+   "certified"
+  ],
+  [
+   46,
+   137,
+   "certified"
+  ],
+  [
+   46,
+   152,
+   "certified"
+  ],
+  [
+   46,
+   217,
+   "certified"
+  ],
+  [
+   48,
+   72,
+   "certified"
+  ],
+  [
+   48,
+   100,
+   "certified"
+  ],
+  [
+   48,
+   137,
+   "certified"
+  ],
+  [
+   48,
+   144,
+   "certified"
+  ],
+  [
+   48,
+   152,
+   "certified"
+  ],
+  [
+   48,
+   217,
+   "certified"
+  ],
+  [
+   50,
+   61,
+   "certified"
+  ],
+  [
+   50,
+   219,
+   "certified"
+  ],
+  [
+   51,
+   15,
+   "certified"
+  ],
+  [
+   51,
+   61,
+   "certified"
+  ],
+  [
+   51,
+   219,
+   "certified"
+  ],
+  [
+   52,
+   61,
+   "certified"
+  ],
+  [
+   52,
+   219,
+   "certified"
+  ],
+  [
+   53,
+   147,
+   "certified"
+  ],
+  [
+   53,
+   217,
+   "certified"
+  ],
+  [
+   54,
+   15,
+   "certified"
+  ],
+  [
+   54,
+   61,
+   "certified"
+  ],
+  [
+   54,
+   219,
+   "certified"
+  ],
+  [
+   55,
+   61,
+   "certified"
+  ],
+  [
+   55,
+   219,
+   "certified"
+  ],
+  [
+   62,
+   147,
+   "certified"
+  ],
+  [
+   63,
+   100,
+   "certified"
+  ],
+  [
+   63,
+   137,
+   "certified"
+  ],
+  [
+   63,
+   144,
+   "certified"
+  ],
+  [
+   63,
+   152,
+   "certified"
+  ],
+  [
+   63,
+   217,
+   "certified"
+  ],
+  [
+   64,
+   219,
+   "certified"
+  ],
+  [
+   64,
+   224,
+   "certified"
+  ],
+  [
+   67,
+   61,
+   "certified"
+  ],
+  [
+   67,
+   219,
+   "certified"
+  ],
+  [
+   69,
+   61,
+   "certified"
+  ],
+  [
+   69,
+   219,
+   "certified"
+  ],
+  [
+   70,
+   152,
+   "certified"
+  ],
+  [
+   70,
+   217,
+   "certified"
+  ],
+  [
+   71,
+   72,
+   "certified"
+  ],
+  [
+   71,
+   100,
+   "certified"
+  ],
+  [
+   71,
+   137,
+   "certified"
+  ],
+  [
+   71,
+   144,
+   "certified"
+  ],
+  [
+   71,
+   152,
+   "certified"
+  ],
+  [
+   71,
+   217,
+   "certified"
+  ],
+  [
+   72,
+   137,
+   "certified"
+  ],
+  [
+   72,
+   144,
+   "certified"
+  ],
+  [
+   72,
+   152,
+   "certified"
+  ],
+  [
+   72,
+   217,
+   "certified"
+  ],
+  [
+   73,
+   219,
+   "certified"
+  ],
+  [
+   75,
+   20,
+   "certified"
+  ],
+  [
+   75,
+   61,
+   "certified"
+  ],
+  [
+   75,
+   161,
+   "certified"
+  ],
+  [
+   75,
+   219,
+   "certified"
+  ],
+  [
+   76,
+   116,
+   "certified"
+  ],
+  [
+   76,
+   219,
+   "certified"
+  ],
+  [
+   79,
+   15,
+   "certified"
+  ],
+  [
+   79,
+   61,
+   "certified"
+  ],
+  [
+   79,
+   219,
+   "certified"
+  ],
+  [
+   81,
+   15,
+   "certified"
+  ],
+  [
+   81,
+   61,
+   "certified"
+  ],
+  [
+   81,
+   219,
+   "certified"
+  ],
+  [
+   82,
+   151,
+   "certified"
+  ],
+  [
+   82,
+   215,
+   "certified"
+  ],
+  [
+   83,
+   25,
+   "certified"
+  ],
+  [
+   83,
+   45,
+   "certified"
+  ],
+  [
+   83,
+   147,
+   "certified"
+  ],
+  [
+   83,
+   149,
+   "certified"
+  ],
+  [
+   83,
+   217,
+   "certified"
+  ],
+  [
+   84,
+   72,
+   "certified"
+  ],
+  [
+   84,
+   100,
+   "certified"
+  ],
+  [
+   84,
+   137,
+   "certified"
+  ],
+  [
+   84,
+   144,
+   "certified"
+  ],
+  [
+   84,
+   152,
+   "certified"
+  ],
+  [
+   84,
+   217,
+   "certified"
+  ],
+  [
+   86,
+   116,
+   "certified"
+  ],
+  [
+   86,
+   219,
+   "certified"
+  ],
+  [
+   87,
+   15,
+   "certified"
+  ],
+  [
+   87,
+   61,
+   "certified"
+  ],
+  [
+   87,
+   219,
+   "certified"
+  ],
+  [
+   88,
+   61,
+   "certified"
+  ],
+  [
+   88,
+   219,
+   "certified"
+  ],
+  [
+   91,
+   61,
+   "certified"
+  ],
+  [
+   91,
+   219,
+   "certified"
+  ],
+  [
+   93,
+   72,
+   "certified"
+  ],
+  [
+   93,
+   100,
+   "certified"
+  ],
+  [
+   93,
+   137,
+   "certified"
+  ],
+  [
+   93,
+   144,
+   "certified"
+  ],
+  [
+   93,
+   152,
+   "certified"
+  ],
+  [
+   93,
+   217,
+   "certified"
+  ],
+  [
+   94,
+   216,
+   "certified"
+  ],
+  [
+   95,
+   15,
+   "certified"
+  ],
+  [
+   95,
+   61,
+   "certified"
+  ],
+  [
+   95,
+   219,
+   "certified"
+  ],
+  [
+   97,
+   116,
+   "certified"
+  ],
+  [
+   97,
+   219,
+   "certified"
+  ],
+  [
+   98,
+   15,
+   "certified"
+  ],
+  [
+   98,
+   61,
+   "certified"
+  ],
+  [
+   98,
+   219,
+   "certified"
+  ],
+  [
+   99,
+   61,
+   "certified"
+  ],
+  [
+   99,
+   219,
+   "certified"
+  ],
+  [
+   100,
+   152,
+   "certified"
+  ],
+  [
+   100,
+   217,
+   "certified"
+  ],
+  [
+   101,
+   150,
+   "certified"
+  ],
+  [
+   101,
+   151,
+   "certified"
+  ],
+  [
+   101,
+   215,
+   "certified"
+  ],
+  [
+   102,
+   16,
+   "certified"
+  ],
+  [
+   102,
+   20,
+   "certified"
+  ],
+  [
+   102,
+   61,
+   "certified"
+  ],
+  [
+   102,
+   69,
+   "certified"
+  ],
+  [
+   102,
+   110,
+   "certified"
+  ],
+  [
+   102,
+   123,
+   "certified"
+  ],
+  [
+   102,
+   161,
+   "certified"
+  ],
+  [
+   102,
+   219,
+   "certified"
+  ],
+  [
+   104,
+   72,
+   "certified"
+  ],
+  [
+   104,
+   100,
+   "certified"
+  ],
+  [
+   104,
+   137,
+   "certified"
+  ],
+  [
+   104,
+   144,
+   "certified"
+  ],
+  [
+   104,
+   152,
+   "certified"
+  ],
+  [
+   104,
+   217,
+   "certified"
+  ],
+  [
+   107,
+   61,
+   "certified"
+  ],
+  [
+   107,
+   219,
+   "certified"
+  ],
+  [
+   108,
+   219,
+   "certified"
+  ],
+  [
+   109,
+   116,
+   "certified"
+  ],
+  [
+   109,
+   219,
+   "certified"
+  ],
+  [
+   110,
+   16,
+   "certified"
+  ],
+  [
+   110,
+   20,
+   "certified"
+  ],
+  [
+   110,
+   61,
+   "certified"
+  ],
+  [
+   110,
+   161,
+   "certified"
+  ],
+  [
+   110,
+   219,
+   "certified"
+  ],
+  [
+   113,
+   116,
+   "certified"
+  ],
+  [
+   113,
+   219,
+   "certified"
+  ],
+  [
+   117,
+   219,
+   "certified"
+  ],
+  [
+   119,
+   61,
+   "certified"
+  ],
+  [
+   119,
+   219,
+   "certified"
+  ],
+  [
+   120,
+   16,
+   "certified"
+  ],
+  [
+   120,
+   61,
+   "certified"
+  ],
+  [
+   120,
+   90,
+   "certified"
+  ],
+  [
+   120,
+   161,
+   "certified"
+  ],
+  [
+   120,
+   219,
+   "certified"
+  ],
+  [
+   121,
+   116,
+   "certified"
+  ],
+  [
+   121,
+   219,
+   "certified"
+  ],
+  [
+   122,
+   137,
+   "certified"
+  ],
+  [
+   122,
+   144,
+   "certified"
+  ],
+  [
+   122,
+   152,
+   "certified"
+  ],
+  [
+   122,
+   217,
+   "certified"
+  ],
+  [
+   123,
+   219,
+   "certified"
+  ],
+  [
+   127,
+   219,
+   "certified"
+  ],
+  [
+   129,
+   219,
+   "certified"
+  ],
+  [
+   133,
+   16,
+   "certified"
+  ],
+  [
+   133,
+   20,
+   "certified"
+  ],
+  [
+   133,
+   61,
+   "certified"
+  ],
+  [
+   133,
+   69,
+   "certified"
+  ],
+  [
+   133,
+   123,
+   "certified"
+  ],
+  [
+   133,
+   161,
+   "certified"
+  ],
+  [
+   133,
+   219,
+   "certified"
+  ],
+  [
+   136,
+   219,
+   "certified"
+  ],
+  [
+   137,
+   217,
+   "certified"
+  ],
+  [
+   138,
+   151,
+   "certified"
+  ],
+  [
+   138,
+   215,
+   "certified"
+  ],
+  [
+   139,
+   219,
+   "certified"
+  ],
+  [
+   140,
+   219,
+   "certified"
+  ],
+  [
+   141,
+   219,
+   "certified"
+  ],
+  [
+   144,
+   217,
+   "certified"
+  ],
+  [
+   145,
+   152,
+   "certified"
+  ],
+  [
+   145,
+   217,
+   "certified"
+  ],
+  [
+   148,
+   151,
+   "certified"
+  ],
+  [
+   148,
+   215,
+   "certified"
+  ],
+  [
+   149,
+   217,
+   "certified"
+  ],
+  [
+   150,
+   215,
+   "certified"
+  ],
+  [
+   156,
+   217,
+   "certified"
+  ],
+  [
+   158,
+   217,
+   "certified"
+  ],
+  [
+   159,
+   45,
+   "certified"
+  ],
+  [
+   159,
+   147,
+   "certified"
+  ],
+  [
+   159,
+   217,
+   "certified"
+  ],
+  [
+   161,
+   219,
+   "certified"
+  ],
+  [
+   164,
+   217,
+   "certified"
+  ],
+  [
+   166,
+   20,
+   "certified"
+  ],
+  [
+   166,
+   219,
+   "certified"
+  ],
+  [
+   167,
+   137,
+   "certified"
+  ],
+  [
+   167,
+   144,
+   "certified"
+  ],
+  [
+   167,
+   152,
+   "certified"
+  ],
+  [
+   167,
+   217,
+   "certified"
+  ],
+  [
+   168,
+   61,
+   "certified"
+  ],
+  [
+   168,
+   219,
+   "certified"
+  ],
+  [
+   170,
+   20,
+   "certified"
+  ],
+  [
+   170,
+   61,
+   "certified"
+  ],
+  [
+   170,
+   161,
+   "certified"
+  ],
+  [
+   170,
+   219,
+   "certified"
+  ],
+  [
+   171,
+   100,
+   "certified"
+  ],
+  [
+   171,
+   137,
+   "certified"
+  ],
+  [
+   171,
+   144,
+   "certified"
+  ],
+  [
+   171,
+   152,
+   "certified"
+  ],
+  [
+   171,
+   217,
+   "certified"
+  ],
+  [
+   172,
+   137,
+   "certified"
+  ],
+  [
+   172,
+   145,
+   "certified"
+  ],
+  [
+   172,
+   152,
+   "certified"
+  ],
+  [
+   172,
+   217,
+   "certified"
+  ],
+  [
+   173,
+   137,
+   "certified"
+  ],
+  [
+   173,
+   152,
+   "certified"
+  ],
+  [
+   173,
+   217,
+   "certified"
+  ],
+  [
+   233,
+   234,
+   "asserted"
+  ],
+  [
+   234,
+   236,
+   "certified"
+  ],
+  [
+   234,
+   237,
+   "certified"
+  ],
+  [
+   233,
+   235,
+   "asserted"
+  ],
+  [
+   235,
+   238,
+   "asserted"
+  ],
+  [
+   235,
+   239,
+   "asserted"
+  ],
+  [
+   235,
+   240,
+   "asserted"
+  ],
+  [
+   235,
+   241,
+   "asserted"
+  ],
+  [
+   238,
+   242,
+   "certified"
+  ],
+  [
+   101,
+   90,
+   "rejected"
+  ]
+ ],
+ "forged": 686,
+ "forgery": {
+  "claim": [
+   "<http://purl.org/ies/core/v0/ont/NamingScheme>",
+   "<http://www.w3.org/2000/01/rdf-schema#subClassOf>",
+   "<http://purl.org/ies/core/v0/ont/LivingOrganism>"
+  ],
+  "copied_from": [
+   "<http://purl.org/ies/core/v0/ont/NamingScheme>",
+   "<http://www.w3.org/2000/01/rdf-schema#subClassOf>",
+   "<http://purl.org/ies/core/v0/ont/SetOfRepresentations>"
+  ],
+  "certificate": {
+   "exit": 0,
+   "ok": true,
+   "theorem": "OOCert.certificate_sound",
+   "derivations": 265
+  },
+  "oo_cert": {
+   "exit": 1,
+   "ok": false,
+   "first_rejected": 265,
+   "rule": "rdfs11"
+  }
+ },
+ "mu": {
+  "s": 0,
+  "o": 27,
+  "badge": "묻지 않고 반환 · Accent: Concept 개체, 클래스가 아님"
+ },
+ "beats": [
+  {
+   "key": "asserted",
+   "text": "1 · 사람이 단언한다",
+   "t0": 0.6,
+   "t1": 3.4
+  },
+  {
+   "key": "derived",
+   "text": "2 · 엔진이 도출한다",
+   "t0": 3.4,
+   "t1": 6.4
+  },
+  {
+   "key": "lean",
+   "text": "3 · Lean이 257개 전부를 담은 증명서 하나를 검사하고 받아들인다",
+   "t0": 6.4,
+   "t1": 9.6
+  },
+  {
+   "key": "provers",
+   "text": "4 · 증명기 넷이 절을 읽는다. Vampire의 반박은 검사되고, 나머지는 의견만 낸다",
+   "t0": 9.6,
+   "t1": 13.0
+  },
+  {
+   "key": "forged",
+   "text": "5 · 한 줄을 위조하자 같은 검사기가 거부한다",
+   "t0": 13.0,
+   "t1": 17.0
+  },
+  {
+   "key": "unasked",
+   "text": "6 · 이 파일에 물을 수 없는 질문은 묻지 않은 채 돌아온다",
+   "t0": 17.0,
+   "t1": 21.0
+  }
+ ],
+ "cycle": 22.0,
+ "judges": [
+  {
+   "node": 236,
+   "verdict": "증명서",
+   "kind": "certificate",
+   "t0": 6.8,
+   "t1": 9.6
+  },
+  {
+   "node": 237,
+   "verdict": "같은 바이트",
+   "kind": "certificate",
+   "t0": 7.4,
+   "t1": 9.6
+  },
+  {
+   "node": 238,
+   "verdict": "증명서",
+   "kind": "certificate",
+   "t0": 10.0,
+   "t1": 13.0
+  },
+  {
+   "node": 242,
+   "verdict": "검사함",
+   "kind": "certificate",
+   "t0": 10.4,
+   "t1": 13.0
+  },
+  {
+   "node": 239,
+   "verdict": "의견",
+   "kind": "opinion",
+   "t0": 10.3,
+   "t1": 13.0
+  },
+  {
+   "node": 240,
+   "verdict": "의견",
+   "kind": "opinion",
+   "t0": 10.6,
+   "t1": 13.0
+  },
+  {
+   "node": 241,
+   "verdict": "의견",
+   "kind": "opinion",
+   "t0": 10.9,
+   "t1": 13.0
+  }
+ ],
+ "spot": [
+  {
+   "nodes": [
+    233
+   ],
+   "beat": 0
+  },
+  {
+   "nodes": [
+    234,
+    235
+   ],
+   "beat": 1
+  },
+  {
+   "nodes": [
+    236,
+    237
+   ],
+   "beat": 2
+  },
+  {
+   "nodes": [
+    238,
+    239,
+    240,
+    241,
+    242
+   ],
+   "beat": 3
+  },
+  {
+   "nodes": [
+    0
+   ],
+   "beat": 5
+  }
+ ],
+ "legend": {
+  "head": "증명을 동반한 추론",
+  "file": "ies-core.ttl · 트리플 1,083개",
+  "rows": [
+   {
+    "key": "asserted",
+    "label": "단언",
+    "count": 420,
+    "means": "ies-core.ttl에서 읽음. 사람이 주장한 것"
+   },
+   {
+    "key": "certified",
+    "label": "인증됨",
+    "count": 257,
+    "means": "도출한 뒤 증명함. 증명서 하나, 실행 한 번"
+   },
+   {
+    "key": "rejected",
+    "label": "거부됨",
+    "count": 1,
+    "means": "위조. 검사기가 exit 1로 끝나고 규칙 rdfs11 지목"
+   },
+   {
+    "key": "unasked",
+    "label": "묻지 않음",
+    "count": 1,
+    "means": "파일의 언어 밖 질문. 어떤 판정자에게도 묻지 않음"
+   }
+  ]
+ },
+ "worth": {
+  "head": "판정 하나의 가치",
+  "rows": [
+   {
+    "key": "certificate",
+    "word": "증명서",
+    "l1": "파일 하나에 265줄 전부. Lean 4와 Isabelle/HOL이 읽는다.",
+    "l2": "OOCert.certificate_sound. Vampire의 반박은 Fo.unsat_of_check."
+   },
+   {
+    "key": "opinion",
+    "word": "의견",
+    "l1": "E, Z3, Mace4도 절을 읽고 단어 하나를 출력한다.",
+    "l2": "프로그램을 믿거나 아무것도 믿지 않거나. 검사할 대상이 없다."
+   },
+   {
+    "key": "unasked",
+    "word": "무",
+    "l1": "Accent ⊑ Characteristic, 묻지 않은 채 반환.",
+    "l2": "Accent: Concept 개체, 클래스가 아님. 전제가 성립하지 않는다."
+   }
+  ]
+ },
+ "labels": {
+  "forged": "이 줄은 위조됨",
+  "refused": "exit 1, rdfs11 단계 거부",
+  "disagree": "불일치 · 라인을 멈춤",
+  "disagree_t": [
+   11.4,
+   13.0
+  ]
+ }
+}

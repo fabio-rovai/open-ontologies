@@ -460,15 +460,14 @@ pub struct HttpConfig {
     /// `legacy_session_mode`; the key keeps its old name so existing configs
     /// still parse.
     pub stateful_mode: bool,
-    /// Extra `Host` header values `/mcp` accepts, on top of `localhost`,
-    /// `127.0.0.1` and `::1`, which it always accepts. rmcp refuses any other
-    /// Host with 403 to block DNS rebinding, so a server reached by a LAN
+    /// Extra `Host` header values `/mcp` and `/api` accept, on top of
+    /// `localhost`, `127.0.0.1` and `::1`, which they always accept. Any other
+    /// Host gets 403 to block DNS rebinding, so a server reached by a LAN
     /// address, a container name or a public name behind a reverse proxy
     /// needs that name here. Entries are hostnames or `host:port`; a bare
     /// hostname matches any port. `"*"` turns the check off. Empty by default.
     /// `--allowed-host` and `OPEN_ONTOLOGIES_HTTP_ALLOWED_HOSTS`
-    /// (comma-separated) take precedence. `/api` and `/health` are not
-    /// affected; only rmcp checks the Host header.
+    /// (comma-separated) take precedence. `/health` is not checked.
     pub allowed_hosts: Vec<String>,
     /// Largest POST body `/mcp` accepts, in bytes; anything larger gets 413.
     /// `0` means rmcp's default, 4 MiB. Inline Turtle sent to `onto_load`,
@@ -775,6 +774,59 @@ pub fn is_loopback_bind(host: &str) -> bool {
     h.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
+/// The browser origins `serve-http` answers when no token is set: the Studio's
+/// webview (`tauri://localhost` on macOS and Linux, `http://tauri.localhost`
+/// or `https://tauri.localhost` on Windows) and its Vite dev server on port
+/// 1420. Without a token the server cannot tell the operator's page from one
+/// an attacker opened in the same browser, so every other `Origin` is refused.
+/// With a token set, the token is the check and any origin may present it.
+pub const STUDIO_ORIGINS: [&str; 5] = [
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "http://localhost:1420",
+    "http://127.0.0.1:1420",
+];
+
+/// True when a request's `Origin` header names one of [`STUDIO_ORIGINS`].
+pub fn is_studio_origin(origin: &str) -> bool {
+    let origin = origin.trim();
+    STUDIO_ORIGINS
+        .iter()
+        .any(|o| o.eq_ignore_ascii_case(origin))
+}
+
+/// `host` or `host:port`, with IPv6 brackets removed and the host lowercased.
+/// A colon that is not a single `:port` suffix belongs to a bare IPv6 address.
+fn split_authority(s: &str) -> (String, Option<u16>) {
+    let s = s.trim();
+    if let Some(rest) = s.strip_prefix('[')
+        && let Some((host, tail)) = rest.split_once(']')
+    {
+        let port = tail.strip_prefix(':').and_then(|p| p.parse().ok());
+        return (host.to_ascii_lowercase(), port);
+    }
+    match s.split_once(':') {
+        Some((host, port)) if !port.contains(':') => (host.to_ascii_lowercase(), port.parse().ok()),
+        _ => (s.to_ascii_lowercase(), None),
+    }
+}
+
+/// The Host check `/mcp` gets from rmcp, applied to `/api` as well. `allowed`
+/// is the list [`merge_allowed_hosts`] builds; an empty list (an operator's
+/// `"*"`) accepts anything. An entry without a port matches any port, and an
+/// entry with one matches only that port.
+pub fn host_is_allowed(host: &str, allowed: &[String]) -> bool {
+    if allowed.is_empty() {
+        return true;
+    }
+    let (host, port) = split_authority(host);
+    allowed.iter().any(|entry| {
+        let (h, p) = split_authority(entry);
+        h == host && p.is_none_or(|p| port == Some(p))
+    })
+}
+
 /// Resolve the `/mcp` body cap. Precedence:
 /// `OPEN_ONTOLOGIES_HTTP_MAX_REQUEST_BODY_BYTES` > config. `0` means rmcp's
 /// default and is returned as `None`.
@@ -1075,6 +1127,50 @@ mod tests {
         // rmcp reads an empty allowed_hosts list as "accept any Host".
         let extra = vec!["a.example".to_string(), "*".to_string()];
         assert!(merge_allowed_hosts(loopback(), &extra).is_empty());
+    }
+
+    #[test]
+    fn the_api_host_check_matches_the_one_rmcp_applies_to_mcp() {
+        let list = merge_allowed_hosts(loopback(), &["lan.example:9000".to_string()]);
+        for ok in [
+            "127.0.0.1:8080",
+            "localhost",
+            "LOCALHOST:1",
+            "[::1]:8080",
+            "lan.example:9000",
+        ] {
+            assert!(host_is_allowed(ok, &list), "{ok} should pass");
+        }
+        // A rebinding page arrives with its own name in Host, and a listed
+        // host:port does not stretch to another port.
+        for bad in [
+            "evil.example",
+            "evil.example:8080",
+            "lan.example:9001",
+            "lan.example",
+            "127.0.0.2",
+        ] {
+            assert!(!host_is_allowed(bad, &list), "{bad} should be refused");
+        }
+        // `"*"` gives the empty list, which accepts anything, as rmcp does.
+        assert!(host_is_allowed("evil.example", &[]));
+    }
+
+    #[test]
+    fn only_the_studio_origins_pass_without_a_token() {
+        for ok in ["tauri://localhost", "http://tauri.localhost", "http://localhost:1420"] {
+            assert!(is_studio_origin(ok), "{ok}");
+        }
+        // The reporter's pages: another site, and another local port.
+        for bad in [
+            "http://evil.example",
+            "http://127.0.0.1:19999",
+            "http://localhost",
+            "null",
+            "",
+        ] {
+            assert!(!is_studio_origin(bad), "{bad:?}");
+        }
     }
 
     #[test]

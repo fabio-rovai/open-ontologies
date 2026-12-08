@@ -21,7 +21,23 @@ flowchart LR
 
 Diffs current vs proposed ontology. Reports added/removed classes, properties
 and **individuals**, the triple-level delta, blast radius, and a risk score
-(`low`/`medium`/`high`). Locked IRIs (`onto_lock`) prevent accidental removal.
+(`low`/`medium`/`high`). A lock (`onto_lock`) covers the locked IRI and the
+statements it is the subject of. A locked IRI that the change removes is listed
+under `locked_violations`. A locked IRI that the change keeps but whose own
+statements it alters (a different `rdfs:subClassOf` parent, a different
+`rdfs:comment`) is listed under `locked_changes`, with the statements the change
+removes and adds, and the risk is at least `medium`. `apply` refuses a plan with
+either (see Apply).
+
+`locked_changes` compares the statements whose subject is the locked IRI, in the
+store and in the proposed graph. An IRI or literal object is compared exactly; a
+blank-node object, such as a restriction hanging off a locked class, is compared
+by the structure it heads, so restating the same restriction is no change and
+changing its filler is one. Statements in which the locked IRI is only the
+object or the predicate (`ex:B rdfs:subClassOf ex:A`, a restriction on another
+class whose filler is `ex:A`) belong to other terms and are not covered, and
+neither are conclusions in the inference graph. A locked IRI the change removes
+is reported under `locked_violations` only, not a second time here.
 
 The proposed Turtle is the complete desired state, as in Terraform: anything
 absent from it is removed. The plan therefore reports instance data as well as
@@ -84,7 +100,9 @@ on `risk_score` or `logic`.
 
 ## Enforce
 
-Design pattern checks. Built-in packs: `generic` (orphan classes, missing labels), `boro` (IES4/BORO compliance), `value_partition` (disjointness). Custom SPARQL rules supported.
+Design pattern checks. Built-in packs: `generic`, `boro` (IES4/BORO compliance), `value_partition` (disjointness), `hierarchy` and `ies4`. Custom SPARQL rules are supported, and a custom pack exists once a rule is stored under its name; any other pack name is refused rather than scored as a pass.
+
+`generic` reports two structural faults at `error` severity, so `enforce` exits 1 on them: an `rdfs:subClassOf` cycle (OOPS! P06), and a superclass that is never declared as `owl:Class` or `rdfs:Class`. The cycle check merges classes joined by `owl:equivalentClass` first, so an equivalence, and the mutual subclass triples OWL-RL reasoning writes for it, is not a cycle. Its other rules (orphan classes, missing domain, range and label, competing patterns) are warnings and infos.
 
 ## Apply
 
@@ -92,7 +110,14 @@ Two modes: `safe` (write the delta) or `migrate` (same, plus
 owl:equivalentClass/Property bridges for consumers).
 
 Apply does not re-judge the plan. It applies a plan whatever its `risk_score` or
-`logic` block said, and the only gate is the monitor (`force` skips that too). A
+`logic` block said. It has two gates, and both are standing instructions rather
+than opinions about the change: the monitor, and a lock on an IRI the plan
+removes or whose own statements it changes. A plan that removes a locked IRI or
+changes a statement a locked IRI is the subject of is refused with `ok: false`,
+`locked_violations`, `locked_changes`, a message naming each IRI and statement,
+and exit 1, whatever the mode; `force` overrides both gates and lists the locks
+it overrode under `overrode_locks` (removals) and `overrode_locked_changes`
+(changed statements). A
 change that removes terms on purpose has always been applicable at `high`, and an
 apply that began refusing on a field it never read would break the pipelines
 built on it without a word.

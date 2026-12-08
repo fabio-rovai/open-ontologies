@@ -82,7 +82,7 @@ doubt. It is which axioms to remove. `inconsistency: true` runs the same machine
 being "this engine finds a clash".
 
 The verdict word is `clash_found_by_this_engine`, exactly as `onto_reason` reports it, and never the
-Lean checker's `unsatisfiable_under_disjointness`. Ten of the seventeen OWL 2 RL rules that conclude
+Lean checker's `unsatisfiable_under_disjointness`. Fourteen of the seventeen OWL 2 RL rules that conclude
 `false` are looked for, so no clash found is not a consistency result and a justification here
 explains a clash rather than unsatisfiability.
 
@@ -170,7 +170,7 @@ reports what those runs showed. When they disagree the re-runs win, which is why
 ## What neither tool claims
 
 Neither makes an ontology correct, and neither is a statement about OWL 2 RL. The rule table is
-this engine's 29 of the profile's 78 rules, so a justification is a claim about what THIS engine
+this engine's 33 of the profile's 78 rules, so a justification is a claim about what THIS engine
 derives from the graph as loaded. A set that stops yielding the conclusion under this table may
 still yield it under the full profile, and a conclusion this engine never reaches is not a
 non-entailment result.

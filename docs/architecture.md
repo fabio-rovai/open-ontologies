@@ -87,10 +87,13 @@ in [docs/lean-certificates.md](docs/lean-certificates.md) and
 [decision 0002](docs/decisions/0002-an-inference-carries-a-certificate.md).
 
 The same run also looks for a contradiction, and writes `refutation.tsv` when it
-finds one `oo-refute` can judge. Ten of the seventeen OWL 2 RL rules that
-conclude `false` are detected, and all ten have a semantic condition in `lean/`
-(`OOCert.RefuteConditions` carries twelve fields); a refutation can be written
-for any of the ten whose witness the checker can judge. The seven rules the
+finds one `oo-refute` can judge. Fourteen of the seventeen OWL 2 RL rules that
+conclude `false` are detected. Ten of them have a semantic condition in `lean/`
+(`OOCert.RefuteConditions` carries twelve fields), and a refutation can be written
+for any of the ten whose witness the checker can judge. The other four
+(`cax-adc`, `prp-adp`, `eq-diff2`, `eq-diff3`) read an RDF list, which the step
+format cannot carry, so their clashes are this engine's finding and get no file.
+The three rules the
 engine does not look for are reported as not detected, because a file naming a
 rule the checker cannot judge would be a certificate-shaped object that
 certifies nothing. `cax-dw` needs an individual in two disjoint classes, so a TBox that is

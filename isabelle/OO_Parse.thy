@@ -90,7 +90,7 @@ section \<open>Rows\<close>
 
 (* Rule row: name TAB n TAB (3n body fields) TAB (3 head fields), so the field count is
    5 + 3n.  Re-verified against tests/fixtures/horn/builtin_rules.tsv: the invariant holds
-   for all 27 rows, for all 28 rows of user_rules.tsv, and for all 3 of short_rules.tsv. *)
+   for all 31 rows, for all 28 rows of user_rules.tsv, and for all 3 of short_rules.tsv. *)
 
 definition pat3_of :: "string list \<Rightarrow> pat_triple option" where
   "pat3_of fs = (if length fs = 3 then Some (mk_pt (fs ! 0, fs ! 1, fs ! 2)) else None)"

@@ -41,6 +41,9 @@ pub struct OpenOntologiesServer {
     /// tool that is not advertised has to be able to read the reason out of the
     /// server rather than infer it from the deployment.
     tool_surface: Arc<crate::toolfilter::ToolSurface>,
+    /// The ohi catalogue for `onto_marketplace`. `None` is ohi.dev, or the
+    /// mirror in the environment; a test passes its own ([`Self::with_ohi`]).
+    ohi: Option<crate::ohi_source::Ohi>,
     #[cfg(feature = "embeddings")]
     vecstore: Arc<std::sync::Mutex<crate::vecstore::VecStore>>,
     #[cfg(feature = "embeddings")]
@@ -248,11 +251,19 @@ impl OpenOntologiesServer {
             registry,
             ontology_dirs: Arc::new(ontology_dirs),
             tool_surface,
+            ohi: None,
             #[cfg(feature = "embeddings")]
             vecstore,
             #[cfg(feature = "embeddings")]
             text_embedder,
         }
+    }
+
+    /// Use this ohi catalogue for `onto_marketplace` instead of the
+    /// environment's. Tests hand it a catalogue that serves forged files.
+    pub fn with_ohi(mut self, ohi: crate::ohi_source::Ohi) -> Self {
+        self.ohi = Some(ohi);
+        self
     }
 
     /// Return the list of all registered tool definitions.
@@ -850,10 +861,70 @@ impl OpenOntologiesServer {
 
     // ── Marketplace ────────────────────────────────────────────────────────
 
-    #[tool(name = "onto_marketplace", description = "Browse and install ontologies from the curated catalogue of 33 W3C/ISO/industry standards plus the open community-pack registry (community/registry.json, fetched at runtime; override with OPEN_ONTOLOGIES_COMMUNITY_REGISTRY). Actions: 'list' (browse both tiers, optional domain filter; community=false for curated only) or 'install' (fetch and load by ID — curated IDs win over community)")]
-    async fn onto_marketplace(&self, Parameters(input): Parameters<OntoMarketplaceInput>) -> String {
+    #[tool(name = "onto_marketplace", description = "Browse and install ontologies from the curated catalogue of 33 W3C/ISO/industry standards, the open community-pack registry (community/registry.json, fetched at runtime; override with OPEN_ONTOLOGIES_COMMUNITY_REGISTRY), and versioned releases on ohi.dev. Actions: 'list' (browse curated and community, optional domain filter; community=false for curated only), 'search' (ohi releases matching query, optional ohi domain id) or 'install' (fetch and load by ID — curated IDs win over community; an ID with a '/' is an ohi reference such as w3c/prov-o@2013, and its file is refused unless its sha256 and size match the release metadata). ohi=false or OPEN_ONTOLOGIES_OHI=0 turns ohi off")]
+    pub async fn onto_marketplace(&self, Parameters(input): Parameters<OntoMarketplaceInput>) -> String {
         use crate::marketplace;
+        let ohi_client = || {
+            if input.ohi == Some(false) {
+                Err("the ohi source is turned off (ohi=false)".to_string())
+            } else if let Some(ohi) = &self.ohi {
+                Ok(ohi.clone())
+            } else {
+                crate::ohi_source::Ohi::from_env()
+            }
+        };
         match input.action.as_str() {
+            "search" => {
+                let client = match ohi_client() {
+                    Ok(c) => c,
+                    Err(e) => return Self::err_json(e),
+                };
+                match client
+                    .search(input.query.as_deref().unwrap_or_default(), input.domain.as_deref())
+                    .await
+                {
+                    Ok(mut v) => {
+                        v["ok"] = serde_json::Value::Bool(true);
+                        v.to_string()
+                    }
+                    Err(e) => Self::err_json(e),
+                }
+            }
+            "install" if input.id.as_deref().is_some_and(crate::ohi_source::is_for_ohi) => {
+                let reference = input.id.as_deref().unwrap_or_default();
+                let client = match ohi_client() {
+                    Ok(c) => c,
+                    Err(e) => return Self::err_json(e),
+                };
+                let file = match client.resolve(reference).await {
+                    Ok(f) => f,
+                    Err(e) => return Self::err_json(e),
+                };
+                let content = match client.fetch(&file).await {
+                    Ok(c) => c,
+                    Err(e) => return Self::err_json(e),
+                };
+                match self.graph.load_content_with_base(&content, file.format, Some(&file.url)) {
+                    Ok(count) => {
+                        let stats = self.graph.get_stats().unwrap_or_default();
+                        let stats_val: serde_json::Value = serde_json::from_str(&stats).unwrap_or_default();
+                        serde_json::json!({
+                            "ok": true,
+                            "installed": file.reference,
+                            "name": file.title,
+                            "tier": "ohi",
+                            "license": file.license(),
+                            "triples_loaded": count,
+                            "source": file.url,
+                            "classes": stats_val["classes"],
+                            "properties": stats_val["properties"],
+                            "individuals": stats_val["individuals"],
+                            "ohi": file.json(),
+                        }).to_string()
+                    }
+                    Err(e) => Self::err_json(format!("Parse error for {}: {}", file.reference, e)),
+                }
+            }
             "list" => {
                 let entries = marketplace::list(input.domain.as_deref());
                 let mut items: Vec<serde_json::Value> = entries.iter().map(|e| {
@@ -928,7 +999,7 @@ impl OpenOntologiesServer {
                             None => {
                                 let available: Vec<&str> = marketplace::CATALOGUE.iter().map(|e| e.id).collect();
                                 return serde_json::json!({
-                                    "error": format!("Unknown ontology ID: '{}'. Use action 'list' to see curated and community IDs.", id),
+                                    "error": format!("Unknown ontology ID: '{}'. Use action 'list' to see curated and community IDs, or 'search' for ohi references such as w3c/prov-o@2013.", id),
                                     "available_curated": available,
                                 }).to_string();
                             }
@@ -967,7 +1038,7 @@ impl OpenOntologiesServer {
                     Err(e) => Self::err_json(format!("Fetch error for {}: {}", id, e)),
                 }
             }
-            other => Self::err_json(format!("Unknown action '{}'. Use 'list' or 'install'.", other)),
+            other => Self::err_json(format!("Unknown action '{}'. Use 'list', 'search' or 'install'.", other)),
         }
     }
 
@@ -1895,7 +1966,7 @@ impl OpenOntologiesServer {
         }
     }
 
-    #[tool(name = "onto_trace_label", description = "Label each step of a reasoning trace against the rule table, with a machine-checked verdict per step rather than a model's opinion. Supply the trace as oo-trace/1: one step per line, `rule TAB conclusion TAB premise*`, each triple three tab-separated N-Triples terms. That is the same line a derivations.tsv from onto_reason carries, so a certificate this engine wrote is itself a valid trace. THREE FAMILIES AND THE THIRD IS THE PRODUCT. `entailed`: a Lean checker accepted a certificate slice of the run that concludes the triple, so it is true in every model of the store (OOCert.certificate_sound). `not_entailed`: some rule head in the table could conclude a triple of this shape, every axiom the step cites is inside the Horn fragment, and the graph still does not support it. `outside_the_fragment`: no rule in this table could EVER derive it, and the two reasons are never merged, exactly as onto_dlp_boundary never merges them. `outside_the_fragment` means an axiom the step cites is one the Horn fragment cannot express (a disjunction in the consequent, an existential in the head, a cardinality restriction, a negation in the antecedent) and only a rewrite of the ontology helps; `no_rule_in_this_table_concludes_this_shape` means no head in the table unifies with the conclusion, decided from the table alone with no reference to any data, and a different engine would see it. TWO ANSWERS PER STEP, NEVER MERGED. `local` is a one-line certificate over the step's OWN cited premises, so a step whose reasoning is valid over triples the graph does not hold reads local=locally_sound_checked with premises_in_store=false and label=locally_sound_but_premises_not_in_the_store. That is a step reasoning from premises it invented and it is half of what a per-step labeller is for. A THIRD FIELD: `rule_claim` says whether the cited rule is what licenses the step. rule_not_in_table is reported and the step is still labelled on its conclusion, because saying not_entailed for a mistyped rule name would be a false statement about the ontology, and because an unknown rule name makes the Lean parser exit 2 (unreadable) rather than 1 (rejected). With rules_file the table is YOURS and nothing discharges it: every checked step then earns entailed_under_supplied_rules_checked under OOCert.horn_certificate_sound, true in every model of the store THAT ALSO SATISFIES your rules, the family word carries the same qualification, and the report carries rules_tsv_sha256 and conditional_on. That word is read off the theorem name the checker printed and is not chosen here, so it cannot be shortened. `not_entailed` is bounded by a table implementing 29 of OWL 2 RL's 78 rules and RDF entailment is open-world, so it is never 'false'. Every label writes a labels.jsonl record naming the exact command that reproduces it.")]
+    #[tool(name = "onto_trace_label", description = "Label each step of a reasoning trace against the rule table, with a machine-checked verdict per step rather than a model's opinion. Supply the trace as oo-trace/1: one step per line, `rule TAB conclusion TAB premise*`, each triple three tab-separated N-Triples terms. That is the same line a derivations.tsv from onto_reason carries, so a certificate this engine wrote is itself a valid trace. THREE FAMILIES AND THE THIRD IS THE PRODUCT. `entailed`: a Lean checker accepted a certificate slice of the run that concludes the triple, so it is true in every model of the store (OOCert.certificate_sound). `not_entailed`: some rule head in the table could conclude a triple of this shape, every axiom the step cites is inside the Horn fragment, and the graph still does not support it. `outside_the_fragment`: no rule in this table could EVER derive it, and the two reasons are never merged, exactly as onto_dlp_boundary never merges them. `outside_the_fragment` means an axiom the step cites is one the Horn fragment cannot express (a disjunction in the consequent, an existential in the head, a cardinality restriction, a negation in the antecedent) and only a rewrite of the ontology helps; `no_rule_in_this_table_concludes_this_shape` means no head in the table unifies with the conclusion, decided from the table alone with no reference to any data, and a different engine would see it. TWO ANSWERS PER STEP, NEVER MERGED. `local` is a one-line certificate over the step's OWN cited premises, so a step whose reasoning is valid over triples the graph does not hold reads local=locally_sound_checked with premises_in_store=false and label=locally_sound_but_premises_not_in_the_store. That is a step reasoning from premises it invented and it is half of what a per-step labeller is for. A THIRD FIELD: `rule_claim` says whether the cited rule is what licenses the step. rule_not_in_table is reported and the step is still labelled on its conclusion, because saying not_entailed for a mistyped rule name would be a false statement about the ontology, and because an unknown rule name makes the Lean parser exit 2 (unreadable) rather than 1 (rejected). With rules_file the table is YOURS and nothing discharges it: every checked step then earns entailed_under_supplied_rules_checked under OOCert.horn_certificate_sound, true in every model of the store THAT ALSO SATISFIES your rules, the family word carries the same qualification, and the report carries rules_tsv_sha256 and conditional_on. That word is read off the theorem name the checker printed and is not chosen here, so it cannot be shortened. `not_entailed` is bounded by a table implementing 33 of OWL 2 RL's 78 rules and RDF entailment is open-world, so it is never 'false'. Every label writes a labels.jsonl record naming the exact command that reproduces it.")]
     async fn onto_trace_label(&self, Parameters(input): Parameters<OntoTraceLabelInput>) -> String {
         use crate::trace_label as tl;
         if input.trace_tsv.is_some() == input.trace_file.is_some() {
@@ -2377,7 +2448,7 @@ impl OpenOntologiesServer {
         .unwrap_or_else(Self::err_json)
     }
 
-    #[tool(name = "onto_justify", description = "AXIOM PINPOINTING: which ASSERTED triples are responsible for a conclusion, or for a contradiction. Returns the MINIMAL sets (justifications, MinAs), not a support set: a set that is not minimal blames axioms that had nothing to do with the conclusion, and an engineer who deletes one and watches the conclusion survive learns to distrust the tool. Pass `triple` for a conclusion or `inconsistency: true` for the clash, never both. Pass `candidate` to CHECK a set someone else produced instead of searching: it comes back `minimal_justification`, `not_a_justification_not_minimal` with the removable triples named, or `not_a_justification_target_not_reached`. THREE DIFFERENT THINGS ARE CLAIMED HERE AND THEY CARRY THREE DIFFERENT WORDS. Sufficiency is re-run and CAN be machine-checked: every justification was produced by running the engine over exactly that subset, and with `certificate_dir` the run is repeated with a certificate so `lake exe oo-cert` verifies under OOCert.certificate_sound that the subset really does entail the conclusion. Minimality is re-run and is NOT machine-checked: for every element of every justification the engine is run again without it and the conclusion must be gone, which is a property of this engine verified by execution and no theorem. Completeness of the LIST is an algorithm's claim: all justifications are enumerated by Reiter's hitting-set tree over the same oracle, bounded by max_justifications (default 16) and max_oracle_calls (default 400), and `truncated` says when a bound fired and which one. Reiter's construction is complete for a MONOTONE oracle and this engine has one non-monotone corner: a restriction node or list node carrying two values for a functional position contributes one, chosen by the engine's term numbering rather than by the ontology, so where that occurs a justification can be MISSED. No justification returned can be wrong, because each was re-run. The first justification costs no re-run at all, because the derivation DAG already carries it; everything after that is one full fixpoint per node, which is the entire cost of this tool on a large ontology. For `inconsistency` the verdict explained is `clash_found_by_this_engine` and NEVER the Lean checker's `unsatisfiable_under_disjointness`: ten of the seventeen OWL 2 RL rules that conclude false are looked for, so no clash found is not a consistency result. A justification is a statement about THIS engine's rule table, 29 of OWL 2 RL's 78 rules. `owl-dl` is refused rather than answered emptily.")]
+    #[tool(name = "onto_justify", description = "AXIOM PINPOINTING: which ASSERTED triples are responsible for a conclusion, or for a contradiction. Returns the MINIMAL sets (justifications, MinAs), not a support set: a set that is not minimal blames axioms that had nothing to do with the conclusion, and an engineer who deletes one and watches the conclusion survive learns to distrust the tool. Pass `triple` for a conclusion or `inconsistency: true` for the clash, never both. Pass `candidate` to CHECK a set someone else produced instead of searching: it comes back `minimal_justification`, `not_a_justification_not_minimal` with the removable triples named, or `not_a_justification_target_not_reached`. THREE DIFFERENT THINGS ARE CLAIMED HERE AND THEY CARRY THREE DIFFERENT WORDS. Sufficiency is re-run and CAN be machine-checked: every justification was produced by running the engine over exactly that subset, and with `certificate_dir` the run is repeated with a certificate so `lake exe oo-cert` verifies under OOCert.certificate_sound that the subset really does entail the conclusion. Minimality is re-run and is NOT machine-checked: for every element of every justification the engine is run again without it and the conclusion must be gone, which is a property of this engine verified by execution and no theorem. Completeness of the LIST is an algorithm's claim: all justifications are enumerated by Reiter's hitting-set tree over the same oracle, bounded by max_justifications (default 16) and max_oracle_calls (default 400), and `truncated` says when a bound fired and which one. Reiter's construction is complete for a MONOTONE oracle and this engine has one non-monotone corner: a restriction node or list node carrying two values for a functional position contributes one, chosen by the engine's term numbering rather than by the ontology, so where that occurs a justification can be MISSED. No justification returned can be wrong, because each was re-run. The first justification costs no re-run at all, because the derivation DAG already carries it; everything after that is one full fixpoint per node, which is the entire cost of this tool on a large ontology. For `inconsistency` the verdict explained is `clash_found_by_this_engine` and NEVER the Lean checker's `unsatisfiable_under_disjointness`: fourteen of the seventeen OWL 2 RL rules that conclude false are looked for, so no clash found is not a consistency result. A justification is a statement about THIS engine's rule table, 33 of OWL 2 RL's 78 rules. `owl-dl` is refused rather than answered emptily.")]
     async fn onto_justify(&self, Parameters(input): Parameters<OntoJustifyInput>) -> String {
         let mut opts = crate::justify::JustifyOptions {
             profile: input.profile.unwrap_or_else(|| "owl-rl".to_string()),
@@ -2599,7 +2670,7 @@ impl OpenOntologiesServer {
 
     // ── v2: Lifecycle tools ─────────────────────────────────────────────────
 
-    #[tool(name = "onto_plan", description = "Terraform-style plan: diff current store against proposed Turtle. Shows added/removed classes/properties, blast radius, risk score, and locked IRI violations. All of that is about SHAPE. Conservativity (on by default, check_conservativity=false skips it) asks what the change MEANS: whether the change alters any consequence over the names the store already uses, under the rule table in conservativity_profile. That is the check a shape diff cannot do — adding one rdfs:domain reclassifies every existing individual of that property while adding no class and removing nothing, so every other number in the plan stays green. It reasons both graphs to a fixpoint, which is why it can be switched off; when it is off the plan says so under `conservativity` rather than staying silent. Read the honesty note in onto_conservative_check before acting on the verdict: it is conservativity under a Horn rule table, not in a description logic. The `logic` block (on by default, check_logic=false skips it) asks whether the change BREAKS something: TBox self-defects the store did not have (the onto_defects kinds) and whether the owl-dl tableaux proves the proposed graph inconsistent where the store was not; either makes risk_score `high`, and `risk_reasons` says why. `abox_consistent` is null, never true, when the reasoner budget ran out or the graph uses a construct the tableaux does not model. onto_apply does not gate on any of this; the caller does.")]
+    #[tool(name = "onto_plan", description = "Terraform-style plan: diff current store against proposed Turtle. Shows added/removed classes/properties, blast radius, risk score, locked IRIs the change removes (`locked_violations`), and locked IRIs it keeps whose own statements (those with the IRI as subject) it removes or adds (`locked_changes`, with the statements; never risk `low`). All of that is about SHAPE. Conservativity (on by default, check_conservativity=false skips it) asks what the change MEANS: whether the change alters any consequence over the names the store already uses, under the rule table in conservativity_profile. That is the check a shape diff cannot do — adding one rdfs:domain reclassifies every existing individual of that property while adding no class and removing nothing, so every other number in the plan stays green. It reasons both graphs to a fixpoint, which is why it can be switched off; when it is off the plan says so under `conservativity` rather than staying silent. Read the honesty note in onto_conservative_check before acting on the verdict: it is conservativity under a Horn rule table, not in a description logic. The `logic` block (on by default, check_logic=false skips it) asks whether the change BREAKS something: TBox self-defects the store did not have (the onto_defects kinds) and whether the owl-dl tableaux proves the proposed graph inconsistent where the store was not; either makes risk_score `high`, and `risk_reasons` says why. `abox_consistent` is null, never true, when the reasoner budget ran out or the graph uses a construct the tableaux does not model. onto_apply does not gate on any of this; the caller does.")]
     pub async fn onto_plan(&self, Parameters(input): Parameters<OntoPlanInput>) -> String {
         let planner = crate::plan::Planner::with_owner(
             self.db.clone(),
@@ -2663,7 +2734,7 @@ impl OpenOntologiesServer {
         }
     }
 
-    #[tool(name = "onto_apply", description = "Apply a plan produced by onto_plan, defaulting to the most recent one. Pass plan_id to target a specific plan. Modes: 'safe' (clear+reload, checks monitor), 'force' (ignores monitor), 'migrate' (adds owl:equivalentClass/Property bridges for renames).")]
+    #[tool(name = "onto_apply", description = "Apply a plan produced by onto_plan, defaulting to the most recent one. Pass plan_id to target a specific plan. Modes: 'safe' (clear+reload, checks monitor), 'force' (ignores monitor), 'migrate' (adds owl:equivalentClass/Property bridges for renames). Refuses, in every mode but 'force', a plan that removes a locked IRI or changes a statement a locked IRI is the subject of, with ok=false, locked_violations, locked_changes and a message naming each IRI and statement; 'force' applies it and lists what it overrode under overrode_locks and overrode_locked_changes.")]
     pub async fn onto_apply(&self, Parameters(input): Parameters<OntoApplyInput>) -> String {
         let mode = input.mode.as_deref().unwrap_or("safe");
         let planner = crate::plan::Planner::with_owner(
@@ -2686,7 +2757,7 @@ impl OpenOntologiesServer {
         }
     }
 
-    #[tool(name = "onto_lock", description = "Lock IRIs to prevent removal during plan/apply. Locked IRIs will show as violations in plan output.")]
+    #[tool(name = "onto_lock", description = "Lock IRIs against removal and against changes to their own statements (those with the IRI as subject). onto_plan lists a locked removal under locked_violations and a changed statement under locked_changes; onto_apply refuses either unless the mode is 'force'.")]
     async fn onto_lock(&self, Parameters(input): Parameters<OntoLockInput>) -> String {
         let planner = crate::plan::Planner::new(self.db.clone(), self.graph.clone());
         let reason = input.reason.as_deref().unwrap_or("locked");

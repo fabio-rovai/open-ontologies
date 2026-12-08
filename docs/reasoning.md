@@ -56,9 +56,9 @@ result as a statement about the whole ontology.
 
 | Profile | What it does |
 | ------- | ------------ |
-| `rdfs` | Subclass closure, domain/range inference. 6 of the 29 rules |
-| `owl-rl` | + transitive/symmetric/inverse, sameAs, equivalentClass. 17 of the 29 |
-| `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf. All 29 |
+| `rdfs` | Subclass closure, domain/range inference. 6 of the 33 rules |
+| `owl-rl` | + transitive/symmetric/inverse, sameAs, equivalentClass. 21 of the 33 |
+| `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf. All 33 |
 | `owl-dl` | SHIQ tableaux: satisfiability, classification, ABox reasoning. Nominals are not implemented and datatype ranges are skipped |
 
 ## Durable derivation tracking
@@ -187,9 +187,9 @@ excludes as an axiom form, and it carries `horn_but_outside_owl2_rl` saying so.
 
 ### Where the figures come from
 
-`78`, `29`, `10`, `7` and `32` are derived, not typed. `OWL2_RL_RULES` in
+`78`, `33`, `14`, `3` and `28` are derived, not typed. `OWL2_RL_RULES` in
 `src/dlp.rs` is the profile's 78 inference rules; `reason::RULES_EVALUATED` is
-the 29 the fixpoint runs and `reason::CLASH_RULES_NOT_DETECTED` is the 7 that
+the 33 the fixpoint runs and `reason::CLASH_RULES_NOT_DETECTED` is the 3 that
 conclude `false` and are not looked for, and the rest falls out.
 
 Three tests hold it together. `the_evaluated_rule_list_is_the_rules_this_file_emits`

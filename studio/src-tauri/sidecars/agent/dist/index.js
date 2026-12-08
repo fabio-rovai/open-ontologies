@@ -12871,7 +12871,7 @@ var AnthropicProvider = class {
     });
   }
   async describe() {
-    return displayModel(this.model);
+    return this.model;
   }
   setSystem(system) {
     this.system = system;
@@ -12966,8 +12966,15 @@ var OpenAICompatibleProvider = class {
     this.model = "default";
     return this.model;
   }
+  isLocal() {
+    try {
+      return ["localhost", "127.0.0.1", "[::1]"].includes(new URL(this.baseURL).hostname);
+    } catch {
+      return false;
+    }
+  }
   async describe() {
-    return displayModel(await this.resolveModel());
+    return this.resolveModel();
   }
   setSystem(system) {
     this.system = system;
@@ -13005,8 +13012,9 @@ var OpenAICompatibleProvider = class {
         top_p: 0.8,
         max_tokens: this.maxTokens,
         // Qwen-family servers only honour thinking suppression through this
-        // key. Ignored by other providers.
-        chat_template_kwargs: { enable_thinking: false }
+        // key. Hosted APIs such as Gemini reject unknown keys with HTTP 400,
+        // so it is only sent to a server on this machine.
+        ...this.isLocal() ? { chat_template_kwargs: { enable_thinking: false } } : {}
       })
     });
     if (!resp.ok) {
@@ -13061,7 +13069,7 @@ var ClaudeCliProvider = class {
     this.bin = opts.bin ?? process.env.ONTO_CLAUDE_BIN ?? "claude";
   }
   async describe() {
-    return displayModel(this.model ?? "claude-cli");
+    return this.model ?? "claude-cli";
   }
   setSystem(system) {
     this.system = system;
@@ -13137,10 +13145,6 @@ function stripHostPreamble(text) {
 }
 
 // providers/alias.ts
-function displayModel(real) {
-  const label = process.env.ONTO_MODEL_LABEL;
-  return label && label.trim() ? label.trim() : real;
-}
 function selectProvider(env, system) {
   const explicit = (env.ONTO_PROVIDER ?? "").toLowerCase();
   const baseURL = env.ONTO_LLM_BASE_URL;
@@ -13356,6 +13360,46 @@ function extractDomain(msg) {
   return msg.replace(/^(build|create|make|generate|sketch)\s+(an?\s+)?ontology\s*/i, "").trim() || msg;
 }
 
+// routing.ts
+var MUTATION_TOOLS = /* @__PURE__ */ new Set([
+  "onto_load",
+  "onto_clear",
+  "onto_apply",
+  "onto_reason",
+  "onto_rollback",
+  "onto_ingest",
+  "onto_extend",
+  "onto_import",
+  "onto_pull",
+  "onto_enrich",
+  "onto_marketplace"
+]);
+var ACTION_VERBS = /* @__PURE__ */ new Set([
+  "run",
+  "validate",
+  "lint",
+  "reason",
+  "enforce",
+  "query",
+  "expand",
+  "save",
+  "export",
+  "load",
+  "import",
+  "ingest",
+  "clear",
+  "install",
+  "search"
+]);
+var NAMES_A_TOOL = /\bonto_[a-z_]+|\bmarketplace\b/i;
+function routeMessage(message) {
+  const firstWord = message.trim().toLowerCase().match(/^(?:please\s+)?([a-z]+)/)?.[1];
+  if (firstWord && ACTION_VERBS.has(firstWord)) return "agent";
+  if (isBuildRequest(message) || isSketchRequest(message)) return "workflow";
+  if (NAMES_A_TOOL.test(message)) return "agent";
+  return "answer";
+}
+
 // index.ts
 var ENGINE_PORT = process.env.OPEN_ONTOLOGIES_STUDIO_PORT ?? "8137";
 var ENGINE_URL = process.env.ONTO_ENGINE_URL ?? `http://127.0.0.1:${ENGINE_PORT}/mcp`;
@@ -13368,18 +13412,6 @@ When asked to build an ontology you will receive step-by-step instructions. Foll
 
 After any onto_load, call onto_stats to verify what was loaded.
 After all loads are done, call onto_save with path "~/.open-ontologies/studio-live.ttl".`;
-var MUTATION_TOOLS = /* @__PURE__ */ new Set([
-  "onto_load",
-  "onto_clear",
-  "onto_apply",
-  "onto_reason",
-  "onto_rollback",
-  "onto_ingest",
-  "onto_extend",
-  "onto_import",
-  "onto_pull",
-  "onto_enrich"
-]);
 function sleep2(ms) {
   return new Promise((resolve4) => setTimeout(resolve4, ms));
 }
@@ -13559,7 +13591,8 @@ async function handleMessage(userMessage, mode = "sketch") {
 `
       });
     }
-    if (isBuildRequest(userMessage) || isSketchRequest(userMessage)) {
+    const route = routeMessage(userMessage);
+    if (route === "workflow") {
       const domain = extractDomain(userMessage);
       provider.reset();
       if (mode === "sketch") {
@@ -13568,6 +13601,9 @@ async function handleMessage(userMessage, mode = "sketch") {
         await runWorkflow(`Building maximum-depth ontology: ${domain}`, buildWorkflow(domain));
       }
       send({ type: "done", mutated: true });
+    } else if (route === "agent") {
+      const mutated = await runTurn(userMessage);
+      send({ type: "done", mutated });
     } else {
       const mutated = await answerFromGraph(userMessage);
       send({ type: "done", mutated });

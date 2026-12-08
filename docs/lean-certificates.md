@@ -195,7 +195,7 @@ from that subset. Minimality is not in the theorem and is re-run instead.
 > if `checkCert G steps = true` then for every step, `G ⊨ step.conclusion`
 
 where `G ⊨ t` is truth in every model of `G` under the semantics in `lean/OOCert/Semantics.lean`:
-the RDF-based reading of the twenty-nine rules' vocabulary, with each semantic condition the *if*
+the RDF-based reading of the thirty-three rules' vocabulary, with each semantic condition the *if*
 direction of the W3C condition or a consequence of it, never more.
 
 Weaker conditions admit more interpretations, so the result carries outward, and that transfer is
@@ -556,7 +556,7 @@ looked for once, after the fixpoint.
 | `prp-asyp` (`owl:AsymmetricProperty`) | yes | **yes** |
 | `prp-pdw` (`owl:propertyDisjointWith`) | yes | **yes** |
 | `prp-npa1`, `prp-npa2` (negative property assertions) | yes | **yes** |
-| `cax-adc`, `prp-adp`, `eq-diff2`, `eq-diff3` | no, they read an RDF list | no condition in the checker |
+| `cax-adc`, `prp-adp`, `eq-diff2`, `eq-diff3` | yes, the detector reads the RDF list (#454) | no, the step format carries no list, so the clash is this engine's finding |
 | `cls-maxqc1`, `cls-maxqc2` | no, qualified cardinality is not implemented | condition exists, never reached here |
 | `dt-not-type` | no, an ill-typed literal needs a datatype value space | no condition in the checker |
 
@@ -602,7 +602,7 @@ emitted from it, and the obstruction is precise rather than a matter of effort:
 
 - `oo-refute/1` can express the twelve contradiction shapes `OOCert.RefuteConditions` carries, and
   the producer reaches ten of them. Each shape's premises must be asserted or concluded by a step of
-  the 29-rule forward-chaining prefix. A clash the tableau reaches through `∃`/`∀` expansion, node
+  the 33-rule forward-chaining prefix. A clash the tableau reaches through `∃`/`∀` expansion, node
   merging or a cardinality bound above zero is outside that prefix, so there is no derivation the
   format can carry; a TBox-only clash with no individual is the same boundary. The zero bounds are
   inside it: `cls-maxc1` and `cls-maxqc1`/`cls-maxqc2` are among the twelve shapes.
@@ -650,11 +650,12 @@ inference and never the premises. The report carries a digest of the table that 
 runs can be compared, and `tests/lean_horn_certificate_test.rs` fails if a user-rule run ever
 reports the absolute verdict.
 
-Twenty-seven of the engine's rules are Horn rules and appear in the built-in table, the count
-`the_built_in_rules_are_emitted_as_data` pins. Four are not: `cls-int1`, `cls-int2`, `cls-uni` and
-`cls-oo` each read an RDF list off the graph, so the LIST is a premise and the premise count is data
-rather than fixed by the rule. They remain hardcoded arms. A user rule language stops at the same
-boundary.
+Twenty-nine of the engine's thirty-three rules are Horn rules and appear in the built-in table,
+which has thirty-one entries because `scm-eqc1` and `scm-eqp1` each license two conclusions;
+thirty-one is the count `the_built_in_rules_are_emitted_as_data` pins. Four are not: `cls-int1`,
+`cls-int2`, `cls-uni` and `cls-oo` each read an RDF list off the graph, so the LIST is a premise and
+the premise count is data rather than fixed by the rule. They remain hardcoded arms. A user rule
+language stops at the same boundary.
 
 ### What a binding must look like
 
@@ -920,7 +921,7 @@ The verdict table follows the one above.
 | `preserved_under_supplied_rules_checked` | `OOCert.horn_certificate_sound` | true in every model of the projection that **also satisfies** your rules. Carries the table's digest. Never shortened |
 | `preserved_asserted` | none | the claim is literally in the slice. A lookup, not a theorem |
 | `preserved_unchecked` | none | the ENGINE derived it and no checker looked |
-| `lost_under_profile_unchecked` | none | not derivable from the slice under this profile, bounded by a rule table covering 29 of the profile's 78 rules |
+| `lost_under_profile_unchecked` | none | not derivable from the slice under this profile, bounded by a rule table covering 33 of the profile's 78 rules |
 | `ungrounded_in_source` | none | NEITHER graph derives it, so the generator invented it and a better retriever will not help |
 
 Every run also checks monotonicity: OWL RL is monotone and a projection is a subset, so anything the
@@ -960,13 +961,16 @@ Stated rather than discovered later.
   implement and agree on for ever. The independent leg is the Lean checker, written from the W3C
   rules with a machine-checked soundness theorem. The tool prints this caveat next to its agreement
   count on every run. Never quote the sweep as "two independent reasoners agree".
-- **Seven of the twenty-seven rules fire nowhere in the repository's own RDF.** Measured on 14
-  September 2026: the corpus exercises 20 of 27, and `prp-inv2`, `eq-sym`, `cls-avf`, `cls-hv1`,
-  `cls-hv2`, `scm-svf2` and `scm-avf2` never fire in it, so the differential compared the two
-  engines on them zero times. `tests/fixtures/horn-coverage/` holds one deliberately built graph
-  per silent rule, each the smallest thing that makes exactly that rule fire, and the differential
-  runs them as a separate labelled set. The two figures are reported apart and must not be added:
-  20 of 27 on real ontologies, 27 of 27 once fixtures written for the purpose are included. A rule
+- **Eleven rules of the built-in table fire nowhere in the repository's own RDF.** Measured on 14
+  September 2026, when the table had twenty-seven rows: the corpus exercised 20 of 27, and
+  `prp-inv2`, `eq-sym`, `cls-avf`, `cls-hv1`, `cls-hv2`, `scm-svf2` and `scm-avf2` never fired in
+  it, so the differential compared the two engines on them zero times. `eq-trans`, `eq-rep-s`,
+  `eq-rep-p` and `eq-rep-o` joined the table in #454 and need a stated identity no tracked document
+  has, so they are silent as well. `tests/fixtures/horn-coverage/` holds one deliberately built
+  graph per silent rule, each the smallest thing that makes exactly that rule fire (an `eq-*`
+  fixture fires the rest of its family too), and the differential runs them as a separate labelled
+  set. The two figures are reported apart and must not be added: 20 of 31 on real ontologies, 31
+  of 31 once fixtures written for the purpose are included. A rule
   covered only by its own fixture has been compared on one graph made to fire it and on no real
   data. Re-measured on 15 September 2026 over a corpus that had meanwhile grown to 291 documents
   and 203,825 asserted triples: the same 20, the same seven silent, and all seven fixtures firing
@@ -994,10 +998,11 @@ Stated rather than discovered later.
   unscoped run reads every named graph, the inference graph included. A SCOPED run does not: it
   drops the inference graph from what it reads, records the drop in `scope.tsv`, and materialises
   nothing of its own.
-- **No clash found is not consistency.** Seven of the seventeen clash rules are not looked for at
-  all, and the ten that are can be certified (for `cls-maxc1`, only when its witness is the
-  canonical `xsd:nonNegativeInteger` zero), so a clean `reason` run means "none of the ten rules
-  tried fired", never "this ontology is consistent". A rejected refutation means the same:
+- **No clash found is not consistency.** Three of the seventeen clash rules are not looked for at
+  all. Fourteen are, and ten of those can be certified (for `cls-maxc1`, only when its witness is
+  the canonical `xsd:nonNegativeInteger` zero); the four that read an RDF list are this engine's
+  finding. So a clean `reason` run means "none of the fourteen rules tried fired", never "this
+  ontology is consistent". A rejected refutation means the same:
   `oo-refute`'s own report says so in every verdict it prints.
 - **One clash is reported per refutation, and only the first certifiable one is written.** A graph
   with twenty disjointness clashes gets one `refutation.tsv`. `clash_count` and `by_rule` carry the

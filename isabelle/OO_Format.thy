@@ -93,8 +93,8 @@ type_synonym pat_triple = "pat \<times> pat \<times> pat"
 (* DECISION M36.  A W3C rule whose consequent is a conjunction is split into one Horn
    arm per conjunct.  scm-eqc1 and scm-eqp1 each become two rows.
    Rests on: OWL 2 Profiles Table 9, where scm-eqc1 licenses both C1 sco C2 and
-   C2 sco C1; and the fixture, which has already taken this reading (rows 11/12 and
-   13/14 share a name).
+   C2 sco C1; and the fixture, which has already taken this reading (rows 15/16 and
+   17/18 share a name; 11/12 and 13/14 before #454 inserted four rows after eq-sym).
 
    DECISION M-NAME (this file).  rname is a LABEL, not a key.  Two rows may carry the
    same name.  Nothing in the checker or the semantics looks a rule up by name. *)
@@ -114,7 +114,7 @@ type_synonym rtable = "hrule list"
 
    DECISION M27/M28.  sprem lists the premises the step cites, in the SUPPLIED TABLE's
    body order, not any W3C table's order.  The fixture's rows 0-5 reverse the W3C order
-   and rows 15-18 swap the first two atoms, so body order is a property of the table
+   and rows 19-22 (15-18 before #454) swap the first two atoms, so body order is a property of the table
    that is in force and of nothing else. *)
 
 record hstep =

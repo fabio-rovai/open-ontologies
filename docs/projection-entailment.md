@@ -111,7 +111,7 @@ Three kinds of word, never collapsed.
 | `preserved_under_supplied_rules_checked` | the same, over a SUPPLIED Horn table, pronounced by `oo-horn check` | `OOCert.horn_certificate_sound` | true in every model of `P` that **also satisfies** the supplied rules. The rules are assumed and never checked. Carries the table's sha256. Never shortened |
 | `preserved_asserted` | the goal is in `P`'s `asserted.tsv` by exact string | none, and none is required | the goal is literally in the slice. Set membership over the canonical spelling. Not a theorem and it does not pretend to be |
 | `preserved_unchecked` | the goal is derived and no checker ran | none | the ENGINE derived it. Its opinion about its own output, which is what the certificate layer exists to stop being trusted. The report carries the install line and the exact `lake exe oo-cert` command |
-| `lost_under_profile_unchecked` | in `G`'s certificate and in neither part of `P`'s | none | not derivable from `P` under this profile. The engine implements 29 of OWL 2 RL's 78 rules, so this is bounded by the rule table and is not "`P` does not entail it" |
+| `lost_under_profile_unchecked` | in `G`'s certificate and in neither part of `P`'s | none | not derivable from `P` under this profile. The engine implements 33 of OWL 2 RL's 78 rules, so this is bounded by the rule table and is not "`P` does not entail it" |
 | `ungrounded_in_source` | in NEITHER certificate | none | the source does not derive it either, so the projection did not lose it. The fix is in the generator and not the retriever. Open-world: this is not "false" |
 | `projection_only` | in `P`'s certificate and not in `G`'s | none, and it is a defect report | see the differential below |
 | `certificate_rejected` | the checker REJECTED the sub-certificate this code assembled | none | a defect HERE or in the emitter. It downgrades to nothing, exits 2, and never becomes `preserved_unchecked` |
@@ -230,7 +230,7 @@ denominator.
   goals, and a `preserved_checked` on one says nothing about the other.
 - A `lost_*` verdict is an engine opinion about a negative and carries no certificate in this layer,
   ever.
-- The rule table is this engine's, not W3C's: 29 of OWL 2 RL's 78 rules.
+- The rule table is this engine's, not W3C's: 33 of OWL 2 RL's 78 rules.
 - The coverage proxy is subject-only, so an inbound-edge loss is invisible to it, and its SPARQL
   carries `LIMIT 1000`, so a seed with more than a thousand outbound triples has its ratio computed
   against a truncated source. Seeds in that position are listed in `truncated_seeds`.

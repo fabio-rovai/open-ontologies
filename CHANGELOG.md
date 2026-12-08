@@ -35,6 +35,68 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **`onto_marketplace` can search and install versioned releases from
+  [ohi](https://ohi.dev), and checks each file's hash before loading it.**
+  The curated catalogue and the community registry only store a URL, with no
+  version or hash, so the same id can load a different file next time without
+  anyone noticing. The new `search` action finds the latest ohi release of
+  each ontology matching `query` and returns its reference
+  (`w3c/prov-o@2013`) and release page. `install` accepts that reference as
+  `id`. ohi references always contain a `/` and curated and community ids
+  never do, so they can't clash; a test checks this for every curated id and
+  every community pack, and that the registry rejects a `/`.
+  `install` picks one OWL file from the release, always the same one: the
+  publisher's original over a file ohi converted, Turtle over RDF/XML, then by
+  URL. It never loads the RDFS, SHACL, LinkML or Ossie files as the ontology,
+  and skips files that depend on other files. If the download's size
+  or sha256 doesn't match the release metadata, nothing is loaded and the
+  error shows both hashes. The result names the release that was loaded
+  (`ohi.reference`) and the reference that pins it (`ohi.pin`, such as
+  `w3c/prov-o@2013-no-revision`), because `@2013` means the latest revision of
+  2013 and moves when ohi publishes one.
+  `search` and `install` work the same way in the `marketplace` CLI command
+  and in `batch`. `ohi=false` on the tool, or `OPEN_ONTOLOGIES_OHI=0`, turns
+  ohi off. `list` never contacts ohi.
+  The client is the `ohi-sdk` crate with default features off, running on the
+  `reqwest 0.12` this crate already uses. `Cargo.lock` only gains `ohi-sdk`.
+  18 new tests in `tests/ohi_marketplace_test.rs` run offline against a fake
+  HTTP client that serves the same data ohi.dev serves for PROV-O, and two in
+  `src/output.rs` cover the text output. Seven mutations of
+  `src/ohi_source.rs` (no hash check, no size check, converted file before
+  original, SHACL loadable, RDFS loadable, no roots filter, no URL tie-break)
+  each made its test fail. Against ohi.dev, `install w3c/prov-o@2013` loaded
+  1,146 triples (30 classes, 59 properties) from the original Turtle file,
+  sha256 `7d203989…2b79a96`.
+  Review fixes on landing: an id with a `/` must be a reference, so a URL is
+  refused before any request instead of being fetched as release metadata and
+  reported as an ohi release, and a release whose file sits outside the
+  catalogue or that answers for another ontology is refused; a download longer
+  than its metadata says is refused from `Content-Length` or as soon as the
+  bytes pass it, and search and metadata responses stop at 8 MiB (a 300 MiB
+  answer to a 10-byte file had peaked at 666 MB); the MCP tool, the CLI and
+  `batch` take an injectable catalogue and each has a forged-file test that
+  fails when that path downloads with `fetch_url`; the result carries
+  `ohi.pin`, `license` is a string as for the other sources, ohi titles print
+  without control characters, and SECURITY.md and the `community` parameter
+  name api.ohi.dev.
+
+- **The front page has a Korean translation, `README.ko.md`, held to the
+  English page by the same tests as the Chinese one.** It carries the same 20
+  headings, and the three figures are drawn in Korean by the same generators:
+  `knowledge-graph.ko.svg` from a live certified run over `ies-core.ttl` (243
+  nodes, 420 asserted and 257 derived edges, the forged line refused under
+  rdfs11), `hqdm-audit.ko.svg` and `certified-claims.ko.svg`. The hand-drawn
+  animation `knowledge-graph.ko.webp` is rendered from its own scene in a
+  subset of the OFL font Gaegu, and `hero.js` now sets any Hangul string in the
+  hand for the scene's language. The parity, count, caption, figure and
+  scene-digest tests that covered `README.zh-CN.md` now loop over both
+  translations, and a new test requires each of the three pages to link the
+  other two. Each new gate was watched failing first: 9 tests failed with no
+  Korean file present, and five mutations (a dropped switcher link, a changed
+  count, a changed rule caption, the English WebP in place of the Korean one,
+  the English figure on the Korean page) each failed the test written for it.
+  The English and Chinese figures regenerate byte-identical from the same run.
+
 - **Every hand-written public theorem in `lean/` is now covered by an axiom
   pin, and a library-module audit covers the theorem constants no pin
   names.** The trust page said 44 hand-written theorems were unpinned; the first
@@ -305,7 +367,156 @@ All notable changes to Open Ontologies are documented here.
   names `--no-connect`, because a local run would read a different store from
   the graph the daemon holds. In memory mode, that local store is empty.
 
+### Security
+
+- **A web page can no longer drive a `serve-http` that has no token.** The
+  router answered every origin with `Access-Control-Allow-Origin: *`, and a
+  loopback bind does not keep out a page open in the operator's own browser.
+  Any site the operator visited could read every loaded graph, change it, and
+  make `/api/save` write the serialised graph to any path the operator can
+  write. `/api` also skipped the Host check rmcp applies to `/mcp`, so a
+  DNS-rebinding page reached it under its own name. Without a token, CORS now
+  answers only the Studio's origins (`tauri://localhost`,
+  `http(s)://tauri.localhost`, and the dev server on port 1420), any other
+  `Origin` gets 403 before a handler runs (a text/plain POST to `/api/batch`
+  needs no preflight, so the refusal is what stops it), and `/api` checks
+  Host against the list `/mcp` uses. With a token set, the token is the check
+  and any origin may present it, so the Obsidian plugin is unaffected.
+  `tests/serve_http_browser_origin_test.rs` replays the report against a live
+  server; on the previous code it fails on the granted preflight and on the
+  foreign Host. Reported privately by security researchers at Johns Hopkins
+  University.
+
 ### Fixed
+
+- **A built Studio app starts its engine on a machine other than the one that
+  built it** (#463). The app looked for the engine only at paths fixed at
+  compile time. It now looks beside its own executable first, which is where
+  `tauri build` puts it.
+
+- **Studio's chat runs the tools for a request to act and for every slash
+  command** (#470). Only a request to build or sketch an ontology reached the
+  tools. Everything else was answered from the loaded graph with no tools, so
+  "install prov-o from the marketplace" never called `onto_marketplace`, and
+  `/validate`, `/reason`, `/enforce`, `/query`, `/stats`, `/save` and
+  `/expand` got an answer about the graph instead of running. A message now
+  goes to the agent loop, with tools, when it starts with a verb that names an
+  engine action (`run`, `validate`, `install`, `search` and eleven others, in
+  the agent's `routing.ts`) or names a tool or the marketplace; questions stay
+  on question answering. The verb is read before the build test, so `/expand`
+  with a topic that contains a build word, such as "buildings", no longer
+  starts a build workflow, which clears the graph first. A command typed and
+  sent as is (`/validate`) is replaced by the prompt that picking it fills in.
+  `onto_marketplace` joins `MUTATION_TOOLS` in the agent and in `useChat.ts`,
+  so the tree and the status bar reload after an install. The new
+  `slash-commands.test.ts` sends every slash command's prompt through the
+  agent's rule, and `routing.test.ts` covers free text and questions; 30 of
+  the new tests fail without the fix.
+
+- **Studio's chat works with hosted OpenAI-compatible APIs such as Gemini.**
+  The OpenAI-compatible provider sent `chat_template_kwargs` with every
+  request. Only Qwen-family servers read it, and Gemini's endpoint refuses any
+  request that carries it with HTTP 400 ("Unknown name chat_template_kwargs"),
+  so the chat failed on the first message. The key is now sent only when the
+  base URL's host is `localhost`, `127.0.0.1` or `[::1]`, where those servers
+  run. `openai-provider.test.ts` checks both cases; the hosted case fails
+  without the fix. The rebuilt `dist/index.js` also drops `displayModel`,
+  which the source lost in 8d2a60b.
+
+- **A Studio panel that calls the engine before the MCP session is open
+  retries instead of showing an error.** The engine answers such a call with
+  "Bad Request: Session ID is required", and `mcp-client.ts` only retried on
+  "Session not found", so the Findings panel showed "Failed to parse response:
+  Bad Request: Session ID is required" at startup. Both messages now open a
+  session and repeat the call. A new test in `mcp-client.test.ts` fails
+  without the fix.
+
+- **A lock covers the locked term's own statements, not only its removal**
+  (#464). `plan` built `locked_violations` from the removed classes and
+  properties alone, so a locked `ex:A` could keep its name and take a
+  different `rdfs:subClassOf` parent and a different `rdfs:comment` with no
+  violation, risk `low`, and `apply safe` wrote the change. `plan` now lists,
+  under a new `locked_changes` key, every locked IRI the change keeps whose
+  statements it alters, with the statements (those with the locked IRI as
+  subject) that the change removes and adds; a non-empty `locked_changes`
+  raises the risk to at least `medium` and adds a `risk_reasons` line.
+  `locked_violations` still means removal, and a removed locked IRI is not
+  listed twice. A blank-node object, such as a restriction on the locked
+  class, is compared by the structure it heads, so restating it is no change
+  and a new filler is one; statements that only mention the locked IRI as
+  object or predicate are other terms' statements and are not covered. `apply`
+  reads the locks at apply time and refuses a locked change in every mode but
+  `force`, exactly as it refuses a locked removal: `ok: false`, `blocked:
+  true`, `locked_changes`, `exit_code: 1` and a message naming the IRI and each
+  statement; `force` lists what it overrode under `overrode_locked_changes`.
+  The CLI, `batch`, the MCP tools and the human-readable output carry it. The
+  regression tests (the issue's case through the library, the CLI batch and
+  the MCP handlers, plus the rendering) were run on the unfixed code and seen
+  failing first: no `locked_changes` key, and `apply safe` returned `ok: true`
+  with three triples deleted and three inserted.
+
+- **Batch reports failed reasoning and SHACL verdicts through its exit code**
+  (#457). Local and daemon-backed runs exit 1 on a reported clash or SHACL
+  violation and 2 when SHACL conformance is undetermined. The batch still
+  runs subsequent commands after a finding. An `enforce` with an
+  error-severity violation now fails a batch too, through the same
+  `output::enforce_exit_code` the standalone gate uses.
+
+- **`apply` refuses a plan that removes a locked IRI** (#455). `plan` listed
+  the lock under `locked_violations` and `apply safe` removed the class
+  anyway, so a lock was a report and never a gate. Apply now reads the locks
+  at apply time (a lock taken after the plan holds too) and, in every mode
+  but `force`, returns `ok: false`, `blocked: true`, the `locked_violations`
+  and `exit_code: 1`; the CLI exits 1. `force` stays the stated override and
+  lists what it overrode under `overrode_locks`.
+
+- **`enforce generic` reports structural faults as errors, and an unknown pack
+  is refused** (#456). Two rules join the pack at `error` severity, so the
+  documented exit 1 fires: an `rdfs:subClassOf` cycle (OOPS! P06) and a
+  superclass never declared as `owl:Class` or `rdfs:Class`. The CLI and
+  `batch` reason into the default graph, where an inference cannot be told
+  from an assertion, so the cycle check merges classes joined by
+  `owl:equivalentClass` (transitively) before looking for strongly connected
+  sets: an equivalence, and the mutual subclass triples scm-eqc1 and rdfs11
+  write for it, is not reported, and a cycle that goes beyond one is. A pack
+  name that is neither built in nor carries a stored custom rule used to
+  return `total_rules: 0, compliance: 1.0`; it is an error now.
+
+- **An identity carries every statement: `eq-trans`, `eq-rep-s`, `eq-rep-p` and
+  `eq-rep-o` run under `owl-rl`** (#454, second part). They were a recorded
+  exclusion, on the argument that the corpus asserted no `owl:sameAs`. A user's
+  graph did: `owl-rl` closed `a sameAs c, c sameAs b` without `a sameAs b`,
+  carried no statement across an identity, and so missed the `cax-dw` clash an
+  identity between members of two disjoint classes is. Each conclusion is a
+  certificate line under its own W3C name, premises in the W3C order. No new
+  semantic condition was needed: every checker already reads `owl:sameAs` as
+  identity of denotation, and each of the four is proved from it in all three
+  kernels (Lean `oo-cert` and `oo-horn`, Isabelle with its export regenerated,
+  Rocq). No `x owl:sameAs x` is concluded (`eq-ref` stays out), no statement is
+  carried onto a literal subject or a literal or blank predicate, and a graph
+  with no `owl:sameAs` pays nothing. The incremental reasoner hands any
+  identity, in the delta or in the store, to the full one rather than computing
+  a different closure. The rule table is 33 of OWL 2 RL's 78 rules (was 29) and
+  the built-in Horn table 31 rows (was 27), with the four after `eq-sym`, so
+  builtin indices from `scm-eqc1` on moved up by four. Decision 0020 records
+  the reversal.
+
+- **The four OWL 2 RL clash rules that read an RDF list are detected** (#454,
+  first part). `cax-adc` (`owl:AllDisjointClasses`), `prp-adp`
+  (`owl:AllDisjointProperties`), `eq-diff2` and `eq-diff3` (`owl:AllDifferent`
+  with `owl:members` or `owl:distinctMembers`) were in
+  `CLASH_RULES_NOT_DETECTED`, so a graph that contradicted them reported no
+  `inconsistency` while the pairwise spelling of the same axiom was caught.
+  `find_clashes` reads the list now: one clash per unordered pair, premises in
+  the W3C order, and a malformed or cyclic list supports none. They stay
+  uncertifiable, because the refutation step format carries no list, and each
+  clash says `certifiable: false`. Fourteen of the seventeen rules that
+  conclude `false` are looked for, not ten; the reports that state the figure
+  derive it from the constant now (`reason::clash_coverage_words`), and the
+  DLP boundary report sees the list-shaped axioms. The second part of #454,
+  `eq-trans` and `eq-rep-s`/`eq-rep-o`, is a recorded exclusion
+  (`src/reason.rs`, `reason_incremental.rs`,
+  `the_rules_that_were_left_out_stay_out`) and is not changed here.
 
 - **An `sh:sparql` result carries the severity its shape declares** (#452).
   Only `sh:severity` on the `sh:sparql` constraint node was read, so a shape

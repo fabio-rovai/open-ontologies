@@ -28,6 +28,10 @@ const DELTA_BATCH: usize = 500;
 /// table is trimmed on write rather than left to grow without bound.
 const PLAN_RETENTION: i64 = 100;
 
+/// How many of a locked IRI's changed statements an apply refusal spells out
+/// in its message, per IRI and per direction. The JSON lists every one.
+const REFUSAL_STATEMENTS: usize = 10;
+
 /// Owner recorded for plans computed outside an MCP session.
 ///
 /// `plan` and `apply` are separate processes with nothing shared between them,
@@ -467,7 +471,7 @@ impl Planner {
         let delta = self.triple_delta(new_turtle)?;
         let (insertions, deletions) = delta.counts();
 
-        // Check locked IRIs
+        // Check locked IRIs. `locked_violations` is removal, as it always was.
         let locked_violations: Vec<serde_json::Value> = removed_classes
             .iter()
             .chain(removed_properties.iter())
@@ -491,7 +495,16 @@ impl Planner {
             || !removed_individuals.is_empty();
         let removed_terms =
             removed_classes.len() + removed_properties.len() + removed_individuals.len();
-        let (risk_score, mut risk_reasons) = if removes_anything && triples_affected > 0 {
+        // ...and `locked_changes` is a locked IRI the change keeps whose own
+        // statements it alters (#464).
+        let removed_terms_set: HashSet<&str> = removed_classes
+            .iter()
+            .chain(removed_properties.iter())
+            .map(String::as_str)
+            .collect();
+        let locked_changes = self.locked_changes(&temp_store, &removed_terms_set)?;
+
+        let (mut risk_score, mut risk_reasons) = if removes_anything && triples_affected > 0 {
             (
                 "high",
                 vec![format!(
@@ -511,6 +524,20 @@ impl Planner {
             risk_reasons.push(format!(
                 "the change removes {} locked IRI(s)",
                 locked_violations.len()
+            ));
+        }
+        // A locked term that keeps its name and changes what it says is the
+        // case a schema gate exists for, so it is never `low`. It is a
+        // modification rather than a removal, hence `medium` at least, and a
+        // score already `high` stays there. `apply` refuses it either way.
+        if !locked_changes.is_empty() {
+            if risk_score == "low" {
+                risk_score = "medium";
+            }
+            risk_reasons.push(format!(
+                "the change alters {} statement(s) of {} locked IRI(s)",
+                Self::statement_count(&locked_changes),
+                locked_changes.len()
             ));
         }
 
@@ -540,6 +567,7 @@ impl Planner {
                 "triples_affected": triples_affected,
             },
             "locked_violations": locked_violations,
+            "locked_changes": locked_changes,
             "risk_score": risk_score,
             // Why the score is what it is, one sentence per cause. Empty when
             // it is `low`. The logic check appends its own causes.
@@ -554,7 +582,10 @@ impl Planner {
     ///
     /// Apply does not re-judge the plan. It applies what was planned whatever
     /// the plan's `risk_score` or `logic` block said, exactly as it always has
-    /// for a `high` score from removals; the only gate here is the monitor. A
+    /// for a `high` score from removals. There are two gates here, and both are
+    /// standing instructions somebody gave rather than opinions about the
+    /// change: the monitor, and a lock on an IRI the plan removes (#455) or
+    /// whose own statements it changes (#464). `force` overrides both. A
     /// change that removes terms on purpose, or that is meant to land while a
     /// known inconsistency is fixed in the next change, has to stay applicable,
     /// and an apply that started refusing on a field it never used to read
@@ -586,6 +617,45 @@ impl Planner {
 
         let plan = self.load_plan(plan_id)?;
 
+        // A lock is the instruction "do not remove this IRI" (#455). `plan`
+        // listed a locked removal in `locked_violations` and apply removed it
+        // anyway, so a lock was a report and never a gate. The locks are read
+        // NOW, not copied from the plan, because a lock taken after the plan
+        // was made has to hold too. `force` is the stated override, and its
+        // result names every lock it overrode.
+        //
+        // A lock also covers the locked IRI's own statements (#464): a term
+        // that keeps its name and changes its parent or its definition is
+        // refused the same way. Those are computed now too, against the store
+        // as it is now, because that is the change this apply would write.
+        let locked = self.locked_removals(&plan);
+        let changed = if self.locks()?.is_empty() {
+            Vec::new()
+        } else {
+            let proposed = GraphStore::new();
+            proposed.load_turtle(&plan.new_turtle, None)?;
+            let removed: HashSet<&str> = plan
+                .removed_classes
+                .iter()
+                .chain(plan.removed_properties.iter())
+                .map(String::as_str)
+                .collect();
+            self.locked_changes(&proposed, &removed)?
+        };
+        if (!locked.is_empty() || !changed.is_empty()) && mode != "force" {
+            return Ok(serde_json::json!({
+                "ok": false,
+                "blocked": true,
+                "plan_id": plan.plan_id,
+                "mode": mode,
+                "locked_violations": locked,
+                "locked_changes": changed,
+                "exit_code": 1,
+                "message": Self::refusal_message(&locked, &changed),
+            })
+            .to_string());
+        }
+
         if mode == "migrate" {
             return self.apply_migrate(&plan);
         }
@@ -603,7 +673,7 @@ impl Planner {
         }
         self.mark_applied(&plan.plan_id, mode);
 
-        Ok(serde_json::json!({
+        let mut out = serde_json::json!({
             "ok": true,
             "plan_id": plan.plan_id,
             "mode": mode,
@@ -613,7 +683,154 @@ impl Planner {
             "triples_loaded": self.graph.triple_count(),
             "added_classes": plan.added_classes.len(),
             "removed_classes": plan.removed_classes.len(),
-        }).to_string())
+        });
+        if !locked.is_empty() {
+            out["overrode_locks"] = serde_json::Value::Array(locked);
+        }
+        if !changed.is_empty() {
+            out["overrode_locked_changes"] = serde_json::Value::Array(changed);
+        }
+        Ok(out.to_string())
+    }
+
+    /// The refusal `apply` gives for a plan that touches a lock, naming every
+    /// locked IRI it removes and, for each one whose statements it changes,
+    /// the statements. At most [`REFUSAL_STATEMENTS`] statements are spelled
+    /// out per IRI and per direction; the JSON's `locked_changes` carries all
+    /// of them.
+    fn refusal_message(removals: &[serde_json::Value], changes: &[serde_json::Value]) -> String {
+        let iri = |v: &serde_json::Value| v["iri"].as_str().unwrap_or_default().to_string();
+        let mut parts = Vec::new();
+        if !removals.is_empty() {
+            let names: Vec<String> = removals.iter().map(iri).collect();
+            parts.push(format!(
+                "the plan removes {} locked IRI(s) ({})",
+                removals.len(),
+                names.join(", ")
+            ));
+        }
+        if !changes.is_empty() {
+            let each: Vec<String> = changes
+                .iter()
+                .map(|c| {
+                    let mut said = Vec::new();
+                    for (key, verb) in [("removed", "removes"), ("added", "adds")] {
+                        let list: Vec<&str> = c[key]
+                            .as_array()
+                            .map(|a| a.iter().filter_map(serde_json::Value::as_str).collect())
+                            .unwrap_or_default();
+                        if list.is_empty() {
+                            continue;
+                        }
+                        let shown = list.len().min(REFUSAL_STATEMENTS);
+                        let mut text = format!("{verb} {}", list[..shown].join("; "));
+                        if list.len() > shown {
+                            text.push_str(&format!(" (and {} more)", list.len() - shown));
+                        }
+                        said.push(text);
+                    }
+                    format!("{}: {}", iri(c), said.join("; and "))
+                })
+                .collect();
+            parts.push(format!(
+                "the plan changes the statements of {} locked IRI(s): {}",
+                changes.len(),
+                each.join(" | ")
+            ));
+        }
+        format!(
+            "Apply refused: {}. Keep the locked terms and their statements as they are in the \
+             proposed ontology, or apply with mode='force' to override the lock.",
+            parts.join("; and ")
+        )
+    }
+
+    /// `locked_changes`: every locked IRI not in `removed` whose own
+    /// statements the change alters, with the statements it removes and adds
+    /// (#464).
+    ///
+    /// A lock used to guard removal only, so a locked term could keep its name
+    /// and take a different parent and a different definition with no
+    /// violation and risk `low`. A lock now covers the term's own statements.
+    ///
+    /// What is covered: every statement whose SUBJECT is the locked IRI, read
+    /// by [`GraphStore::subject_statements`] in the store and in the proposed
+    /// graph. An IRI or literal object is compared exactly. A blank-node
+    /// object (a restriction on the locked class, a list) is compared by the
+    /// structure it heads, so restating the same restriction is no change and
+    /// changing its filler is one, and the triple is reported with the locked
+    /// IRI as its subject and the structure spelled out.
+    ///
+    /// What is not: a statement in which the locked IRI is only the object or
+    /// the predicate (`ex:B rdfs:subClassOf ex:A`, a restriction on another
+    /// class whose filler is `ex:A`, an `owl:Axiom` annotating a statement
+    /// about `ex:A`). Those are other terms' statements, and a lock on `ex:A`
+    /// does not freeze what other terms say about it. Conclusions in the
+    /// inference graph are not read either: they were derived, not stated.
+    ///
+    /// A locked IRI in `removed` is left out: it is in `locked_violations`,
+    /// which already refuses the apply, and listing it twice would count one
+    /// removal as two causes.
+    fn locked_changes(
+        &self,
+        proposed: &GraphStore,
+        removed: &HashSet<&str>,
+    ) -> anyhow::Result<Vec<serde_json::Value>> {
+        let mut out = Vec::new();
+        for (iri, reason) in self.locks()? {
+            if removed.contains(iri.as_str()) {
+                continue;
+            }
+            let before = self.graph.subject_statements(&iri)?;
+            let after = proposed.subject_statements(&iri)?;
+            if before == after {
+                continue;
+            }
+            let lost: Vec<&String> = before.difference(&after).collect();
+            let gained: Vec<&String> = after.difference(&before).collect();
+            out.push(serde_json::json!({
+                "iri": iri,
+                "reason": reason,
+                "removed": lost,
+                "added": gained,
+            }));
+        }
+        Ok(out)
+    }
+
+    /// How many statements a `locked_changes` list removes and adds in all.
+    fn statement_count(changes: &[serde_json::Value]) -> usize {
+        changes
+            .iter()
+            .map(|c| {
+                ["removed", "added"]
+                    .iter()
+                    .map(|k| c[*k].as_array().map_or(0, Vec::len))
+                    .sum::<usize>()
+            })
+            .sum()
+    }
+
+    /// Every lock, as `(iri, reason)`, in IRI order. An error reading the
+    /// table is an error, not "no locks": a gate that reads a failure as
+    /// permission is a gate that cannot fail.
+    fn locks(&self) -> anyhow::Result<Vec<(String, String)>> {
+        let conn = self.db.conn();
+        let mut stmt =
+            conn.prepare("SELECT iri, COALESCE(reason, '') FROM iri_locks ORDER BY iri")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// The locked IRIs a plan removes, by the same reading `plan` uses for
+    /// `locked_violations`: a removed class or property that is locked now.
+    fn locked_removals(&self, plan: &PlanState) -> Vec<serde_json::Value> {
+        plan.removed_classes
+            .iter()
+            .chain(plan.removed_properties.iter())
+            .filter(|iri| self.is_locked(iri))
+            .map(|iri| serde_json::json!({ "iri": iri, "reason": self.get_lock_reason(iri) }))
+            .collect()
     }
 
     /// Triples that differ between the live store and `new_turtle`.
@@ -901,7 +1118,8 @@ impl Planner {
         Ok(pairs)
     }
 
-    /// Lock an IRI to prevent removal.
+    /// Lock an IRI against removal, and against a change to the statements
+    /// it is the subject of (#464).
     pub fn lock_iri(&self, iri: &str, reason: &str) {
         let conn = self.db.conn();
         let _ = conn.execute(

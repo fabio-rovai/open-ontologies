@@ -1198,7 +1198,7 @@ fn tcb_13_the_lean_rule_name_list_is_recovered() {
     for expect in ["rdfs2", "rdfs9", "rdfs11", "prp-trp", "eq-sym", "cls-svf1", "scm-rng2"] {
         assert!(names.contains(expect), "{expect} missing from {names:?}");
     }
-    assert_eq!(names.len(), 29, "the engine documents twenty-nine rule ids: {names:?}");
+    assert_eq!(names.len(), 33, "the engine documents thirty-three rule ids: {names:?}");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

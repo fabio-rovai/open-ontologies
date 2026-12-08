@@ -128,6 +128,45 @@ fn shacl_exits_2_when_conformance_was_not_determined() {
 }
 
 #[test]
+fn batch_exits_with_the_shacl_verdict() {
+    let d = loaded_store();
+    for (shapes, verdict, expected) in [
+        (NAME_REQUIRED, "false", 1),
+        (NAME_REQUIRED_OF_ALICE, "true", 0),
+        (UNEVALUABLE, "null", 2),
+    ] {
+        let shapes = write(d.path(), "shapes.ttl", shapes);
+        let command = serde_json::json!([{"command": "shacl", "args": [shapes]}]);
+        let batch = write(d.path(), "batch.json", &command.to_string());
+        let (code, out) = run(d.path(), &["batch", &batch]);
+        assert!(out.contains(&format!("\"conforms\":{verdict}")), "{out}");
+        assert_eq!(code, expected, "{out}");
+    }
+}
+
+#[test]
+fn batch_exits_1_on_an_owl_rl_clash_and_keeps_running() {
+    let d = store_dir();
+    let data = write(
+        d.path(),
+        "clash.ttl",
+        "@prefix ex: <urn:example:> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         ex:B owl:disjointWith ex:A . ex:x a ex:A, ex:B .",
+    );
+    let commands = serde_json::json!([
+        {"command": "load", "args": [data]},
+        {"command": "reason", "args": ["--profile", "owl-rl"]},
+        {"command": "stats"}
+    ]);
+    let batch = write(d.path(), "batch.json", &commands.to_string());
+    let (code, out) = run(d.path(), &["batch", &batch]);
+    assert!(out.contains("\"clash_count\":1"), "{out}");
+    assert!(out.contains("\"command\":\"stats\""), "{out}");
+    assert_eq!(code, 1, "{out}");
+}
+
+#[test]
 fn shacl_verified_exits_1_when_the_data_does_not_conform() {
     let d = loaded_store();
     let shapes = write(d.path(), "s.ttl", NAME_REQUIRED);
@@ -236,4 +275,113 @@ fn unpack_exit_code_follows_the_certificate_verdict() {
     let (code, out) = run(d.path(), &["unpack", &pack, "--no-check"]);
     assert!(out.contains("checker_absent_nothing_was_checked"), "precondition: {out}");
     assert_eq!(code, 2, "nothing was checked, which is not a pass: {out}");
+}
+
+/// #456 at the CLI: a subclass cycle is an error, so `enforce generic` exits 1
+/// on its own and inside `batch`, and a pack nothing defines is refused.
+#[test]
+fn enforce_exits_1_on_a_structural_fault_and_refuses_an_unknown_pack() {
+    let d = store_dir();
+    let data = write(
+        d.path(),
+        "cycle.ttl",
+        "@prefix ex: <urn:example:> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         ex:A rdfs:subClassOf ex:B . ex:B rdfs:subClassOf ex:A .",
+    );
+    let commands = serde_json::json!([
+        {"command": "load", "args": [data]},
+        {"command": "enforce", "args": ["generic"]}
+    ]);
+    let batch = write(d.path(), "batch.json", &commands.to_string());
+    let (code, out) = run(d.path(), &["batch", &batch]);
+    assert!(out.contains("\"subclass_cycle\""), "{out}");
+    assert_eq!(code, 1, "a structural error inside batch must fail the run: {out}");
+
+    let (code, out) = run(d.path(), &["load", &data]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = run(d.path(), &["enforce", "generic"]);
+    assert!(out.contains("subclass_cycle"), "{out}");
+    assert_eq!(code, 1, "{out}");
+
+    let (code, out) = run(d.path(), &["enforce", "no-such-pack"]);
+    assert!(out.contains("unknown rule pack"), "{out}");
+    assert_eq!(code, 1, "an unknown pack is not a pass: {out}");
+}
+
+/// #455 at the CLI: an apply that would remove a locked IRI is refused and
+/// fails the run; the plan said so, and now the apply agrees.
+#[test]
+fn apply_exits_1_when_the_plan_removes_a_locked_iri() {
+    let d = store_dir();
+    let v1 = write(
+        d.path(),
+        "v1.ttl",
+        "@prefix ex: <urn:case#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         ex:A a owl:Class . ex:B a owl:Class .",
+    );
+    let v2 = write(
+        d.path(),
+        "v2.ttl",
+        "@prefix ex: <urn:case#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         ex:B a owl:Class .",
+    );
+    let commands = serde_json::json!([
+        {"command": "load", "args": [v1]},
+        {"command": "lock", "args": ["urn:case#A"]},
+        {"command": "plan", "args": [v2]},
+        {"command": "apply", "args": ["safe"]},
+        {"command": "stats"}
+    ]);
+    let batch = write(d.path(), "batch.json", &commands.to_string());
+    let (code, out) = run(d.path(), &["batch", &batch]);
+    assert!(out.contains("\"locked_violations\""), "{out}");
+    assert!(out.contains("Apply refused"), "{out}");
+    assert_eq!(code, 1, "a refused apply must fail the run: {out}");
+}
+
+
+/// #464 at the CLI: a locked IRI that keeps its name and changes its parent
+/// and its comment is a locked change. The plan reports it under
+/// `locked_changes` with a risk above `low`, and the apply is refused and
+/// fails the run.
+#[test]
+fn apply_exits_1_when_the_plan_changes_a_locked_terms_statements() {
+    let d = store_dir();
+    let v1 = write(
+        d.path(),
+        "v1.ttl",
+        "@prefix ex: <urn:case#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         ex:P a owl:Class . ex:Q a owl:Class .\n\
+         ex:A a owl:Class ; rdfs:subClassOf ex:P ; rdfs:comment \"A is a kind of P.\" .",
+    );
+    let v2 = write(
+        d.path(),
+        "v2.ttl",
+        "@prefix ex: <urn:case#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         ex:P a owl:Class . ex:Q a owl:Class .\n\
+         ex:A a owl:Class ; rdfs:subClassOf ex:Q ; rdfs:comment \"A is a kind of Q.\" .",
+    );
+    let commands = serde_json::json!([
+        {"command": "load", "args": [v1]},
+        {"command": "lock", "args": ["urn:case#A"]},
+        {"command": "plan", "args": [v2, "--no-conservativity"]},
+        {"command": "apply", "args": ["safe"]}
+    ]);
+    let batch = write(d.path(), "batch.json", &commands.to_string());
+    let (code, out) = run(d.path(), &["batch", &batch]);
+    assert!(out.contains("\"locked_changes\""), "{out}");
+    assert!(!out.contains("\"risk_score\":\"low\""), "a locked change is not low risk: {out}");
+    assert!(out.contains("Apply refused"), "{out}");
+    assert_eq!(code, 1, "a refused apply must fail the run: {out}");
+
+    // The plan subcommand, outside batch, reports the same.
+    let (code, out) = run(d.path(), &["plan", &v2, "--no-conservativity"]);
+    assert_eq!(code, 0, "a plan is a report: {out}");
+    assert!(out.contains("\"locked_changes\""), "{out}");
+    let (code, out) = run(d.path(), &["apply", "safe"]);
+    assert!(out.contains("urn:case#A"), "the refusal names the IRI: {out}");
+    assert_eq!(code, 1, "{out}");
 }

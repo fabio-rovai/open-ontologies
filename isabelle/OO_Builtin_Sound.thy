@@ -28,6 +28,10 @@
      prp-inv1    c_inv_fwd, both inclusions of its set equality, and its IP conjuncts
      prp-inv2    c_inv_fwd, the other inclusion, and its IP conjuncts
      eq-sym      c_sameAs_fwd                  (sameAs enters IP from the premise itself)
+     eq-trans    c_sameAs_fwd                  (x = y = z; sameAs enters IP from a premise)
+     eq-rep-s    c_sameAs_fwd                  (s = s2; head predicate ?p is a body predicate)
+     eq-rep-p    c_sameAs_fwd                  (p = p2, so ?p2 is in IP because ?p is)
+     eq-rep-o    c_sameAs_fwd                  (o = o2; head predicate ?p is a body predicate)
      scm-eqc1 a  c_eqc_fwd, c_sco_bwd, C_SCO_IP
      scm-eqc1 b  c_eqc_fwd, c_sco_bwd, C_SCO_IP
      scm-eqp1 a  c_eqp_fwd, c_spo_bwd, C_SPO_IP
@@ -375,6 +379,14 @@ lemma s_prp_inv2: "owl_rl_interp I \<Longrightarrow> sat_rule I r_prp_inv2"
   by (auto simp: sat_rule_def r_prp_inv2_def PI_def dest: D_inv2 D_inv_IP1)
 lemma s_eq_sym: "owl_rl_interp I \<Longrightarrow> sat_rule I r_eq_sym"
   by (auto simp: sat_rule_def r_eq_sym_def PI_def dest: D_sameAs)
+lemma s_eq_trans: "owl_rl_interp I \<Longrightarrow> sat_rule I r_eq_trans"
+  by (auto simp: sat_rule_def r_eq_trans_def PI_def dest: D_sameAs)
+lemma s_eq_rep_s: "owl_rl_interp I \<Longrightarrow> sat_rule I r_eq_rep_s"
+  by (auto simp: sat_rule_def r_eq_rep_s_def PI_def dest: D_sameAs)
+lemma s_eq_rep_p: "owl_rl_interp I \<Longrightarrow> sat_rule I r_eq_rep_p"
+  by (auto simp: sat_rule_def r_eq_rep_p_def PI_def dest: D_sameAs)
+lemma s_eq_rep_o: "owl_rl_interp I \<Longrightarrow> sat_rule I r_eq_rep_o"
+  by (auto simp: sat_rule_def r_eq_rep_o_def PI_def dest: D_sameAs)
 lemma s_scm_eqc1a: "owl_rl_interp I \<Longrightarrow> sat_rule I r_scm_eqc1a"
   by (auto simp: sat_rule_def r_scm_eqc1a_def PI_def D_sco_IP dest: D_eqc_sub1)
 lemma s_scm_eqc1b: "owl_rl_interp I \<Longrightarrow> sat_rule I r_scm_eqc1b"
@@ -414,6 +426,7 @@ theorem builtin_table_sound:
   unfolding builtin_table_def
   by (simp add: s_rdfs2 s_rdfs3 s_rdfs5 s_rdfs7 s_rdfs9 s_rdfs11
       s_prp_trp s_prp_symp s_prp_inv1 s_prp_inv2 s_eq_sym
+      s_eq_trans s_eq_rep_s s_eq_rep_p s_eq_rep_o
       s_scm_eqc1a s_scm_eqc1b s_scm_eqp1a s_scm_eqp1b
       s_cls_svf1 s_cls_avf s_cls_hv1 s_cls_hv2
       s_scm_svf1 s_scm_svf2 s_scm_avf1 s_scm_avf2

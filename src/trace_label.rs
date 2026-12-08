@@ -86,7 +86,7 @@
 //!
 //! # What a label does NOT say
 //!
-//! `not_entailed` is bounded by the rule table. The engine evaluates 29 of OWL
+//! `not_entailed` is bounded by the rule table. The engine evaluates 33 of OWL
 //! 2 RL's 78 rules (`reason::RULES_EVALUATED`, counted by
 //! `tests/dlp_boundary_test.rs`), and RDF entailment is open-world, so
 //! `not_entailed` means "not derivable under this table" and never "false".
@@ -1249,7 +1249,7 @@ const FAMILIES_MEAN: &str =
      src/reason.rs";
 
 const BOUNDED_BY: &str =
-    "this engine evaluates 29 of OWL 2 RL's 78 rules and RDF entailment is open-world, so \
+    "this engine evaluates 33 of OWL 2 RL's 78 rules and RDF entailment is open-world, so \
      not_entailed means NOT DERIVABLE UNDER THIS TABLE and never false";
 
 fn build_report(

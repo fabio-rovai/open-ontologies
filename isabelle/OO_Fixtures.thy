@@ -42,6 +42,10 @@ definition f_builtin_rules :: "string list list" where
       [''prp-inv1'', ''2'', ''?p'', ''<http://www.w3.org/2002/07/owl#inverseOf>'', ''?q'', ''?x'', ''?p'', ''?y'', ''?y'', ''?q'', ''?x''],
       [''prp-inv2'', ''2'', ''?p'', ''<http://www.w3.org/2002/07/owl#inverseOf>'', ''?q'', ''?x'', ''?q'', ''?y'', ''?y'', ''?p'', ''?x''],
       [''eq-sym'', ''1'', ''?a'', ''<http://www.w3.org/2002/07/owl#sameAs>'', ''?b'', ''?b'', ''<http://www.w3.org/2002/07/owl#sameAs>'', ''?a''],
+      [''eq-trans'', ''2'', ''?x'', ''<http://www.w3.org/2002/07/owl#sameAs>'', ''?y'', ''?y'', ''<http://www.w3.org/2002/07/owl#sameAs>'', ''?z'', ''?x'', ''<http://www.w3.org/2002/07/owl#sameAs>'', ''?z''],
+      [''eq-rep-s'', ''2'', ''?s'', ''<http://www.w3.org/2002/07/owl#sameAs>'', ''?s2'', ''?s'', ''?p'', ''?o'', ''?s2'', ''?p'', ''?o''],
+      [''eq-rep-p'', ''2'', ''?p'', ''<http://www.w3.org/2002/07/owl#sameAs>'', ''?p2'', ''?s'', ''?p'', ''?o'', ''?s'', ''?p2'', ''?o''],
+      [''eq-rep-o'', ''2'', ''?o'', ''<http://www.w3.org/2002/07/owl#sameAs>'', ''?o2'', ''?s'', ''?p'', ''?o'', ''?s'', ''?p'', ''?o2''],
       [''scm-eqc1'', ''1'', ''?a'', ''<http://www.w3.org/2002/07/owl#equivalentClass>'', ''?b'', ''?a'', ''<http://www.w3.org/2000/01/rdf-schema#subClassOf>'', ''?b''],
       [''scm-eqc1'', ''1'', ''?a'', ''<http://www.w3.org/2002/07/owl#equivalentClass>'', ''?b'', ''?b'', ''<http://www.w3.org/2000/01/rdf-schema#subClassOf>'', ''?a''],
       [''scm-eqp1'', ''1'', ''?a'', ''<http://www.w3.org/2002/07/owl#equivalentProperty>'', ''?b'', ''?a'', ''<http://www.w3.org/2000/01/rdf-schema#subPropertyOf>'', ''?b''],
@@ -172,9 +176,12 @@ lemma fx_good_builtin:
   "run_check f_builtin_rules f_asserted f_good = Ok Entailed"
   by eval
 
-(* THE ASSUMPTION-INTO-FACT GUARD.  user_rules.tsv is builtin_rules.tsv plus one row
-   reading "every supplier is compliant".  The certificate is the SAME one, and it still
-   checks green -- but the verdict word changes, and with it which theorem applies. *)
+(* THE ASSUMPTION-INTO-FACT GUARD.  user_rules.tsv is a table that is not the built-in
+   one: the twenty-seven rows builtin_rules.tsv had before #454, plus one row reading
+   "every supplier is compliant".  Any table other than the built-in one earns the weaker
+   verdict, so the guard does not depend on which rows it shares with builtin_rules.tsv.
+   The certificate is the SAME one, and it still checks green -- but the verdict word
+   changes, and with it which theorem applies. *)
 lemma fx_good_user_rules_gets_the_weaker_verdict:
   "run_check f_user_rules f_asserted f_good = Ok EntailedUnderSuppliedRules"
   by eval

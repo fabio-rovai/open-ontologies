@@ -45,6 +45,13 @@ const OWL_SOURCE_INDIVIDUAL: &str = "<http://www.w3.org/2002/07/owl#sourceIndivi
 const OWL_ASSERTION_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#assertionProperty>";
 const OWL_TARGET_INDIVIDUAL: &str = "<http://www.w3.org/2002/07/owl#targetIndividual>";
 const OWL_TARGET_VALUE: &str = "<http://www.w3.org/2002/07/owl#targetValue>";
+// The list-shaped axioms (#454). Their members are an RDF list, read with the
+// `rdf:first`/`rdf:rest` ids above.
+const OWL_ALL_DISJOINT_CLASSES: &str = "<http://www.w3.org/2002/07/owl#AllDisjointClasses>";
+const OWL_ALL_DISJOINT_PROPERTIES: &str = "<http://www.w3.org/2002/07/owl#AllDisjointProperties>";
+const OWL_ALL_DIFFERENT: &str = "<http://www.w3.org/2002/07/owl#AllDifferent>";
+const OWL_MEMBERS: &str = "<http://www.w3.org/2002/07/owl#members>";
+const OWL_DISTINCT_MEMBERS: &str = "<http://www.w3.org/2002/07/owl#distinctMembers>";
 
 /// A triple over interned ids.
 type Fact = (u32, u32, u32);
@@ -188,14 +195,19 @@ struct Capture {
 // refutation naming any of the twelve is CHECKED rather than refused. It used to
 // carry one.
 //
+// **Fourteen of the seventeen are looked for.** Ten of the twelve the Lean
+// certifies, and since #454 the four list-shaped rules as well.
+//
 // The two numbers differ and the difference is not a defect. `cls-maxqc1` and
 // `cls-maxqc2` have a condition in the Lean and no detector here: the checker
 // would accept a refutation naming them, and this engine never writes one,
 // because nothing looks for them. The five that have no condition at all are
 // `cax-adc`, `prp-adp`, `eq-diff2` and `eq-diff3`, which state their members in
 // an RDF list that the step format cannot carry, and `dt-not-type`, which needs
-// a datatype value space this development does not have. The first four are NOT
-// IMPLEMENTED and the fifth is NOT EXPRESSIBLE.
+// a datatype value space this development does not have. The first four are
+// DETECTED and UNCERTIFIABLE: `find_clashes` reads the list and reports the
+// clash as this engine's finding, and no refutation file is written for it,
+// because no checker could accept one (#454). The fifth is NOT EXPRESSIBLE.
 //
 // A clash of a rule outside the twelve is still an engine opinion with nothing
 // behind it, still reported under a different word from the certified one, and
@@ -232,6 +244,20 @@ const CLASH_RULES_CERTIFIABLE: &[&str] = &[
     "cax-dw", "cls-com", "cls-nothing2", "eq-diff1", "prp-irp", "prp-asyp",
     "prp-pdw", "cls-maxc1", "prp-npa1", "prp-npa2",
 ];
+
+/// How many of the seventeen OWL 2 RL rules that conclude `false` the clash
+/// detector looks for, and how many it does not, as the words the reports
+/// print. Derived from [`CLASH_RULES_NOT_DETECTED`], so a sentence cannot
+/// drift from the detector it describes: "ten" outlived the change in four
+/// strings when #454 made it fourteen.
+pub fn clash_coverage_words() -> (&'static str, &'static str) {
+    const WORDS: [&str; 18] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+    ];
+    let not_detected = CLASH_RULES_NOT_DETECTED.len().min(17);
+    (WORDS[17 - not_detected], WORDS[not_detected])
+}
 
 fn clash_is_certifiable(rule: &str) -> bool {
     CLASH_RULES_CERTIFIABLE.contains(&rule)
@@ -278,14 +304,12 @@ fn clash_certifiable_here(c: &Clash, interner: &Interner) -> bool {
 /// rules that conclude `false` to arrive at the ten that ARE detected. That
 /// number is then derived from this file rather than typed a second time
 /// somewhere else, which is the only way two copies of a figure stay equal.
+///
+/// `cax-adc`, `prp-adp`, `eq-diff2` and `eq-diff3` left this list in #454: the
+/// detector reads the RDF list now. They are still not CERTIFIABLE, because the
+/// refutation step format cannot carry a list, so a clash of one is reported as
+/// this engine's finding and is written to no refutation file.
 pub const CLASH_RULES_NOT_DETECTED: &[(&str, &str)] = &[
-    ("cax-adc", "owl:AllDisjointClasses states its members in an RDF list, and this detector reads \
-                 no lists. The pairwise owl:disjointWith spelling of the same axiom IS detected."),
-    ("prp-adp", "owl:AllDisjointProperties states its members in an RDF list, and this detector \
-                 reads no lists. The pairwise owl:propertyDisjointWith spelling IS detected."),
-    ("eq-diff2", "owl:AllDifferent with owl:members is an RDF list. The pairwise owl:differentFrom \
-                  spelling IS detected, by eq-diff1."),
-    ("eq-diff3", "owl:AllDifferent with owl:distinctMembers is an RDF list, as above."),
     ("cls-maxqc1", "owl:maxQualifiedCardinality needs the qualifying owl:onClass and a type check \
                     on the value. NOT DETECTED HERE, though the Lean checker does hold a condition \
                     for it: a refutation naming it would be accepted, and this engine writes none \
@@ -299,8 +323,8 @@ pub const CLASH_RULES_NOT_DETECTED: &[(&str, &str)] = &[
 /// Every rule the forward-chaining fixpoint evaluates, with the profile that
 /// switches it on, spelled exactly as the `emit` call in this file spells it.
 ///
-/// **This is the rule table, written down.** Twenty-nine names, and the figure
-/// "29 of OWL 2 RL's 78 rules" that six other files repeat is this list's
+/// **This is the rule table, written down.** Thirty-three names, and the figure
+/// "33 of OWL 2 RL's 78 rules" that six other files repeat is this list's
 /// length rather than a number somebody typed. `src/dlp.rs` reads it to decide
 /// whether an axiom a user wrote is one the rule engine can actually see, and
 /// `the_evaluated_rule_list_is_the_rules_this_file_emits` in
@@ -315,7 +339,7 @@ pub const CLASH_RULES_NOT_DETECTED: &[(&str, &str)] = &[
 /// find it here.
 ///
 /// The profile matters and is not decoration: a run at `rdfs` evaluates SIX of
-/// these and a report that said 29 to such a run would be describing a table
+/// these and a report that said 33 to such a run would be describing a table
 /// the run never used.
 pub const RULES_EVALUATED: &[(&str, &str)] = &[
     ("rdfs2", "rdfs"),
@@ -325,6 +349,10 @@ pub const RULES_EVALUATED: &[(&str, &str)] = &[
     ("rdfs9", "rdfs"),
     ("rdfs11", "rdfs"),
     ("eq-sym", "owl-rl"),
+    ("eq-trans", "owl-rl"),
+    ("eq-rep-s", "owl-rl"),
+    ("eq-rep-p", "owl-rl"),
+    ("eq-rep-o", "owl-rl"),
     ("prp-inv1", "owl-rl"),
     ("prp-inv2", "owl-rl"),
     ("prp-symp", "owl-rl"),
@@ -367,6 +395,41 @@ struct ClashVocab {
     assertion_property: u32,
     target_individual: u32,
     target_value: u32,
+    rdf_first: u32,
+    rdf_rest: u32,
+    rdf_nil: u32,
+    all_disjoint_classes: u32,
+    all_disjoint_properties: u32,
+    all_different: u32,
+    members: u32,
+    distinct_members: u32,
+}
+
+/// The members of a well-formed RDF list, in order, with the `rdf:first` and
+/// `rdf:rest` triples that state them, as the W3C tables' `LIST[...]` premise.
+///
+/// `None` for a list that loops, that has a cell without exactly the
+/// `rdf:first`/`rdf:rest` the index holds, or that does not end in `rdf:nil`. A
+/// malformed list states no members, so it can support no clash.
+fn read_list(
+    head: u32,
+    first: &HashMap<u32, u32>,
+    rest: &HashMap<u32, u32>,
+    v: &ClashVocab,
+) -> Option<(Vec<u32>, Vec<Fact>)> {
+    let (mut items, mut cells, mut seen) = (Vec::new(), Vec::new(), HashSet::new());
+    let mut cur = head;
+    while cur != v.rdf_nil {
+        if !seen.insert(cur) {
+            return None;
+        }
+        let (&f, &r) = (first.get(&cur)?, rest.get(&cur)?);
+        items.push(f);
+        cells.push((cur, v.rdf_first, f));
+        cells.push((cur, v.rdf_rest, r));
+        cur = r;
+    }
+    Some((items, cells))
 }
 
 /// Zero, in whichever spelling the store hands back. Only the lexical form is
@@ -395,9 +458,23 @@ fn literal_is_zero(term: &str) -> bool {
 /// same refutation file byte for byte. `sorted` is `closure` in id order, the
 /// fixpoint's own sorted copy, and is what the indices are built from; the set
 /// answers membership.
+///
+/// `asserted` is the graph the fixpoint started from. An RDF list is SYNTAX,
+/// and the list-shaped axioms are read from it alone: the `rdf:first`,
+/// `rdf:rest`, `owl:members` and `owl:distinctMembers` triples and the node's
+/// `rdf:type owl:AllDisjointClasses | owl:AllDisjointProperties |
+/// owl:AllDifferent`. The closure is the wrong place to read them, because
+/// eq-rep-o concludes `cell rdf:first b` beside the asserted `cell rdf:first a`
+/// whenever `a owl:sameAs b`, and an index keeping one member per cell then
+/// reads a list nobody wrote: both cells of a pair of equal members read the
+/// same one and the clash is lost, or a member is replaced by its alias and the
+/// clash cites a cell that is not in the list. Everything the axiom is tested
+/// AGAINST (the types, the property values, the `owl:sameAs`) is read from the
+/// closure, as every other rule here reads it.
 fn find_clashes(
     closure: &HashSet<Fact>,
     sorted: &[Fact],
+    asserted: &HashSet<Fact>,
     interner: &Interner,
     v: &ClashVocab,
 ) -> Vec<Clash> {
@@ -447,6 +524,47 @@ fn find_clashes(
             npa_target_ind.insert(s, o);
         } else if p == v.target_value {
             npa_target_val.insert(s, o);
+        }
+    }
+
+    // The list-shaped axioms (#454): the nodes typed by each, their lists, and
+    // the list cells, every one of them from the ASSERTED triples (see the doc
+    // comment above). Single-valued maps, last one seen wins, as above: a cell
+    // its author gave two `rdf:first` values is malformed, and is read the same
+    // way on every run because the few triples that matter are sorted first.
+    let (mut adc, mut adp, mut alldiff): (Vec<u32>, Vec<u32>, Vec<u32>) = Default::default();
+    let mut members: HashMap<u32, u32> = HashMap::new();
+    let mut distinct_members: HashMap<u32, u32> = HashMap::new();
+    let mut first: HashMap<u32, u32> = HashMap::new();
+    let mut rest: HashMap<u32, u32> = HashMap::new();
+    let mut syntax: Vec<Fact> = asserted
+        .iter()
+        .copied()
+        .filter(|&(_, p, o)| {
+            [v.rdf_first, v.rdf_rest, v.members, v.distinct_members].contains(&p)
+                || (p == v.rdf_type
+                    && [v.all_disjoint_classes, v.all_disjoint_properties, v.all_different]
+                        .contains(&o))
+        })
+        .collect();
+    syntax.sort_unstable();
+    for (s, p, o) in syntax {
+        if p == v.rdf_type {
+            if o == v.all_disjoint_classes {
+                adc.push(s);
+            } else if o == v.all_disjoint_properties {
+                adp.push(s);
+            } else {
+                alldiff.push(s);
+            }
+        } else if p == v.rdf_first {
+            first.insert(s, o);
+        } else if p == v.rdf_rest {
+            rest.insert(s, o);
+        } else if p == v.members {
+            members.insert(s, o);
+        } else {
+            distinct_members.insert(s, o);
         }
     }
 
@@ -590,6 +708,87 @@ fn find_clashes(
                     (i, p, lt),
                 ],
             });
+        }
+    }
+
+    // The four list-shaped rules (#454). Each reads its members from an RDF
+    // list, so none can be certified: the refutation step format carries no
+    // list. They are reported as this engine's finding, one clash per
+    // unordered pair of members, with the premises in the W3C table's order:
+    // the axiom, its list, then the two triples that contradict it.
+    let axiom = |x: u32, ty: u32, via: u32, list: u32, cells: &[Fact]| {
+        let mut p = vec![(x, v.rdf_type, ty), (x, via, list)];
+        p.extend_from_slice(cells);
+        p
+    };
+    // cax-adc: T(?x, rdf:type, owl:AllDisjointClasses) T(?x, owl:members, ?list)
+    // LIST[?list, ?c1, ..., ?cn] T(?z, rdf:type, ?ci) T(?z, rdf:type, ?cj), i != j.
+    for &x in &adc {
+        let Some(&list) = members.get(&x) else { continue };
+        let Some((cs, cells)) = read_list(list, &first, &rest, v) else { continue };
+        for i in 0..cs.len() {
+            let Some(zs) = by_class.get(&cs[i]) else { continue };
+            for j in (i + 1)..cs.len() {
+                for &z in zs {
+                    if closure.contains(&(z, v.rdf_type, cs[j])) {
+                        let mut premises = axiom(x, v.all_disjoint_classes, v.members, list, &cells);
+                        premises.extend([(z, v.rdf_type, cs[i]), (z, v.rdf_type, cs[j])]);
+                        out.push(Clash { rule: "cax-adc", premises });
+                    }
+                }
+            }
+        }
+    }
+    // prp-adp: T(?x, rdf:type, owl:AllDisjointProperties) T(?x, owl:members, ?list)
+    // LIST[?list, ?p1, ..., ?pn] T(?u, ?pi, ?y) T(?u, ?pj, ?y), i != j.
+    if !adp.is_empty() {
+        let mut by_pred: HashMap<u32, Vec<(u32, u32)>> = HashMap::new();
+        for &(s, p, o) in sorted {
+            by_pred.entry(p).or_default().push((s, o));
+        }
+        for &x in &adp {
+            let Some(&list) = members.get(&x) else { continue };
+            let Some((ps, cells)) = read_list(list, &first, &rest, v) else { continue };
+            for i in 0..ps.len() {
+                let Some(uys) = by_pred.get(&ps[i]) else { continue };
+                for j in (i + 1)..ps.len() {
+                    for &(u, y) in uys {
+                        if closure.contains(&(u, ps[j], y)) {
+                            let mut premises =
+                                axiom(x, v.all_disjoint_properties, v.members, list, &cells);
+                            premises.extend([(u, ps[i], y), (u, ps[j], y)]);
+                            out.push(Clash { rule: "prp-adp", premises });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // eq-diff2 / eq-diff3: T(?x, rdf:type, owl:AllDifferent) T(?x, owl:members |
+    // owl:distinctMembers, ?list) LIST[?list, ?z1, ..., ?zn] T(?zi, owl:sameAs, ?zj),
+    // i != j. Either direction of the owl:sameAs triple is the clash.
+    for &x in &alldiff {
+        for (via, lists) in [(v.members, &members), (v.distinct_members, &distinct_members)] {
+            let Some(&list) = lists.get(&x) else { continue };
+            let Some((zs, cells)) = read_list(list, &first, &rest, v) else { continue };
+            for i in 0..zs.len() {
+                for j in (i + 1)..zs.len() {
+                    let same = [(zs[i], v.same_as, zs[j]), (zs[j], v.same_as, zs[i])]
+                        .into_iter()
+                        .find(|t| closure.contains(t));
+                    if let Some(t) = same {
+                        let mut premises = axiom(x, v.all_different, via, list, &cells);
+                        premises.push(t);
+                        // Spelled out, so the coverage scan of this function
+                        // sees both names (tests/clash_detector_coverage_test.rs).
+                        out.push(if via == v.members {
+                            Clash { rule: "eq-diff2", premises }
+                        } else {
+                            Clash { rule: "eq-diff3", premises }
+                        });
+                    }
+                }
+            }
         }
     }
 
@@ -1009,7 +1208,7 @@ fn push_triple_fields(out: &mut Vec<u8>, s: &str, p: &str, o: &str) -> Result<()
 // This is the single source. Each rule is a pattern over numbered variables,
 // in the order `lean/OOCert/Rules.lean` matches them, and the emitter computes
 // both the premise list AND the conclusion from it. A call site supplies the
-// BINDING and nothing else, so it has no order to get wrong: the twenty-seven
+// BINDING and nothing else, so it has no order to get wrong: the thirty-one
 // fixed-arity rules cannot drift from the checker by a mistake at the site.
 // `tests/lean_certificate_test.rs` still runs the real checker over the corpus,
 // and `tests/premise_order_test.rs` parses the arms out of `Rules.lean` and
@@ -1149,6 +1348,10 @@ pub enum Rl {
     PrpInv1,
     PrpInv2,
     EqSym,
+    EqTrans,
+    EqRepS,
+    EqRepP,
+    EqRepO,
     ScmEqc1Fwd,
     ScmEqc1Rev,
     ScmEqp1Fwd,
@@ -1174,6 +1377,7 @@ impl Rl {
     pub const ALL: &'static [Rl] = &[
         Rl::Rdfs2, Rl::Rdfs3, Rl::Rdfs5, Rl::Rdfs7, Rl::Rdfs9, Rl::Rdfs11,
         Rl::PrpTrp, Rl::PrpSymp, Rl::PrpInv1, Rl::PrpInv2, Rl::EqSym,
+        Rl::EqTrans, Rl::EqRepS, Rl::EqRepP, Rl::EqRepO,
         Rl::ScmEqc1Fwd, Rl::ScmEqc1Rev, Rl::ScmEqp1Fwd, Rl::ScmEqp1Rev,
         Rl::ClsSvf1, Rl::ClsAvf, Rl::ClsHv1, Rl::ClsHv2,
         Rl::ScmSvf1, Rl::ScmSvf2, Rl::ScmAvf1, Rl::ScmAvf2,
@@ -1210,6 +1414,14 @@ pub const BUILTIN_RULES: &[BuiltinRule] = &[
         body: &[[V0, INVERSE, V1], [V2, V1, V3]], head: [V3, V0, V2] },
     BuiltinRule { name: "eq-sym", vars: &["a", "b"],
         body: &[[V0, SAMEAS, V1]], head: [V1, SAMEAS, V0] },
+    BuiltinRule { name: "eq-trans", vars: &["x", "y", "z"],
+        body: &[[V0, SAMEAS, V1], [V1, SAMEAS, V2]], head: [V0, SAMEAS, V2] },
+    BuiltinRule { name: "eq-rep-s", vars: &["s", "s2", "p", "o"],
+        body: &[[V0, SAMEAS, V1], [V0, V2, V3]], head: [V1, V2, V3] },
+    BuiltinRule { name: "eq-rep-p", vars: &["p", "p2", "s", "o"],
+        body: &[[V0, SAMEAS, V1], [V2, V0, V3]], head: [V2, V1, V3] },
+    BuiltinRule { name: "eq-rep-o", vars: &["o", "o2", "s", "p"],
+        body: &[[V0, SAMEAS, V1], [V2, V3, V0]], head: [V2, V3, V1] },
     BuiltinRule { name: "scm-eqc1", vars: &["a", "b"],
         body: &[[V0, EQ_CLASS, V1]], head: [V0, SUBCLASS, V1] },
     BuiltinRule { name: "scm-eqc1", vars: &["a", "b"],
@@ -1401,7 +1613,8 @@ fn merge_sorted(all: &mut Vec<Fact>, mut added: Vec<Fact>) {
 /// Profiles:
 ///   "rdfs"       — RDFS rules (subclass, domain/range, subproperty)
 ///   "owl-rl"     — RDFS + core OWL-RL (transitive, symmetric, inverse,
-///                  sameAs, equivalentClass/Property) + the schema rules that
+///                  sameAs: symmetry, transitivity and replacement in each
+///                  position, equivalentClass/Property) + the schema rules that
 ///                  move a domain or a range along the class and property
 ///                  hierarchies (scm-dom1, scm-dom2, scm-rng1, scm-rng2)
 ///   "owl-rl-ext" — All above + someValuesFrom, allValuesFrom, hasValue,
@@ -1409,7 +1622,7 @@ fn merge_sorted(all: &mut Vec<Fact>, mut added: Vec<Fact>) {
 ///                  four rules that order two restrictions by their filler or
 ///                  by their property (scm-svf1, scm-svf2, scm-avf1, scm-avf2)
 ///
-/// Twenty-nine rule ids in all, every one of them with an arm in
+/// Thirty-three rule ids in all, every one of them with an arm in
 /// `lean/OOCert/Rules.lean` and a lemma in `lean/OOCert/Soundness.lean`. A rule
 /// the checker cannot prove sound is a rule this file does not run: that is the
 /// contract, and `tests/lean_certificate_test.rs` walks the whole corpus to
@@ -1424,12 +1637,15 @@ fn merge_sorted(all: &mut Vec<Fact>, mut added: Vec<Fact>) {
 ///     17,194 triples of no consequence added to a graph of 35,354. It would
 ///     also put a derivation into the empty-graph case that
 ///     `OOCert.not_everything_is_entailed` depends on staying empty.
-///   * The `eq-rep-s`, `eq-rep-p`, `eq-rep-o` family is sound and quadratic in
-///     the size of a `owl:sameAs` clique. Counted by SPARQL over every RDF file
-///     this repository tracks that parses and is under the size cap, the corpus
-///     contains ZERO `owl:sameAs` triples, so the cost is certain and the
-///     benefit here is nothing at all. Three files mention `sameAs` inside an
-///     `rdfs:comment` and none of them asserts one.
+///   * `eq-trans` and the `eq-rep-s`, `eq-rep-p`, `eq-rep-o` family used to be
+///     here, on the argument that they are quadratic in the size of a
+///     `owl:sameAs` clique and the corpus asserted no `owl:sameAs` at all, so
+///     the cost was certain and the benefit nothing. #454 was a user's graph
+///     that asserted one: `owl-rl` closed `a sameAs c, c sameAs b` without
+///     `a sameAs b` and missed the `cax-dw` clash an identity between members
+///     of two disjoint classes is. They are evaluated now. The cost is still
+///     quadratic in a clique, and it is paid only by a graph that states an
+///     identity: with no `owl:sameAs` triple the index they read is empty.
 ///   * `scm-cls`, `scm-op` and `scm-dp` are sound and emit reflexive trivia
 ///     (`c rdfs:subClassOf c`, `c owl:equivalentClass c`) of exactly the kind
 ///     the `a != b` guards elsewhere in this file exist to suppress.
@@ -1841,6 +2057,14 @@ impl Reasoner {
             assertion_property: interner.intern(OWL_ASSERTION_PROPERTY),
             target_individual: interner.intern(OWL_TARGET_INDIVIDUAL),
             target_value: interner.intern(OWL_TARGET_VALUE),
+            rdf_first,
+            rdf_rest,
+            rdf_nil,
+            all_disjoint_classes: interner.intern(OWL_ALL_DISJOINT_CLASSES),
+            all_disjoint_properties: interner.intern(OWL_ALL_DISJOINT_PROPERTIES),
+            all_different: interner.intern(OWL_ALL_DIFFERENT),
+            members: interner.intern(OWL_MEMBERS),
+            distinct_members: interner.intern(OWL_DISTINCT_MEMBERS),
         };
 
         // ── Fixpoint iteration ──────────────────────────────────────
@@ -2277,6 +2501,68 @@ impl Reasoner {
                 for &(s, p, o) in all.iter() {
                     if p == owl_sameas && !is_literal(o) {
                         emit(Fired::Bound(Rl::EqSym, &[s, o]));
+                    }
+                }
+
+                // eq-trans, eq-rep-s, eq-rep-p, eq-rep-o (#454): an identity
+                // is transitive, and every statement about one name holds of
+                // the other, in each position. Sound under the condition the
+                // checkers already state, that owl:sameAs relates only equal
+                // denotations (`OOCert.Conditions.same`), and paid for only by
+                // a graph that states an identity: with no owl:sameAs triple
+                // the index is empty and nothing below runs.
+                //
+                // Three exclusions, each one comparison, each the scope the
+                // rest of this file already keeps. No `x owl:sameAs x`: that is
+                // eq-ref's trivia, left out for the reason given in the rule
+                // table's docstring. No statement carried onto a literal
+                // SUBJECT (eq-rep-s) or a literal or blank PREDICATE
+                // (eq-rep-p), which no RDF serialisation can write; eq-sym
+                // keeps the same scope. A literal OBJECT is fine (eq-rep-o).
+                let mut same: HashMap<u32, Vec<u32>> = HashMap::new();
+                for &(s, p, o) in all.iter() {
+                    if p == owl_sameas && s != o {
+                        same.entry(s).or_default().push(o);
+                    }
+                }
+                if !same.is_empty() {
+                    let is_blank = |id: u32| interner.resolve(id).starts_with("_:");
+                    for (&x, ys) in &same {
+                        for &y in ys {
+                            if let Some(zs) = same.get(&y) {
+                                for &z in zs {
+                                    if x != z {
+                                        emit(Fired::Bound(Rl::EqTrans, &[x, y, z]));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    for &(s, p, o) in all.iter() {
+                        if let Some(s2s) = same.get(&s) {
+                            for &s2 in s2s {
+                                let reflexive = p == owl_sameas && s2 == o;
+                                if !is_literal(s2) && !reflexive {
+                                    emit(Fired::Bound(Rl::EqRepS, &[s, s2, p, o]));
+                                }
+                            }
+                        }
+                        if let Some(p2s) = same.get(&p) {
+                            for &p2 in p2s {
+                                let reflexive = p2 == owl_sameas && s == o;
+                                if !is_literal(p2) && !is_blank(p2) && !reflexive {
+                                    emit(Fired::Bound(Rl::EqRepP, &[p, p2, s, o]));
+                                }
+                            }
+                        }
+                        if let Some(o2s) = same.get(&o) {
+                            for &o2 in o2s {
+                                let reflexive = p == owl_sameas && s == o2;
+                                if !reflexive {
+                                    emit(Fired::Bound(Rl::EqRepO, &[o, o2, s, p]));
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -2829,7 +3115,7 @@ impl Reasoner {
         // The clash rules, looked for over the closure the fixpoint reached.
         // The key appears only when something was found, so a run over a graph
         // with no clash is byte for byte the run it always was.
-        let clashes = find_clashes(&triple_set, &all, &interner, &clash_vocab);
+        let clashes = find_clashes(&triple_set, &all, &original, &interner, &clash_vocab);
         if !clashes.is_empty() {
             let show = |t: &Fact| {
                 serde_json::json!([

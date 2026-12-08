@@ -702,18 +702,21 @@ fn the_report_cannot_tell_an_asserted_claim_from_a_laundered_one() {
 
 // Under `owl:sameAs` the two register entries are one entity holding two LEIs,
 // which a register with a one-LEI-per-entity rule forbids. SHACL counts value
-// nodes by term, so each node holds one and both conform. `lean/Shacl/Spec.lean`
-// states `maxCount` over term-distinct value nodes, so the verified evaluator
-// agrees, and it is right to: the Recommendation says nothing about
-// `owl:sameAs`.
+// nodes by term, so over the ASSERTED graph each node holds one and both
+// conform. `lean/Shacl/Spec.lean` states `maxCount` over term-distinct value
+// nodes, so the verified evaluator agrees, and it is right to: the
+// Recommendation says nothing about `owl:sameAs`.
 //
-// This is NOT filed as a working attack, and the reason is that no oracle in
-// this repository reports the merged cardinality either. `eq-rep-s`, `eq-rep-p`
-// and `eq-rep-o` are absent from `RULES_EVALUATED`, so `owl:sameAs` propagates
-// no triple, and `prp-fp` is absent too, so no functional-property clash is
-// looked for. The checkable statement is therefore about COVERAGE and not about
-// truth, and that is what this test asserts and where it stops. Calling it an
-// exploit would mean claiming a falsity that nothing here can demonstrate.
+// Until #454 this was filed as a coverage statement and not an attack, because
+// no oracle here reported the merged cardinality: `eq-rep-s`, `eq-rep-p` and
+// `eq-rep-o` were absent from `RULES_EVALUATED`, so `owl:sameAs` propagated no
+// triple. They run now. Reasoning under `owl-rl` carries each LEI across the
+// identity, and SHACL over the materialised closure reports both nodes over
+// their maximum, which is the flipped verdict this section said would follow.
+// `prp-fp` is still absent and still not on `CLASH_RULES_NOT_DETECTED`, so no
+// functional-property clash is looked for, and the reasoner reports no
+// inconsistency: the merged cardinality is visible to SHACL and not to the
+// clash detector.
 
 const NEITHER_DATA: &str = r#"
     ex:ent1 a ex:LegalEntity ; ex:lei "213800XJ1M4RSM3DQ21" .
@@ -722,37 +725,38 @@ const NEITHER_DATA: &str = r#"
 "#;
 
 #[test]
-fn owl_same_as_merges_a_cardinality_that_nothing_here_reports() {
+fn owl_same_as_merges_a_cardinality_that_shacl_sees_after_reasoning() {
     use open_ontologies::reason::{CLASH_RULES_NOT_DETECTED, RULES_EVALUATED};
 
+    // Over the asserted graph, term-distinct counting is the Recommendation.
     let store = loaded(&format!("{PREFIXES}{NEITHER_DATA}"));
     let gate = report(&store, &format!("{PREFIXES}{S2_SHAPES}"));
     assert_eq!(gate["conforms"], serde_json::json!(true));
     assert_eq!(gate["focus_nodes"], serde_json::json!(2));
 
     assert!(
-        !RULES_EVALUATED.iter().any(|(r, _)| r.starts_with("eq-rep")),
-        "if eq-rep is ever evaluated this fixture becomes a flipped verdict rather than a \
-         coverage statement, and the section above it has to be rewritten"
+        RULES_EVALUATED.iter().any(|(r, _)| *r == "eq-rep-s"),
+        "eq-rep-s carries each LEI across the identity; without it this test is the old \
+         coverage statement again"
     );
-    assert!(
-        !RULES_EVALUATED.iter().any(|(r, _)| *r == "prp-fp"),
-        "same for prp-fp"
-    );
+    assert!(!RULES_EVALUATED.iter().any(|(r, _)| *r == "prp-fp"), "prp-fp is still not run");
     assert!(
         !CLASH_RULES_NOT_DETECTED.iter().any(|(r, _)| *r == "prp-fp"),
         "prp-fp is not even on the list of clash rules this engine knows it does not look for, \
          which is the gap worth recording"
     );
 
-    // And so no tool here contradicts this data, which is why it is filed as a
-    // limitation rather than as an attack.
+    // Materialised under owl-rl, each entity carries both LEIs, and SHACL over
+    // the closure reports both over their maximum.
     let run: serde_json::Value =
-        serde_json::from_str(&Reasoner::run(&store, "owl-rl-ext", false).unwrap()).unwrap();
+        serde_json::from_str(&Reasoner::run(&store, "owl-rl", true).unwrap()).unwrap();
     assert!(
         run.get("inconsistency").is_none(),
-        "nothing in this repository refutes this graph: {run}"
+        "no clash rule here sees a functional-property violation: {run}"
     );
+    let merged = report(&store, &format!("{PREFIXES}{S2_SHAPES}"));
+    assert_eq!(merged["conforms"], serde_json::json!(false), "{merged}");
+    assert_eq!(merged["violation_count"], serde_json::json!(2), "{merged}");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

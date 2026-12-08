@@ -29,7 +29,7 @@ This is deliberately not a file-access integration. `mcp-obsidian` with the Loca
 }
 ```
 
-Authentication is mandatory and not configurable off. The HTTP router applies permissive CORS, so an unauthenticated listener on a fixed, documented port would be reachable cross-origin from any page in the user's browser. The bearer layer wraps `/api` and `/mcp` (only `/health` sits outside it), so the token closes that hole.
+Authentication is mandatory and not configurable off. The plugin calls the engine from Obsidian's own origin, and without a token `serve-http` accepts browser requests only from the Studio. With a token set, any origin may present it, and the bearer layer wraps `/api` and `/mcp` (only `/health` sits outside it), so every other page in the user's browser is still refused.
 
 ## Starter vocabulary
 
