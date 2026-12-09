@@ -92,6 +92,25 @@ impl ReadScope {
         matches!(self, ReadScope::AllGraphs)
     }
 
+    /// True when a quad in `graph_name` is one this scope reads.
+    ///
+    /// The same answer [`ReadScope::apply`] gives a query dataset, for callers
+    /// that have to filter the quads themselves — a temporary store built for
+    /// a `sh:sparql` constraint that reads `$shapesGraph`, say.
+    fn admits(&self, graph_name: &GraphName) -> bool {
+        match self {
+            ReadScope::AllGraphs => true,
+            ReadScope::Graphs {
+                default_graph,
+                named,
+            } => match graph_name {
+                GraphName::DefaultGraph => *default_graph,
+                GraphName::NamedNode(n) => named.iter().any(|g| g == n.as_str()),
+                GraphName::BlankNode(_) => false,
+            },
+        }
+    }
+
     /// Point a prepared query's dataset at exactly this scope.
     ///
     /// Both halves matter. `set_default_graph` is what an UNGUARDED pattern
@@ -126,6 +145,26 @@ impl ReadScope {
         }
         Ok(())
     }
+}
+
+/// The graph the truth-maintenance ledger lived in before it moved to a graph
+/// of its own. A store written by an older release can still hold it, so every
+/// reader hides the old name as well as [`tms::LEDGER_GRAPH`]. This list used
+/// to be written out three times — twice here and once in the SHACL
+/// validator, which hid the legacy name while [`GraphStore::hide_ledger`] did
+/// not — so the two partly-disagreeing policies are now one function.
+const LEGACY_LEDGER_GRAPH: &str = "https://open-ontologies.org/provenance#ledger";
+
+fn is_ledger_iri(iri: &str) -> bool {
+    iri == tms::LEDGER_GRAPH || iri == LEGACY_LEDGER_GRAPH
+}
+
+fn is_ledger_graph(graph_name: &GraphName) -> bool {
+    matches!(graph_name, GraphName::NamedNode(n) if is_ledger_iri(n.as_str()))
+}
+
+fn is_ledger_named_node(name: &NamedOrBlankNode) -> bool {
+    matches!(name, NamedOrBlankNode::NamedNode(n) if is_ledger_iri(n.as_str()))
 }
 
 /// Optional HTTP authentication for remote SPARQL endpoints.
@@ -384,7 +423,7 @@ impl GraphStore {
         let mut names = vec![GraphName::DefaultGraph];
         for name in self.store.named_graphs() {
             let name = name?;
-            if !matches!(&name, NamedOrBlankNode::NamedNode(n) if n.as_str() == tms::LEDGER_GRAPH) {
+            if !is_ledger_named_node(&name) {
                 names.push(name.into());
             }
         }
@@ -401,11 +440,20 @@ impl GraphStore {
         } else {
             self.store.named_graphs().collect::<Result<Vec<_>, _>>()?
         };
-        dataset.set_available_named_graphs(names.into_iter().filter(|n|
-            !matches!(n, NamedOrBlankNode::NamedNode(n) if n.as_str() == tms::LEDGER_GRAPH)).collect());
+        dataset.set_available_named_graphs(
+            names
+                .into_iter()
+                .filter(|n| !is_ledger_named_node(n))
+                .collect(),
+        );
         if let Some(names) = dataset.default_graph_graphs() {
-            dataset.set_default_graph(names.iter().filter(|n|
-                !matches!(n, GraphName::NamedNode(n) if n.as_str() == tms::LEDGER_GRAPH)).cloned().collect());
+            dataset.set_default_graph(
+                names
+                    .iter()
+                    .filter(|n| !is_ledger_graph(n))
+                    .cloned()
+                    .collect(),
+            );
         }
         Ok(())
     }
@@ -461,6 +509,28 @@ impl GraphStore {
             store,
             revision: Mutex::new(0),
         })
+    }
+
+    /// Every quad a scope admits, the truth-maintenance ledger excluded.
+    ///
+    /// This is the material a caller copies into a temporary store when it
+    /// needs a second graph beside the data — SHACL `$shapesGraph`, which adds
+    /// the shapes as a named graph. The quads alone do not carry the scope's
+    /// meaning: a temporary store has no query dataset, so an unguarded
+    /// pattern in it reads only its default graph and every named-graph triple
+    /// becomes invisible. The caller must run its queries through
+    /// [`sparql_select_scoped_on`](Self::sparql_select_scoped_on), which gives
+    /// the temporary store the same dataset the scope gives this one.
+    pub(crate) fn scoped_quads(&self, scope: &ReadScope) -> anyhow::Result<Vec<Quad>> {
+        let mut quads = Vec::new();
+        for quad in self.store.iter() {
+            let quad = quad?;
+            if !scope.admits(&quad.graph_name) || is_ledger_graph(&quad.graph_name) {
+                continue;
+            }
+            quads.push(quad);
+        }
+        Ok(quads)
     }
 
     pub fn triple_count(&self) -> usize {
@@ -913,10 +983,19 @@ impl GraphStore {
     /// Pre-binding is SPARQL substitution, the mechanism SHACL-SPARQL
     /// specifies for `$this` (section 5.3.2): the term is in scope everywhere
     /// in the query, inside `FILTER (NOT) EXISTS` and inside subqueries. A
-    /// `VALUES` join is not the same thing. A subquery is evaluated bottom-up
-    /// with no outer variable in scope, so a constraint wrapped that way ran
+    /// `VALUES` join is not the same thing — a subquery is evaluated bottom-up
+    /// with no outer variable in scope — so a constraint wrapped that way ran
     /// with `$this` unbound, asked whether ANY node matched, and one clean
     /// record hid every dirty one (#132).
+    ///
+    /// This is the path for a focus node that `VALUES` cannot name: a blank
+    /// node. The SHACL validator pre-binds an IRI focus node with a VALUES
+    /// join instead (a term in VALUES also reaches nested groups and `BIND`),
+    /// and refuses the constructs only substitution could reach — a sub-SELECT
+    /// that uses `$this`, MINUS, SERVICE, `VALUES` over `$this`, `AS ?this` —
+    /// rather than evaluate them with a different meaning (see
+    /// `prebinding_violation`). Both paths keep `$shapesGraph` pre-bound; only
+    /// the blank one substitutes.
     ///
     /// The query is parsed once; each term gets its own substitution and
     /// execution. The pre-bound variable is present in every returned row
@@ -1583,6 +1662,43 @@ impl GraphStore {
         })
     }
 
+    /// Give a prepared query the dataset a scope describes, plus named graphs
+    /// that exist only in the caller's store.
+    ///
+    /// `extra_named_graphs` are added to the AVAILABLE named graphs and never
+    /// to the default graph. That is the whole point of a copy: when the SHACL
+    /// validator moves the in-scope quads and the shapes graph into a
+    /// temporary store, `GRAPH $shapesGraph` must resolve and the shapes
+    /// triples must not leak into an unguarded data pattern.
+    fn apply_scope_to_dataset(
+        &self,
+        dataset: &mut oxigraph::sparql::QueryDatasetSpecification,
+        scope: &ReadScope,
+        extra_named_graphs: &[&str],
+    ) -> anyhow::Result<()> {
+        match scope {
+            ReadScope::AllGraphs => self.union_without_ledger(dataset)?,
+            ReadScope::Graphs { .. } => {
+                scope.apply(dataset)?;
+                self.hide_ledger(dataset)?;
+            }
+        }
+        if !extra_named_graphs.is_empty() {
+            let mut available: Vec<NamedOrBlankNode> = dataset
+                .available_named_graphs()
+                .map(|names| names.to_vec())
+                .unwrap_or_default();
+            for graph in extra_named_graphs {
+                let node = NamedOrBlankNode::NamedNode(NamedNode::new(*graph)?);
+                if !available.contains(&node) {
+                    available.push(node);
+                }
+            }
+            dataset.set_available_named_graphs(available);
+        }
+        Ok(())
+    }
+
     /// Run a SELECT over exactly the graphs a scope names.
     ///
     /// [`ReadScope::AllGraphs`] is [`sparql_select_union`](Self::sparql_select_union)
@@ -1595,32 +1711,87 @@ impl GraphStore {
     ///
     /// [`set_available_named_graphs`]: https://docs.rs/spareval
     pub fn sparql_select_scoped(&self, query: &str, scope: &ReadScope) -> anyhow::Result<String> {
-        match scope {
-            ReadScope::AllGraphs => self.sparql_select_union(query),
-            ReadScope::Graphs { .. } => {
-                let mut prepared = SparqlEvaluator::new().parse_query(query)?;
-                scope.apply(prepared.dataset_mut())?;
-                self.hide_ledger(prepared.dataset_mut())?;
-                Self::render(prepared.on_store(&self.store).execute()?)
-            }
-        }
+        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        self.apply_scope_to_dataset(prepared.dataset_mut(), scope, &[])?;
+        Self::render(prepared.on_store(&self.store).execute()?)
     }
 
-    /// Run an ASK over exactly the graphs a scope names, under the same
-    /// dataset and ledger rules as
-    /// [`sparql_select_scoped`](Self::sparql_select_scoped).
+    /// [`sparql_select_scoped`](Self::sparql_select_scoped) over a store the
+    /// caller fills, so the shapes graph can sit beside the data as a named
+    /// graph.
     ///
-    /// SHACL-SPARQL reads an ASK validator's `false` as a violation, so the
-    /// answer has to come from the scoped dataset and not from the raw store.
-    pub fn sparql_ask_scoped(&self, query: &str, scope: &ReadScope) -> anyhow::Result<bool> {
-        let store = &self.store;
+    /// The dataset is applied to `store` itself, not to [`GraphStore`], and
+    /// `extra_named_graphs` names graphs that store holds and the scope does
+    /// not — see [`apply_scope_to_dataset`](Self::apply_scope_to_dataset).
+    /// Running the same query on the copy WITHOUT this method reproduces the
+    /// defect it exists to close: an unguarded pattern reads only the copy's
+    /// default graph, the named-graph triples disappear, and a constraint over
+    /// them reports clean.
+    pub fn sparql_select_scoped_on(
+        &self,
+        store: &Store,
+        query: &str,
+        scope: &ReadScope,
+        extra_named_graphs: &[&str],
+    ) -> anyhow::Result<String> {
         let mut prepared = SparqlEvaluator::new().parse_query(query)?;
-        scope.apply(prepared.dataset_mut())?;
-        self.hide_ledger(prepared.dataset_mut())?;
+        self.apply_scope_to_dataset(prepared.dataset_mut(), scope, extra_named_graphs)?;
+        Self::render(prepared.on_store(store).execute()?)
+    }
+
+    /// The ASK counterpart of
+    /// [`sparql_select_scoped_on`](Self::sparql_select_scoped_on).
+    pub fn sparql_ask_scoped_on(
+        &self,
+        store: &Store,
+        query: &str,
+        scope: &ReadScope,
+        extra_named_graphs: &[&str],
+    ) -> anyhow::Result<bool> {
+        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        self.apply_scope_to_dataset(prepared.dataset_mut(), scope, extra_named_graphs)?;
         let QueryResults::Boolean(value) = prepared.on_store(store).execute()? else {
-            anyhow::bail!("a scoped ASK needs an ASK query");
+            anyhow::bail!("scoped ASK evaluation needs an ASK query");
         };
         Ok(value)
+    }
+
+    /// [`sparql_select_scoped_bound`](Self::sparql_select_scoped_bound) over a
+    /// caller-filled store, for the one focus node a `VALUES` clause cannot
+    /// name: a blank node.
+    pub fn sparql_select_scoped_on_bound(
+        &self,
+        store: &Store,
+        query: &str,
+        bindings: &[(String, Term)],
+        scope: &ReadScope,
+        extra_named_graphs: &[&str],
+    ) -> anyhow::Result<Vec<std::collections::HashMap<String, String>>> {
+        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        self.apply_scope_to_dataset(prepared.dataset_mut(), scope, extra_named_graphs)?;
+        for (var, term) in bindings {
+            prepared = prepared.substitute_variable(Variable::new(var)?, term.clone());
+        }
+        let QueryResults::Solutions(solutions) = prepared.on_store(store).execute()? else {
+            anyhow::bail!("pre-bound evaluation needs a SELECT query");
+        };
+        let vars: Vec<String> = solutions
+            .variables()
+            .iter()
+            .map(|v| v.as_str().to_string())
+            .collect();
+        let mut rows = Vec::new();
+        for solution in solutions {
+            let solution = solution?;
+            let mut row = std::collections::HashMap::new();
+            for v in &vars {
+                if let Some(t) = solution.get(v.as_str()) {
+                    row.insert(v.clone(), t.to_string());
+                }
+            }
+            rows.push(row);
+        }
+        Ok(rows)
     }
 
     /// [`sparql_select_union_prebound`](Self::sparql_select_union_prebound),
@@ -1632,14 +1803,9 @@ impl GraphStore {
         terms: &[Term],
         scope: &ReadScope,
     ) -> anyhow::Result<Vec<Vec<std::collections::HashMap<String, String>>>> {
-        if scope.is_all_graphs() {
-            // Match the non-prebound path: the union must exclude the ledger.
-            return self.sparql_select_union_prebound(query, var, terms);
-        }
         let store = &self.store;
         let mut prepared = SparqlEvaluator::new().parse_query(query)?;
-        scope.apply(prepared.dataset_mut())?;
-        self.hide_ledger(prepared.dataset_mut())?;
+        self.apply_scope_to_dataset(prepared.dataset_mut(), scope, &[])?;
         let variable = Variable::new(var)?;
         let mut out = Vec::with_capacity(terms.len());
         for term in terms {
@@ -1670,6 +1836,68 @@ impl GraphStore {
             out.push(rows);
         }
         Ok(out)
+    }
+
+    /// Run a SELECT once with several variables pre-bound to terms, over the
+    /// scoped dataset.
+    ///
+    /// SHACL-SPARQL custom constraint components bind the focus node (`$this`),
+    /// the value node (`$value`) and every parameter (`$lang`, `$test1`, …)
+    /// before the validator query runs. Pre-binding is substitution, so each
+    /// term is in scope inside `FILTER (NOT) EXISTS` and inside subqueries; a
+    /// `VALUES` join would not be, because it is evaluated bottom-up.
+    pub fn sparql_select_scoped_bound(
+        &self,
+        query: &str,
+        bindings: &[(String, Term)],
+        scope: &ReadScope,
+    ) -> anyhow::Result<Vec<std::collections::HashMap<String, String>>> {
+        let store = &self.store;
+        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        self.apply_scope_to_dataset(prepared.dataset_mut(), scope, &[])?;
+        for (var, term) in bindings {
+            prepared = prepared.substitute_variable(Variable::new(var)?, term.clone());
+        }
+        let QueryResults::Solutions(solutions) = prepared.on_store(store).execute()? else {
+            anyhow::bail!("pre-bound evaluation needs a SELECT query");
+        };
+        let vars: Vec<String> = solutions
+            .variables()
+            .iter()
+            .map(|v| v.as_str().to_string())
+            .collect();
+        let mut rows = Vec::new();
+        for solution in solutions {
+            let solution = solution?;
+            let mut row = std::collections::HashMap::new();
+            for v in &vars {
+                if let Some(t) = solution.get(v.as_str()) {
+                    row.insert(v.clone(), t.to_string());
+                }
+            }
+            rows.push(row);
+        }
+        Ok(rows)
+    }
+
+    /// Run an ASK with several variables pre-bound to terms, over the scoped
+    /// dataset. SHACL-SPARQL reads an ASK validator's `false` as a violation.
+    pub fn sparql_ask_scoped_bound(
+        &self,
+        query: &str,
+        bindings: &[(String, Term)],
+        scope: &ReadScope,
+    ) -> anyhow::Result<bool> {
+        let store = &self.store;
+        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        self.apply_scope_to_dataset(prepared.dataset_mut(), scope, &[])?;
+        for (var, term) in bindings {
+            prepared = prepared.substitute_variable(Variable::new(var)?, term.clone());
+        }
+        let QueryResults::Boolean(value) = prepared.on_store(store).execute()? else {
+            anyhow::bail!("pre-bound evaluation needs an ASK query");
+        };
+        Ok(value)
     }
 
     /// Read the store inside ONE transaction, so a concurrent write cannot be
@@ -2156,5 +2384,105 @@ mod publication_tests {
         );
         assert_eq!(g.reasoning_token().unwrap(), token);
         assert_eq!(g.triple_count(), 0);
+    }
+}
+
+/// The temporary-dataset path SHACL uses for `$shapesGraph` (review of PR #4,
+/// O2). The SHACL entry point cannot ask for a scope that excludes the default
+/// graph — `ScopeRequest` always includes it — so the composite case is pinned
+/// here, where a `ReadScope` can be built directly.
+#[cfg(test)]
+mod scoped_dataset_tests {
+    use super::*;
+    use oxigraph::sparql::SparqlEvaluator;
+    use std::sync::Arc;
+
+    const G1: &str = "http://ex.org/g1";
+
+    fn store_with_a_named_graph() -> Arc<GraphStore> {
+        let g = Arc::new(GraphStore::new());
+        g.load_content(
+            "@prefix ex: <http://ex.org/> .\n\
+             ex:g1 { ex:A ex:value 42 . }\n\
+             ex:defaultOnly ex:marker true .\n",
+            RdfFormat::TriG,
+        )
+        .expect("TriG parses");
+        g
+    }
+
+    #[test]
+    fn a_scope_without_the_default_graph_keeps_its_dataset() {
+        let g = store_with_a_named_graph();
+        let scope = ReadScope::Graphs {
+            default_graph: false,
+            named: vec![G1.to_string()],
+        };
+
+        // The copied material is exactly the scope's: the named-graph quad,
+        // and none of the default graph's.
+        let quads = g.scoped_quads(&scope).expect("scoped quads");
+        assert_eq!(quads.len(), 1);
+        assert_eq!(
+            quads[0].graph_name,
+            GraphName::NamedNode(NamedNode::new(G1).expect("a valid IRI"))
+        );
+
+        // A temporary store has no query dataset, so an unguarded pattern
+        // reads only its default graph and finds nothing. This is the false
+        // clean the old SHACL path produced: the quads were copied, the
+        // scope's meaning was not.
+        let temp = Store::new().expect("a temporary store");
+        for quad in &quads {
+            temp.insert(quad).expect("insert");
+        }
+        let query = "SELECT ?s WHERE { ?s <http://ex.org/value> 42 }";
+        let prepared = SparqlEvaluator::new().parse_query(query).expect("query parses");
+        let QueryResults::Solutions(solutions) = prepared.on_store(&temp).execute().expect("execute")
+        else {
+            panic!("SELECT");
+        };
+        assert_eq!(solutions.count(), 0);
+
+        // Given the scope's dataset, the same pattern sees the named graph.
+        let json = g
+            .sparql_select_scoped_on(&temp, query, &scope, &[])
+            .expect("scoped select");
+        assert!(json.contains("http://ex.org/A"), "{json}");
+
+        // An extra named graph (the shapes graph) resolves under GRAPH and
+        // stays out of the default union: a shapes triple must not leak into
+        // an unguarded data pattern.
+        let shapes_graph = NamedNode::new("urn:test:shapes").expect("a valid IRI");
+        let temp_with_shapes = Store::new().expect("a temporary store");
+        for quad in &quads {
+            temp_with_shapes.insert(quad).expect("insert");
+        }
+        temp_with_shapes
+            .insert(&Quad::new(
+                NamedNode::new("http://ex.org/Shape").expect("a valid IRI"),
+                NamedNode::new("http://ex.org/probe").expect("a valid IRI"),
+                Literal::new_simple_literal("yes"),
+                GraphName::NamedNode(shapes_graph.clone()),
+            ))
+            .expect("insert");
+        let in_graph = g
+            .sparql_select_scoped_on(
+                &temp_with_shapes,
+                "SELECT ?s WHERE { GRAPH <urn:test:shapes> { ?s ?p ?o } }",
+                &scope,
+                &["urn:test:shapes"],
+            )
+            .expect("scoped select");
+        assert!(in_graph.contains("http://ex.org/Shape"), "{in_graph}");
+        let not_in_union = g
+            .sparql_select_scoped_on(
+                &temp_with_shapes,
+                "SELECT ?s WHERE { ?s <http://ex.org/probe> ?o }",
+                &scope,
+                &["urn:test:shapes"],
+            )
+            .expect("scoped select");
+        assert!(!not_in_union.contains("http://ex.org/Shape"), "{not_in_union}");
     }
 }
