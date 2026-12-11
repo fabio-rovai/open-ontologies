@@ -4,83 +4,6 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
-### Fixed
-
-- **SHACL-SPARQL pre-binding is visible inside nested groups.**
-  `PreparedQuery::substitute_variable` only placed `$this` in the outer
-  solution, and a single `VALUES` at the outer group did not reach a nested
-  group's `FILTER bound($this)`. The `sh:sparql` path now adds a `VALUES`
-  clause to every group that mentions the pre-bound variable, for `$this` and
-  for `$shapesGraph`/`$currentShape`; `$shapesGraph` names a temporary graph
-  that carries the shapes triples next to the scoped data graph. The decision
-  is per focus node: an IRI focus node is pre-bound with `VALUES`, and a blank
-  focus node keeps the substitution path because a blank node cannot appear in
-  a `VALUES` clause.
-  `pre-binding-003`, `pre-binding-004`, `pre-binding-005` and
-  `shapesGraph-001` now PASS: the W3C suite moves from 80 PASS / 5 FAIL to
-  84 PASS / 1 FAIL.
-
-  Limits of `sh:sparql` pre-binding after this change: a blank-node focus node
-  is pre-bound by substitution, not by `VALUES`; `$currentShape` with a
-  blank-node *shape* is not handled (the shape node is only pre-bound as an
-  IRI, and the suite does not exercise it); and `unsupported-sparql-002` — a
-  forbidden `VALUES ?any { true }` that should report `sht:Failure` instead of
-  being evaluated — remains the suite's one FAIL, in the unsupported-SPARQL
-  group this change does not address.
-
-- **SHACL-SPARQL no longer answers `conforms: true` over data it did not
-  read.** Three paths in the pre-binding work above could report a false
-  clean. The temporary store that carries the shapes graph copied the scope's
-  quads but never the scope's query dataset, so an unguarded pattern in it
-  read only its default graph and data held in a named graph (a TriG or
-  N-Quads source, or a temporal snapshot) disappeared; the store is now built
-  once per constraint from `GraphStore::scoped_quads` and evaluated through
-  `GraphStore::sparql_select_scoped_on`, which applies the `ReadScope` dataset
-  to it and adds the shapes graph as an AVAILABLE named graph only — never to
-  the default union, so shapes triples cannot leak into a data pattern. The
-  group scanner treated every `<` as the start of an IRI reference, so a
-  comparison such as `FILTER (?o < 5)` swallowed the rest of the group,
-  `VALUES ?this` was never injected, and a query that named `$this` only in a
-  filter returned no rows; `<` is now an IRI only when a well-formed IRIREF
-  follows. And a single blank node in a shape's focus set sent every focus
-  node down the substitution path, where `$shapesGraph` was never built;
-  routing is now per focus node. A result row always carries the focus node,
-  so `{$this}` in `sh:message` expands even when the WHERE clause never names
-  it. The scanner, brace matcher and variable detector now share one lexer, so
-  `?this` and `$this` — one variable in SPARQL — are both recognised, and a
-  name inside a string, IRI or comment is not.
-
-- **SHACL-SPARQL custom constraint components are evaluated.** A component is
-  any `rdfs:subClassOf* sh:ConstraintComponent`; its `sh:parameter` paths name
-  the variables (`ex:lang` becomes `$lang`), and `sh:optional true` makes a
-  parameter optional. A node shape's `sh:validator` ASK runs once per focus
-  node and a false answer is a violation; a property shape's
-  `sh:propertyValidator` SELECT runs once per focus node and every row is a
-  result with `$this` as the focus, `$PATH` substituted through the parsed
-  query, and `?value` as the value. `optional-001`,
-  `propertyValidator-select-001` and `validator-001` now PASS, so the
-  12-case `sparql/component` group moves from 77 PASS / 9 FAIL to 80 PASS /
-  5 FAIL. The whole-stack column is FAIL 11 → 5 and UNDETERMINED 34 → 35,
-  because `sparql/pre-binding/unsupported-sparql-006` is now correctly
-  undetermined rather than a wrong FAIL answer. The pass walks a target
-  shape's direct `sh:property` shapes only: a custom component on a nested
-  property shape (depth ≥ 2) is still not evaluated, and that is now recorded
-  in `skipped_constraints` — naming the parameter — instead of passing
-  silently.
-
-- **SHACL: a property shape's nested `sh:property` is evaluated, not silently
-  skipped.** `core/property/property-001` and
-  `core/validation-reports/shared` answered `conforms: true` with an empty
-  `skipped_constraints` because the property loop never walked a property
-  shape's own `sh:property`. The nested shape's value nodes are now its focus
-  nodes, and nested `sh:class` results carry the nested shape's focus, path,
-  value and source shape (preserving the W3C multiset: two root nodes that
-  reach the same value produce two results). Any other nested constraint is
-  named in `skipped_constraints` and forces `conforms: null`, and a chain
-  deeper than 8 is recorded rather than followed. On the W3C SHACL suite this
-  moves 75 PASS / 11 FAIL to 77 PASS / 9 FAIL; the remaining 9 failures are
-  the custom-component, pre-binding and unsupported-SPARQL groups.
-
 ### Added
 
 - **`onto_marketplace` can search and install versioned releases from
@@ -435,15 +358,97 @@ All notable changes to Open Ontologies are documented here.
   foreign Host. Reported privately by security researchers at Johns Hopkins
   University.
 
+- **The dependencies clear the four advisories the daily audit reported.**
+  calamine 0.39 (RUSTSEC-2026-0628: a crafted `.xls`, `.xlsb` or `.ods`
+  file made the spreadsheet reader panic or allocate without bound),
+  serde_json 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and url 2.5.9
+  (RUSTSEC-2026-0592). `ingest` reads XLSX through calamine.
+
 ### Fixed
 
-- Lite SHACL, vocabulary checks, stats and lint now include named graphs.
+- **SHACL-SPARQL pre-binding is visible inside nested groups.**
+  `PreparedQuery::substitute_variable` only placed `$this` in the outer
+  solution, and a single `VALUES` at the outer group did not reach a nested
+  group's `FILTER bound($this)`. The `sh:sparql` path now adds a `VALUES`
+  clause to every group that mentions the pre-bound variable, for `$this` and
+  for `$shapesGraph`/`$currentShape`; `$shapesGraph` names a temporary graph
+  that carries the shapes triples next to the scoped data graph. The decision
+  is per focus node: an IRI focus node is pre-bound with `VALUES`, and a blank
+  focus node keeps the substitution path because a blank node cannot appear in
+  a `VALUES` clause.
+  `pre-binding-003`, `pre-binding-004`, `pre-binding-005` and
+  `shapesGraph-001` now PASS: the W3C suite moves from 80 PASS / 5 FAIL to
+  84 PASS / 1 FAIL.
+
+  Limits of `sh:sparql` pre-binding after this change: a blank-node focus node
+  is pre-bound by substitution, not by `VALUES`; `$currentShape` with a
+  blank-node *shape* is not handled (the shape node is only pre-bound as an
+  IRI, and the suite does not exercise it); and `unsupported-sparql-002` — a
+  forbidden `VALUES ?any { true }` that should report `sht:Failure` instead of
+  being evaluated — remains the suite's one FAIL, in the unsupported-SPARQL
+  group this change does not address.
+
+- **SHACL-SPARQL no longer answers `conforms: true` over data it did not
+  read.** Three paths in the pre-binding work above could report a false
+  clean. The temporary store that carries the shapes graph copied the scope's
+  quads but never the scope's query dataset, so an unguarded pattern in it
+  read only its default graph and data held in a named graph (a TriG or
+  N-Quads source, or a temporal snapshot) disappeared; the store is now built
+  once per constraint from `GraphStore::scoped_quads` and evaluated through
+  `GraphStore::sparql_select_scoped_on`, which applies the `ReadScope` dataset
+  to it and adds the shapes graph as an AVAILABLE named graph only — never to
+  the default union, so shapes triples cannot leak into a data pattern. The
+  group scanner treated every `<` as the start of an IRI reference, so a
+  comparison such as `FILTER (?o < 5)` swallowed the rest of the group,
+  `VALUES ?this` was never injected, and a query that named `$this` only in a
+  filter returned no rows; `<` is now an IRI only when a well-formed IRIREF
+  follows. And a single blank node in a shape's focus set sent every focus
+  node down the substitution path, where `$shapesGraph` was never built;
+  routing is now per focus node. A result row always carries the focus node,
+  so `{$this}` in `sh:message` expands even when the WHERE clause never names
+  it. The scanner, brace matcher and variable detector now share one lexer, so
+  `?this` and `$this` — one variable in SPARQL — are both recognised, and a
+  name inside a string, IRI or comment is not.
+
+- **SHACL-SPARQL custom constraint components are evaluated.** A component is
+  any `rdfs:subClassOf* sh:ConstraintComponent`; its `sh:parameter` paths name
+  the variables (`ex:lang` becomes `$lang`), and `sh:optional true` makes a
+  parameter optional. A node shape's `sh:validator` ASK runs once per focus
+  node and a false answer is a violation; a property shape's
+  `sh:propertyValidator` SELECT runs once per focus node and every row is a
+  result with `$this` as the focus, `$PATH` substituted through the parsed
+  query, and `?value` as the value. `optional-001`,
+  `propertyValidator-select-001` and `validator-001` now PASS, so the
+  12-case `sparql/component` group moves from 77 PASS / 9 FAIL to 80 PASS /
+  5 FAIL. The whole-stack column is FAIL 11 → 5 and UNDETERMINED 34 → 35,
+  because `sparql/pre-binding/unsupported-sparql-006` is now correctly
+  undetermined rather than a wrong FAIL answer. The pass walks a target
+  shape's direct `sh:property` shapes only: a custom component on a nested
+  property shape (depth ≥ 2) is still not evaluated, and that is now recorded
+  in `skipped_constraints` — naming the parameter — instead of passing
+  silently.
+
+- **SHACL: a property shape's nested `sh:property` is evaluated, not silently
+  skipped.** `core/property/property-001` and
+  `core/validation-reports/shared` answered `conforms: true` with an empty
+  `skipped_constraints` because the property loop never walked a property
+  shape's own `sh:property`. The nested shape's value nodes are now its focus
+  nodes, and nested `sh:class` results carry the nested shape's focus, path,
+  value and source shape (preserving the W3C multiset: two root nodes that
+  reach the same value produce two results). Any other nested constraint is
+  named in `skipped_constraints` and forces `conforms: null`, and a chain
+  deeper than 8 is recorded rather than followed. On the W3C SHACL suite this
+  moves 75 PASS / 11 FAIL to 77 PASS / 9 FAIL; the remaining 9 failures are
+  the custom-component, pre-binding and unsupported-SPARQL groups.
+
+- Lite SHACL, vocabulary checks, stats and lint now include named graphs
+  (#475).
 
 - The `--storage-mode` flag takes precedence over
-  `OPEN_ONTOLOGIES_STORAGE_MODE` in both server modes.
+  `OPEN_ONTOLOGIES_STORAGE_MODE` in both server modes (#476).
 
 - File-backed MCP loads now inherit the server auto-refresh setting when
-  the load does not specify an override.
+  the load does not specify an override (#477).
 
 - **A built Studio app starts its engine on a machine other than the one that
   built it** (#463). The app looked for the engine only at paths fixed at

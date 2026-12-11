@@ -306,7 +306,7 @@ claude mcp add --transport stdio open-ontologies -- open-ontologies serve
 }
 ```
 
-重启 Claude Desktop后，就能使用 `onto_*` 工具了。Cursor、Windsurf、Zed 和 VS Code 的配置方法见 [docs/quickstart.md](docs/quickstart.md)。
+重启 Claude Desktop 后，就能使用 `onto_*` 工具了。Cursor、Windsurf、Zed 和 VS Code 的配置方法见 [docs/quickstart.md](docs/quickstart.md)。
 
 ## Star 历史
 
