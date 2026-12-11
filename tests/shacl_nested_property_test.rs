@@ -183,3 +183,50 @@ fn a_chain_deeper_than_the_bound_is_recorded() {
         "the bound must be recorded with its reason: {r}"
     );
 }
+
+/// A property shape that reaches itself through `sh:property` is recursive,
+/// and SHACL leaves recursive shapes to the implementation. The pass used to
+/// follow the self-reference to the depth bound, evaluating every level on the
+/// way: in review a self-referencing `ex:knows` shape over 1,000 people with
+/// five edges each took 145 s in a release build, only to answer
+/// `conforms: null` for the depth bound. The repeat is now recognised where it
+/// occurs and recorded as recursion, before any level below it runs.
+#[test]
+fn a_recursive_nested_shape_is_recorded_where_it_repeats() {
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:PersonShape a sh:NodeShape ;
+  sh:targetClass ex:Person ;
+  sh:property ex:Knows .
+ex:Knows sh:path ex:knows ;
+  sh:class ex:Person ;
+  sh:property ex:Knows .
+"#;
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:a a ex:Person ; ex:knows ex:b .
+ex:b a ex:Person ; ex:knows ex:c .
+ex:c a ex:Person ; ex:knows ex:a .
+"#;
+
+    let r = validate("recursive", data, shapes);
+    assert!(
+        r["conforms"].is_null(),
+        "a recursive shape is not evaluated, so the verdict is undetermined: {r}"
+    );
+    let reasons: Vec<&str> = r["skipped_constraints"]
+        .as_array()
+        .expect("skipped_constraints array")
+        .iter()
+        .filter_map(|s| s["reason"].as_str())
+        .collect();
+    assert!(
+        reasons.iter().any(|m| m.contains("recursive shape")),
+        "the recursion must be recorded by name: {r}"
+    );
+    assert!(
+        !reasons.iter().any(|m| m.contains("deeper than")),
+        "the pass must stop at the repeat, not walk on to the depth bound: {r}"
+    );
+}

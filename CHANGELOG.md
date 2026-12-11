@@ -381,12 +381,29 @@ All notable changes to Open Ontologies are documented here.
   84 PASS / 1 FAIL.
 
   Limits of `sh:sparql` pre-binding after this change: a blank-node focus node
-  is pre-bound by substitution, not by `VALUES`; `$currentShape` with a
-  blank-node *shape* is not handled (the shape node is only pre-bound as an
-  IRI, and the suite does not exercise it); and `unsupported-sparql-002` — a
+  is pre-bound by substitution, not by `VALUES`, so a nested group evaluated
+  on its own sees `$this` unbound and such a constraint can pass a blank focus
+  node (#495); `$currentShape` with a blank-node *shape* is not handled (the
+  shape node is only pre-bound as an IRI, and the suite does not exercise it;
+  #497); and `unsupported-sparql-002` — a
   forbidden `VALUES ?any { true }` that should report `sht:Failure` instead of
   being evaluated — remains the suite's one FAIL, in the unsupported-SPARQL
   group this change does not address.
+
+- **Five defects in the SHACL work above, found in review before release.**
+  A custom component's parameters were bound at the query's first brace only,
+  so a `FILTER` on `$lo` or `$hi` inside a `UNION` branch saw them unbound and
+  the run answered `conforms: true` over out-of-range values; they now reach
+  every group that names them. An apostrophe inside an IRI reference
+  (`<http://ex.org/o'brien>`) ended the IRI, the rest of the query read as a
+  string, and no `VALUES ?this` was injected, so a `FILTER NOT EXISTS`
+  constraint passed a violating node. `MINUS` after a `<` comparison was not
+  refused, and with `$this` injected it removed the focus node's own solution.
+  A group opening with a multi-byte character (`{ ?名前 ...`) panicked: the CLI
+  exited 101 and a `serve` tool call never answered. And a property shape that
+  reaches itself through `sh:property` was followed to the depth bound, which
+  took 145 s on 1,000 nodes; it is now recorded as a recursive shape where it
+  repeats.
 
 - **SHACL-SPARQL no longer answers `conforms: true` over data it did not
   read.** Three paths in the pre-binding work above could report a false

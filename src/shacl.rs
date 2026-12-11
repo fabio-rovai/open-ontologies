@@ -2164,6 +2164,7 @@ impl ShaclValidator {
                         child,
                         &child_focus,
                         1,
+                        &mut vec![prop_term.clone()],
                         &mut violations,
                         &mut skipped,
                         &mut path_forms,
@@ -2438,9 +2439,12 @@ impl ShaclValidator {
                 // A blank focus node cannot be written into a VALUES clause, so
                 // it is substituted into the query instead
                 // (`PreparedQuery::substitute_variable`). Both mechanisms run
-                // on the same store and under the same query dataset, so a
-                // constraint does not change meaning because its focus happens
-                // to be blank.
+                // on the same store and under the same query dataset, but they
+                // do not reach the same places: substitution binds the outer
+                // solution only, so a nested group that is evaluated on its own
+                // (`{ FILTER(bound($this)) }`) sees `$this` unbound for a blank
+                // focus and bound for an IRI one. That is #495, and until it is
+                // fixed a blank focus can pass such a constraint.
                 //
                 // `$shapesGraph` and `$currentShape` are pre-bound in the same
                 // groups, and the shapes triples are loaded into one named
@@ -5709,10 +5713,24 @@ fn validate_nested_core_property_shape(
     shape_term: &str,
     focus_pattern: &str,
     depth: usize,
+    chain: &mut Vec<String>,
     violations: &mut Vec<serde_json::Value>,
     skipped: &mut Vec<serde_json::Value>,
     path_forms: &mut HashMap<String, serde_json::Value>,
 ) -> anyhow::Result<()> {
+    // A shape that reaches itself through `sh:property` is a recursive shape,
+    // whose meaning SHACL leaves to the implementation. Following it to the
+    // depth cap reached the same skip, but only after evaluating every level,
+    // and each level wraps the one above in another subquery over the
+    // (root, focus) pairs: a self-referencing `ex:knows` shape over 1,000
+    // people took 145 s in a release build to answer `conforms: null`.
+    if chain.iter().any(|seen| seen == shape_term) {
+        skipped.push(serde_json::json!({
+            "shape": strip_angle_brackets(shape_term),
+            "reason": "nested sh:property chain reaches this shape again (a recursive shape); recursive shapes are not evaluated",
+        }));
+        return Ok(());
+    }
     if depth > MAX_NESTED_PROPERTY_DEPTH {
         skipped.push(serde_json::json!({
             "shape": strip_angle_brackets(shape_term),
@@ -5956,6 +5974,7 @@ fn validate_nested_core_property_shape(
         "shape",
         &shape_node,
     )?;
+    chain.push(shape_term.to_string());
     for child_row in &children {
         let Some(child) = child_row.get("child") else {
             continue;
@@ -5979,11 +5998,13 @@ fn validate_nested_core_property_shape(
             child,
             &child_pattern,
             depth + 1,
+            chain,
             violations,
             skipped,
             path_forms,
         )?;
     }
+    chain.pop();
     Ok(())
 }
 
