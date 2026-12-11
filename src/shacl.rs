@@ -4188,41 +4188,26 @@ fn count_focus_nodes(
 /// the name is unactionable.
 fn prebinding_violation(query: &str, vars: &[&str]) -> Option<String> {
     // Blank out anything a keyword could hide inside, keeping the length so
-    // that word boundaries still line up.
+    // that word boundaries still line up. Comments, strings and IRI
+    // references are recognised by the same `data_token_end` the pre-binding
+    // scanner uses. This copy used to take every `<` for the start of an IRI
+    // and blank everything up to the next `>`, so after a comparison such as
+    // `FILTER (?a < 18)` the rest of the query was invisible here: a MINUS,
+    // a sub-SELECT or a `VALUES ?this` that follows was never refused and ran
+    // with the VALUES-join meaning instead (review of the #493 stack).
     let mut scrubbed = String::with_capacity(query.len());
-    let mut chars = query.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' | '\'' => {
-                scrubbed.push(' ');
-                let quote = c;
-                for d in chars.by_ref() {
-                    scrubbed.push(if d == '\n' { '\n' } else { ' ' });
-                    if d == quote {
-                        break;
-                    }
-                }
+    let mut i = 0;
+    while i < query.len() {
+        if let Some(end) = data_token_end(query, i) {
+            for d in query[i..end].chars() {
+                scrubbed.push(if d == '\n' { '\n' } else { ' ' });
             }
-            '<' => {
-                scrubbed.push(' ');
-                for d in chars.by_ref() {
-                    scrubbed.push(' ');
-                    if d == '>' {
-                        break;
-                    }
-                }
-            }
-            '#' => {
-                scrubbed.push(' ');
-                for d in chars.by_ref() {
-                    scrubbed.push(if d == '\n' { '\n' } else { ' ' });
-                    if d == '\n' {
-                        break;
-                    }
-                }
-            }
-            other => scrubbed.push(other),
+            i = end;
+            continue;
         }
+        let c = query[i..].chars().next().expect("i is a char boundary");
+        scrubbed.push(c);
+        i += c.len_utf8();
     }
     let upper = scrubbed.to_ascii_uppercase();
     let has_word = |w: &str| -> bool {

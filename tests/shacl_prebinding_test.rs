@@ -446,3 +446,45 @@ ex:TeamShape a sh:NodeShape ;
     assert_eq!(report["conforms"], false, "{report}");
     assert_eq!(focus_nodes(&report), vec!["http://ex.org/bad".to_string()]);
 }
+
+/// SHACL Appendix A forbids MINUS in a pre-bound query, and the validator
+/// refuses it. The refusal scan blanked every `<` up to the next `>` as if it
+/// began an IRI, so after the comparison `?a < 18` (no `>` follows) the MINUS
+/// was invisible to it: the query ran, the VALUES-injected `$this` made the
+/// MINUS remove the focus node's only solution, and the run answered
+/// `conforms: true` instead of refusing. Written with `>` the same query was
+/// refused, so the verdict depended on which way a comparison pointed.
+#[test]
+fn minus_after_a_less_than_comparison_is_still_refused() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:x ex:age 17 ; ex:exempt true .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:MinorShape a sh:NodeShape ;
+  sh:targetNode ex:x ;
+  sh:sparql [
+    sh:message "minor" ;
+    sh:select """
+      SELECT $this
+      WHERE {
+        $this <http://ex.org/age> ?a .
+        FILTER (?a < 18)
+        MINUS { $this <http://ex.org/exempt> true }
+      }""" ;
+  ] .
+"#;
+    let report = validate("minus-after-less-than", data, shapes);
+    assert!(report["conforms"].is_null(), "MINUS must be refused: {report}");
+    let skipped = report["skipped_constraints"]
+        .as_array()
+        .expect("skipped_constraints array");
+    assert!(
+        skipped
+            .iter()
+            .any(|s| s["reason"].as_str().is_some_and(|r| r.contains("MINUS"))),
+        "the refusal names MINUS: {report}"
+    );
+}
