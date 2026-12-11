@@ -3,12 +3,12 @@
   "suite_commit": "94d8bc2bd4fc4fdc6f2964d1ec4a892329e05f06",
   "counts": {
     "total": 120,
-    "pass": 75,
-    "fail": 11,
+    "pass": 77,
+    "fail": 9,
     "undetermined": 34,
     "error": 0
   },
-  "partial_compliance": 75,
+  "partial_compliance": 77,
   "outcomes": {
     "core/complex/personexample": "UNDETERMINED",
     "core/complex/shacl-shacl": "UNDETERMINED",
@@ -94,7 +94,7 @@
     "core/property/or-datatypes-001": "PASS",
     "core/property/pattern-001": "PASS",
     "core/property/pattern-002": "UNDETERMINED",
-    "core/property/property-001": "FAIL",
+    "core/property/property-001": "PASS",
     "core/property/qualifiedMinCountDisjoint-001": "UNDETERMINED",
     "core/property/qualifiedValueShape-001": "UNDETERMINED",
     "core/property/qualifiedValueShapesDisjoint-001": "UNDETERMINED",
@@ -107,7 +107,7 @@
     "core/targets/targetObjectsOf-001": "PASS",
     "core/targets/targetSubjectsOf-001": "PASS",
     "core/targets/targetSubjectsOf-002": "PASS",
-    "core/validation-reports/shared": "FAIL",
+    "core/validation-reports/shared": "PASS",
     "sparql/component/optional-001": "FAIL",
     "sparql/component/propertyValidator-select-001": "FAIL",
     "sparql/component/validator-001": "FAIL",
@@ -134,8 +134,8 @@
   "full_tuple": {
     "counts": {
       "total": 120,
-      "pass": 75,
-      "fail": 11,
+      "pass": 77,
+      "fail": 9,
       "undetermined": 34,
       "error": 0
     },
@@ -224,7 +224,7 @@
       "core/property/or-datatypes-001": "PASS",
       "core/property/pattern-001": "PASS",
       "core/property/pattern-002": "UNDETERMINED",
-      "core/property/property-001": "FAIL",
+      "core/property/property-001": "PASS",
       "core/property/qualifiedMinCountDisjoint-001": "UNDETERMINED",
       "core/property/qualifiedValueShape-001": "UNDETERMINED",
       "core/property/qualifiedValueShapesDisjoint-001": "UNDETERMINED",
@@ -237,7 +237,7 @@
       "core/targets/targetObjectsOf-001": "PASS",
       "core/targets/targetSubjectsOf-001": "PASS",
       "core/targets/targetSubjectsOf-002": "PASS",
-      "core/validation-reports/shared": "FAIL",
+      "core/validation-reports/shared": "PASS",
       "sparql/component/optional-001": "FAIL",
       "sparql/component/propertyValidator-select-001": "FAIL",
       "sparql/component/validator-001": "FAIL",
