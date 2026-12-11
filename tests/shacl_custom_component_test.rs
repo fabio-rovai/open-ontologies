@@ -371,3 +371,79 @@ ex:CountryShape a sh:NodeShape ;
         "the reason must name the missing validator form and the pre-binding: {r}"
     );
 }
+
+const RANGE_DATA: &str = r#"
+@prefix ex: <http://ex.org/> .
+ex:a a ex:Item ; ex:n 5 .
+ex:b a ex:Item ; ex:n 50 .
+ex:c a ex:Item ; ex:n -3 .
+"#;
+
+fn focus_nodes(r: &serde_json::Value) -> Vec<String> {
+    let mut nodes: Vec<String> = r["violations"]
+        .as_array()
+        .expect("violations array")
+        .iter()
+        .map(|v| v["focus_node"].as_str().unwrap_or_default().to_string())
+        .collect();
+    nodes.sort();
+    nodes
+}
+
+/// A component's parameters are pre-bound in every group that names them,
+/// not only in the query's outer group. A range check written as two UNION
+/// branches reads `$lo` and `$hi` inside each branch's FILTER; with a single
+/// `VALUES` at the outer group both were unbound there, both filters raised
+/// an error, no row came back, and the run answered `conforms: true` with an
+/// empty `skipped_constraints` over two out-of-range values.
+#[test]
+fn component_parameters_reach_union_branches() {
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:RangeComponent a sh:ConstraintComponent ;
+  sh:parameter [ sh:path ex:lo ] ;
+  sh:parameter [ sh:path ex:hi ] ;
+  sh:propertyValidator [
+    a sh:SPARQLSelectValidator ;
+    sh:message "out of range" ;
+    sh:select """SELECT $this ?value WHERE {
+        { $this $PATH ?value . FILTER (?value > $hi) }
+        UNION
+        { $this $PATH ?value . FILTER (?value < $lo) }
+    }"""
+  ] .
+ex:ItemShape a sh:NodeShape ;
+  sh:targetClass ex:Item ;
+  sh:property [ sh:path ex:n ; ex:lo 0 ; ex:hi 10 ] .
+"#;
+    let r = validate("union-branches", RANGE_DATA, shapes);
+    assert_eq!(r["conforms"], false, "b and c are out of range: {r}");
+    assert_eq!(
+        focus_nodes(&r),
+        vec!["http://ex.org/b".to_string(), "http://ex.org/c".to_string()],
+        "{r}"
+    );
+}
+
+/// The ASK form of the same defect, in the other direction: `$value` and
+/// `$hi` unbound inside the nested group made its filter fail for EVERY focus
+/// node, so a node inside the bound was reported as a violation.
+#[test]
+fn component_parameters_reach_a_nested_group_in_an_ask() {
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:MaxComponent a sh:ConstraintComponent ;
+  sh:parameter [ sh:path ex:hi ] ;
+  sh:validator [
+    a sh:SPARQLAskValidator ;
+    sh:message "too big" ;
+    sh:ask """ASK { { $value <http://ex.org/n> ?n . FILTER (?n <= $hi) } }"""
+  ] .
+ex:ItemShape a sh:NodeShape ; sh:targetClass ex:Item ; ex:hi 10 .
+"#;
+    let r = validate("nested-ask", RANGE_DATA, shapes);
+    assert_eq!(r["conforms"], false, "{r}");
+    assert_eq!(focus_nodes(&r), vec!["http://ex.org/b".to_string()], "{r}");
+}

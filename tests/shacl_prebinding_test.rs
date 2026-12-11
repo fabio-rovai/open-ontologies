@@ -412,3 +412,110 @@ ex:NamedGraphShape a sh:NodeShape ;
     assert_eq!(report["conforms"], false, "{report}");
     assert_eq!(focus_nodes(&report), vec!["http://ex.org/A".to_string()]);
 }
+
+/// `'` is legal inside an IRI reference (SPARQL's IRIREF excludes only
+/// `<>"{}|^`\` and control characters and space), so `<http://ex.org/o'brien>`
+/// is one token. The scanner treated the quote as the end of a would-be IRI
+/// and then as the start of a string literal that ran to the end of the query,
+/// so no brace matched, no `VALUES ?this` was injected anywhere, and the query
+/// ran with `$this` unbound. Here that unbound query asks whether ANY node is
+/// in the team; one is, so the NOT EXISTS removes the only solution and the
+/// run answered `conforms: true` although ex:bad is not in the team.
+#[test]
+fn an_apostrophe_inside_an_iri_does_not_drop_the_prebinding() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:good a ex:Person ; ex:team <http://ex.org/o'brien> .
+ex:bad a ex:Person .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:TeamShape a sh:NodeShape ;
+  sh:targetClass ex:Person ;
+  sh:sparql [
+    sh:message "not in the team" ;
+    sh:select """
+      SELECT $this
+      WHERE {
+        FILTER NOT EXISTS { $this <http://ex.org/team> <http://ex.org/o'brien> }
+      }""" ;
+  ] .
+"#;
+    let report = validate("apostrophe-iri", data, shapes);
+    assert_eq!(report["conforms"], false, "{report}");
+    assert_eq!(focus_nodes(&report), vec!["http://ex.org/bad".to_string()]);
+}
+
+/// SHACL Appendix A forbids MINUS in a pre-bound query, and the validator
+/// refuses it. The refusal scan blanked every `<` up to the next `>` as if it
+/// began an IRI, so after the comparison `?a < 18` (no `>` follows) the MINUS
+/// was invisible to it: the query ran, the VALUES-injected `$this` made the
+/// MINUS remove the focus node's only solution, and the run answered
+/// `conforms: true` instead of refusing. Written with `>` the same query was
+/// refused, so the verdict depended on which way a comparison pointed.
+#[test]
+fn minus_after_a_less_than_comparison_is_still_refused() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:x ex:age 17 ; ex:exempt true .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:MinorShape a sh:NodeShape ;
+  sh:targetNode ex:x ;
+  sh:sparql [
+    sh:message "minor" ;
+    sh:select """
+      SELECT $this
+      WHERE {
+        $this <http://ex.org/age> ?a .
+        FILTER (?a < 18)
+        MINUS { $this <http://ex.org/exempt> true }
+      }""" ;
+  ] .
+"#;
+    let report = validate("minus-after-less-than", data, shapes);
+    assert!(report["conforms"].is_null(), "MINUS must be refused: {report}");
+    let skipped = report["skipped_constraints"]
+        .as_array()
+        .expect("skipped_constraints array");
+    assert!(
+        skipped
+            .iter()
+            .any(|s| s["reason"].as_str().is_some_and(|r| r.contains("MINUS"))),
+        "the refusal names MINUS: {report}"
+    );
+}
+
+/// A group whose body opens with a multi-byte character. The subquery check
+/// sliced the body at a keyword's byte length (`body[..3]` for ASK), which is
+/// inside `名` here, so the validator panicked: the CLI exited 101 and a
+/// `serve` tool call never answered. Non-ASCII variable names are legal
+/// SPARQL (VARNAME admits the PN_CHARS ranges).
+#[test]
+fn a_group_opening_with_a_multibyte_variable_does_not_panic() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:x ex:age 17 .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:OwnerShape a sh:NodeShape ;
+  sh:targetNode ex:x ;
+  sh:sparql [
+    sh:message "no owner" ;
+    sh:select """
+      SELECT $this
+      WHERE {
+        $this <http://ex.org/age> ?a .
+        FILTER NOT EXISTS { ?名前 <http://ex.org/owner> $this }
+      }""" ;
+  ] .
+"#;
+    let report = validate("multibyte-group", data, shapes);
+    assert_eq!(report["conforms"], false, "{report}");
+    assert_eq!(focus_nodes(&report), vec!["http://ex.org/x".to_string()]);
+}

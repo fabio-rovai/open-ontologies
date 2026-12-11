@@ -4188,41 +4188,26 @@ fn count_focus_nodes(
 /// the name is unactionable.
 fn prebinding_violation(query: &str, vars: &[&str]) -> Option<String> {
     // Blank out anything a keyword could hide inside, keeping the length so
-    // that word boundaries still line up.
+    // that word boundaries still line up. Comments, strings and IRI
+    // references are recognised by the same `data_token_end` the pre-binding
+    // scanner uses. This copy used to take every `<` for the start of an IRI
+    // and blank everything up to the next `>`, so after a comparison such as
+    // `FILTER (?a < 18)` the rest of the query was invisible here: a MINUS,
+    // a sub-SELECT or a `VALUES ?this` that follows was never refused and ran
+    // with the VALUES-join meaning instead (review of the #493 stack).
     let mut scrubbed = String::with_capacity(query.len());
-    let mut chars = query.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' | '\'' => {
-                scrubbed.push(' ');
-                let quote = c;
-                for d in chars.by_ref() {
-                    scrubbed.push(if d == '\n' { '\n' } else { ' ' });
-                    if d == quote {
-                        break;
-                    }
-                }
+    let mut i = 0;
+    while i < query.len() {
+        if let Some(end) = data_token_end(query, i) {
+            for d in query[i..end].chars() {
+                scrubbed.push(if d == '\n' { '\n' } else { ' ' });
             }
-            '<' => {
-                scrubbed.push(' ');
-                for d in chars.by_ref() {
-                    scrubbed.push(' ');
-                    if d == '>' {
-                        break;
-                    }
-                }
-            }
-            '#' => {
-                scrubbed.push(' ');
-                for d in chars.by_ref() {
-                    scrubbed.push(if d == '\n' { '\n' } else { ' ' });
-                    if d == '\n' {
-                        break;
-                    }
-                }
-            }
-            other => scrubbed.push(other),
+            i = end;
+            continue;
         }
+        let c = query[i..].chars().next().expect("i is a char boundary");
+        scrubbed.push(c);
+        i += c.len_utf8();
     }
     let upper = scrubbed.to_ascii_uppercase();
     let has_word = |w: &str| -> bool {
@@ -5067,26 +5052,25 @@ fn direct_property_shapes(store: &Store, shape: &str) -> anyhow::Result<Vec<Stri
     Ok(out)
 }
 
-/// Pre-bind variables with a `VALUES` clause at the start of the query's
-/// group, instead of `substitute_variable`.
+/// Pre-bind variables with `VALUES` clauses instead of `substitute_variable`.
 ///
 /// `substitute_variable` refuses a variable that is not in a SELECT
 /// projection. A custom component's parameters are usually only mentioned in
 /// the validator's FILTER (`$lang`), and an ASK has no projection at all, so
-/// substitution cannot express SHACL-SPARQL's pre-binding here. A `VALUES`
-/// clause has the same effect and does not care where the variable occurs.
+/// substitution cannot express SHACL-SPARQL's pre-binding here.
+///
+/// Each binding goes into EVERY group that mentions its variable, through the
+/// same scanner the `sh:sparql` path uses. A single `VALUES` at the outer
+/// group is not visible to a FILTER inside a nested group or a UNION branch,
+/// which is evaluated over that group alone: a range check written as
+/// `{ … FILTER (?value > $hi) } UNION { … FILTER (?value < $lo) }` saw both
+/// parameters unbound, both filters failed, and the component answered
+/// `conforms: true` over out-of-range values.
 fn bind_custom_query(query: &str, bindings: &[(String, Term)]) -> String {
-    let Some(open) = query.find('{') else {
-        return query.to_string();
-    };
-    let mut values = String::new();
+    let mut bound = query.to_string();
     for (variable, term) in bindings {
-        values.push_str(&format!("VALUES ?{variable} {{ {term} }} "));
+        bound = inject_values_into_groups(&bound, variable, term);
     }
-    let mut bound = String::with_capacity(query.len() + values.len());
-    bound.push_str(&query[..open + 1]);
-    bound.push_str(&values);
-    bound.push_str(&query[open + 1..]);
     bound
 }
 
@@ -5185,7 +5169,16 @@ fn iri_ref_end(fragment: &str, i: usize) -> Option<usize> {
         let c = fragment[j..].chars().next()?;
         match c {
             '>' => return Some(j + 1),
-            c if c.is_whitespace() || matches!(c, '{' | '}' | '\'' | '"') => return None,
+            // IRIREF excludes `<>"{}|^` and backquote, control characters and
+            // space; `'` is legal (`<http://ex.org/o'brien>`), so it must not
+            // end the scan, or the quote is then read as the start of a string
+            // that swallows the rest of the query.
+            c if c.is_whitespace()
+                || c.is_control()
+                || matches!(c, '{' | '}' | '"' | '<' | '|' | '^' | '`') =>
+            {
+                return None;
+            }
             _ => j += c.len_utf8(),
         }
     }
@@ -5218,8 +5211,14 @@ fn inject_group(fragment: &str, variable: &str, values: &str) -> String {
         let is_subquery = ["SELECT", "ASK", "CONSTRUCT", "DESCRIBE"]
             .iter()
             .any(|kw| {
-                trimmed.len() >= kw.len()
-                    && trimmed[..kw.len()].eq_ignore_ascii_case(kw)
+                // `get`, not `[..]`: the body is the author's text, and a
+                // group opening with a multi-byte character (`{ ?名前 … }`)
+                // puts a keyword-length byte index inside that character.
+                // Slicing there panicked and took the CLI down with exit 101;
+                // under `serve` the tool call never answered.
+                trimmed
+                    .get(..kw.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(kw))
                     && trimmed[kw.len()..]
                         .chars()
                         .next()
