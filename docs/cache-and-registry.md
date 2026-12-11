@@ -48,10 +48,11 @@ the source. The first query after eviction may take longer.
 
 ## 4. Auto-refresh on file change
 
-When `onto_load` was called with `auto_refresh: true` (or `--auto-refresh`
-was passed to the server), `ensure_loaded()` additionally checks the
-source file's mtime/size/sha on every call. If it changed, the source
-is re-parsed and the cache is rewritten before the query runs.
+File loads through `onto_load` and `onto_repo_load` inherit the server
+default from `[cache] auto_refresh` or `--auto-refresh`. Set `auto_refresh`
+on the load to override the default. When enabled, `ensure_loaded()`
+checks the source file's mtime, size and hash before a read. If the source
+changed, it is re-parsed and the cache is rewritten before the read runs.
 
 This is opt-in for predictability — without it, running `onto_recompile`
 is the explicit way to pick up source-file edits.
