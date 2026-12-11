@@ -6,6 +6,24 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **SHACL-SPARQL custom constraint components are evaluated.** A component is
+  any `rdfs:subClassOf* sh:ConstraintComponent`; its `sh:parameter` paths name
+  the variables (`ex:lang` becomes `$lang`), and `sh:optional true` makes a
+  parameter optional. A node shape's `sh:validator` ASK runs once per focus
+  node and a false answer is a violation; a property shape's
+  `sh:propertyValidator` SELECT runs once per focus node and every row is a
+  result with `$this` as the focus, `$PATH` substituted through the parsed
+  query, and `?value` as the value. `optional-001`,
+  `propertyValidator-select-001` and `validator-001` now PASS, so the
+  12-case `sparql/component` group moves from 77 PASS / 9 FAIL to 80 PASS /
+  5 FAIL. The whole-stack column is FAIL 11 → 5 and UNDETERMINED 34 → 35,
+  because `sparql/pre-binding/unsupported-sparql-006` is now correctly
+  undetermined rather than a wrong FAIL answer. The pass walks a target
+  shape's direct `sh:property` shapes only: a custom component on a nested
+  property shape (depth ≥ 2) is still not evaluated, and that is now recorded
+  in `skipped_constraints` — naming the parameter — instead of passing
+  silently.
+
 - **SHACL: a property shape's nested `sh:property` is evaluated, not silently
   skipped.** `core/property/property-001` and
   `core/validation-reports/shared` answered `conforms: true` with an empty
