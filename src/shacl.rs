@@ -5211,8 +5211,14 @@ fn inject_group(fragment: &str, variable: &str, values: &str) -> String {
         let is_subquery = ["SELECT", "ASK", "CONSTRUCT", "DESCRIBE"]
             .iter()
             .any(|kw| {
-                trimmed.len() >= kw.len()
-                    && trimmed[..kw.len()].eq_ignore_ascii_case(kw)
+                // `get`, not `[..]`: the body is the author's text, and a
+                // group opening with a multi-byte character (`{ ?名前 … }`)
+                // puts a keyword-length byte index inside that character.
+                // Slicing there panicked and took the CLI down with exit 101;
+                // under `serve` the tool call never answered.
+                trimmed
+                    .get(..kw.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(kw))
                     && trimmed[kw.len()..]
                         .chars()
                         .next()

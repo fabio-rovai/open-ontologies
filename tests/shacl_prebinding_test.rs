@@ -488,3 +488,34 @@ ex:MinorShape a sh:NodeShape ;
         "the refusal names MINUS: {report}"
     );
 }
+
+/// A group whose body opens with a multi-byte character. The subquery check
+/// sliced the body at a keyword's byte length (`body[..3]` for ASK), which is
+/// inside `名` here, so the validator panicked: the CLI exited 101 and a
+/// `serve` tool call never answered. Non-ASCII variable names are legal
+/// SPARQL (VARNAME admits the PN_CHARS ranges).
+#[test]
+fn a_group_opening_with_a_multibyte_variable_does_not_panic() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:x ex:age 17 .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:OwnerShape a sh:NodeShape ;
+  sh:targetNode ex:x ;
+  sh:sparql [
+    sh:message "no owner" ;
+    sh:select """
+      SELECT $this
+      WHERE {
+        $this <http://ex.org/age> ?a .
+        FILTER NOT EXISTS { ?名前 <http://ex.org/owner> $this }
+      }""" ;
+  ] .
+"#;
+    let report = validate("multibyte-group", data, shapes);
+    assert_eq!(report["conforms"], false, "{report}");
+    assert_eq!(focus_nodes(&report), vec!["http://ex.org/x".to_string()]);
+}
