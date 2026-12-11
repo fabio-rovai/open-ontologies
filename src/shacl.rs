@@ -5067,26 +5067,25 @@ fn direct_property_shapes(store: &Store, shape: &str) -> anyhow::Result<Vec<Stri
     Ok(out)
 }
 
-/// Pre-bind variables with a `VALUES` clause at the start of the query's
-/// group, instead of `substitute_variable`.
+/// Pre-bind variables with `VALUES` clauses instead of `substitute_variable`.
 ///
 /// `substitute_variable` refuses a variable that is not in a SELECT
 /// projection. A custom component's parameters are usually only mentioned in
 /// the validator's FILTER (`$lang`), and an ASK has no projection at all, so
-/// substitution cannot express SHACL-SPARQL's pre-binding here. A `VALUES`
-/// clause has the same effect and does not care where the variable occurs.
+/// substitution cannot express SHACL-SPARQL's pre-binding here.
+///
+/// Each binding goes into EVERY group that mentions its variable, through the
+/// same scanner the `sh:sparql` path uses. A single `VALUES` at the outer
+/// group is not visible to a FILTER inside a nested group or a UNION branch,
+/// which is evaluated over that group alone: a range check written as
+/// `{ … FILTER (?value > $hi) } UNION { … FILTER (?value < $lo) }` saw both
+/// parameters unbound, both filters failed, and the component answered
+/// `conforms: true` over out-of-range values.
 fn bind_custom_query(query: &str, bindings: &[(String, Term)]) -> String {
-    let Some(open) = query.find('{') else {
-        return query.to_string();
-    };
-    let mut values = String::new();
+    let mut bound = query.to_string();
     for (variable, term) in bindings {
-        values.push_str(&format!("VALUES ?{variable} {{ {term} }} "));
+        bound = inject_values_into_groups(&bound, variable, term);
     }
-    let mut bound = String::with_capacity(query.len() + values.len());
-    bound.push_str(&query[..open + 1]);
-    bound.push_str(&values);
-    bound.push_str(&query[open + 1..]);
     bound
 }
 
