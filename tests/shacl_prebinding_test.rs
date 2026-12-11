@@ -412,3 +412,37 @@ ex:NamedGraphShape a sh:NodeShape ;
     assert_eq!(report["conforms"], false, "{report}");
     assert_eq!(focus_nodes(&report), vec!["http://ex.org/A".to_string()]);
 }
+
+/// `'` is legal inside an IRI reference (SPARQL's IRIREF excludes only
+/// `<>"{}|^`\` and control characters and space), so `<http://ex.org/o'brien>`
+/// is one token. The scanner treated the quote as the end of a would-be IRI
+/// and then as the start of a string literal that ran to the end of the query,
+/// so no brace matched, no `VALUES ?this` was injected anywhere, and the query
+/// ran with `$this` unbound. Here that unbound query asks whether ANY node is
+/// in the team; one is, so the NOT EXISTS removes the only solution and the
+/// run answered `conforms: true` although ex:bad is not in the team.
+#[test]
+fn an_apostrophe_inside_an_iri_does_not_drop_the_prebinding() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:good a ex:Person ; ex:team <http://ex.org/o'brien> .
+ex:bad a ex:Person .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:TeamShape a sh:NodeShape ;
+  sh:targetClass ex:Person ;
+  sh:sparql [
+    sh:message "not in the team" ;
+    sh:select """
+      SELECT $this
+      WHERE {
+        FILTER NOT EXISTS { $this <http://ex.org/team> <http://ex.org/o'brien> }
+      }""" ;
+  ] .
+"#;
+    let report = validate("apostrophe-iri", data, shapes);
+    assert_eq!(report["conforms"], false, "{report}");
+    assert_eq!(focus_nodes(&report), vec!["http://ex.org/bad".to_string()]);
+}

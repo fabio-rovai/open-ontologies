@@ -5184,7 +5184,16 @@ fn iri_ref_end(fragment: &str, i: usize) -> Option<usize> {
         let c = fragment[j..].chars().next()?;
         match c {
             '>' => return Some(j + 1),
-            c if c.is_whitespace() || matches!(c, '{' | '}' | '\'' | '"') => return None,
+            // IRIREF excludes `<>"{}|^` and backquote, control characters and
+            // space; `'` is legal (`<http://ex.org/o'brien>`), so it must not
+            // end the scan, or the quote is then read as the start of a string
+            // that swallows the rest of the query.
+            c if c.is_whitespace()
+                || c.is_control()
+                || matches!(c, '{' | '}' | '"' | '<' | '|' | '^' | '`') =>
+            {
+                return None;
+            }
             _ => j += c.len_utf8(),
         }
     }
