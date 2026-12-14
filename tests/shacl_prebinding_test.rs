@@ -4,9 +4,12 @@
 //! `sh:sparql` pre-binding is visible in nested groups, `BIND` and triple
 //! patterns, and `$shapesGraph`/`$currentShape` resolve to the shapes graph.
 //!
-//! The old implementation used spareval's `substitute_variable`, which only
-//! reaches the projection, so `pre-binding-003/004/005` answered `conforms:
-//! true` and `shapesGraph-001` could not see `$shapesGraph` at all.
+//! Pre-binding is substitution into the parsed query. Upstream Oxigraph's
+//! substitution reached only the variables a SELECT projects and was planned
+//! as if nothing were bound, so `pre-binding-003/004/005` answered `conforms:
+//! true` and `shapesGraph-001` could not see `$shapesGraph` at all. The pinned
+//! fork closes both; between the two, the validator wrote `VALUES` clauses
+//! into the query text, which could not name a blank node (#495, #497).
 
 use std::sync::Arc;
 
@@ -518,4 +521,138 @@ ex:OwnerShape a sh:NodeShape ;
     let report = validate("multibyte-group", data, shapes);
     assert_eq!(report["conforms"], false, "{report}");
     assert_eq!(focus_nodes(&report), vec!["http://ex.org/x".to_string()]);
+}
+
+/// #495: a blank focus node is pre-bound inside a nested group, as an IRI one
+/// is. The blank node went through substitution, and the planner folded
+/// `{ FILTER(bound($this)) }` to an empty group because nothing in it binds
+/// `$this`, so the blank person under 18 passed and the run reported only the
+/// IRI one. With only the blank node in the data it answered `conforms: true`.
+#[test]
+fn a_blank_focus_is_prebound_inside_a_nested_group() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:iri a ex:Person ; ex:age 17 .
+[] a ex:Person ; ex:age 17 .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:Adult a sh:NodeShape ;
+  sh:targetClass ex:Person ;
+  sh:sparql [
+    sh:message "under 18" ;
+    sh:select """
+      SELECT $this WHERE {
+        $this <http://ex.org/age> ?a .
+        { FILTER(bound($this)) }
+        FILTER(?a < 18)
+      }""" ] .
+"#;
+    let report = validate("blank-nested", data, shapes);
+    assert_eq!(report["conforms"], false, "{report}");
+    let focus = focus_nodes(&report);
+    assert_eq!(focus.len(), 2, "both persons are under 18: {report}");
+    assert!(focus.contains(&"http://ex.org/iri".to_string()), "{report}");
+    assert!(
+        focus.iter().any(|f| f.starts_with("_:")),
+        "the blank person must be reported: {report}"
+    );
+}
+
+/// #497: a comment between a group's brace and a sub-SELECT. The text
+/// injector read the first characters after the brace to tell a subquery from
+/// a group, missed the SELECT behind the comment, and wrote `VALUES` in front
+/// of it, so the query did not parse and the run was skipped with a bare
+/// "expected OPTIONAL".
+#[test]
+fn a_comment_before_a_sub_select_does_not_break_the_query() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:a a ex:Person ; ex:name "A" .
+ex:b a ex:Person .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:Named a sh:NodeShape ; sh:targetClass ex:Person ;
+  sh:sparql [ sh:message "no name" ; sh:select """SELECT $this WHERE {
+     { # people
+       SELECT $this WHERE { $this a <http://ex.org/Person> }
+     }
+     FILTER NOT EXISTS { $this <http://ex.org/name> ?n }
+   }""" ] .
+"#;
+    let report = validate("comment-subselect", data, shapes);
+    assert_eq!(report["conforms"], false, "{report}");
+    assert_eq!(focus_nodes(&report), vec!["http://ex.org/b".to_string()]);
+}
+
+/// #497: `$currentShape` on a blank property shape. A blank node cannot be
+/// written into a `VALUES` clause, so the injected query did not parse and the
+/// run was skipped with a bare "expected UNDEF"; naming the shape with an IRI
+/// was the only way to evaluate it.
+#[test]
+fn current_shape_is_prebound_on_a_blank_property_shape() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:a a ex:Person ; ex:name "A" .
+ex:b a ex:Person .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:S a sh:NodeShape ; sh:targetClass ex:Person ;
+  sh:property [ sh:path ex:name ;
+    sh:sparql [ sh:message "flag" ; sh:select """SELECT $this WHERE {
+      $this <http://ex.org/name> ?n .
+      GRAPH $shapesGraph { $currentShape <http://www.w3.org/ns/shacl#path> <http://ex.org/name> }
+    }""" ] ] .
+"#;
+    let report = validate("blank-current-shape", data, shapes);
+    assert_eq!(report["conforms"], false, "{report}");
+    assert_eq!(focus_nodes(&report), vec!["http://ex.org/a".to_string()]);
+}
+
+/// #496: the store a `$shapesGraph` constraint runs on is built once per run
+/// and shared. Each of these two shapes reads its own `sh:message` through
+/// `$currentShape`, so a store or a binding carried over from the first
+/// constraint would report the wrong focus node or the wrong message.
+#[test]
+fn constraints_that_share_the_shapes_graph_store_keep_their_own_bindings() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:a a ex:A .
+ex:b a ex:B .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:SA a sh:NodeShape ; sh:targetClass ex:A ; ex:tag "from SA" ;
+  sh:sparql [ sh:select """SELECT $this ?message WHERE {
+    GRAPH $shapesGraph { $currentShape <http://ex.org/tag> ?message } }""" ] .
+ex:SB a sh:NodeShape ; sh:targetClass ex:B ; ex:tag "from SB" ;
+  sh:sparql [ sh:select """SELECT $this ?message WHERE {
+    GRAPH $shapesGraph { $currentShape <http://ex.org/tag> ?message } }""" ] .
+"#;
+    let report = validate("shared-store", data, shapes);
+    let violations = report["violations"].as_array().expect("violations array");
+    let mut seen: Vec<(String, String)> = violations
+        .iter()
+        .map(|v| {
+            (
+                v["focus_node"].as_str().unwrap_or_default().to_string(),
+                v["message"].as_str().unwrap_or_default().to_string(),
+            )
+        })
+        .collect();
+    seen.sort();
+    assert_eq!(
+        seen,
+        vec![
+            ("http://ex.org/a".to_string(), "from SA".to_string()),
+            ("http://ex.org/b".to_string(), "from SB".to_string()),
+        ],
+        "{report}"
+    );
 }

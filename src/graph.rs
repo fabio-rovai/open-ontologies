@@ -511,26 +511,36 @@ impl GraphStore {
         })
     }
 
-    /// Every quad a scope admits, the truth-maintenance ledger excluded.
+    /// Insert every quad a scope admits into `target`, the truth-maintenance
+    /// ledger excluded, in one transaction and without collecting them first.
     ///
     /// This is the material a caller copies into a temporary store when it
-    /// needs a second graph beside the data — SHACL `$shapesGraph`, which adds
+    /// needs a second graph beside the data: SHACL `$shapesGraph`, which adds
     /// the shapes as a named graph. The quads alone do not carry the scope's
     /// meaning: a temporary store has no query dataset, so an unguarded
     /// pattern in it reads only its default graph and every named-graph triple
     /// becomes invisible. The caller must run its queries through
-    /// [`sparql_select_scoped_on`](Self::sparql_select_scoped_on), which gives
-    /// the temporary store the same dataset the scope gives this one.
-    pub(crate) fn scoped_quads(&self, scope: &ReadScope) -> anyhow::Result<Vec<Quad>> {
-        let mut quads = Vec::new();
+    /// [`sparql_select_scoped_on`](Self::sparql_select_scoped_on) or
+    /// [`sparql_select_scoped_each_bound`](Self::sparql_select_scoped_each_bound),
+    /// which give the temporary store the same dataset the scope gives this one.
+    ///
+    /// The quads used to be gathered into a `Vec` and inserted one transaction
+    /// each, about 0.12 s for a 93,000-triple store, once for every SHACL-SPARQL
+    /// constraint that read the shapes graph (#496).
+    pub(crate) fn copy_scoped_quads_into(
+        &self,
+        scope: &ReadScope,
+        target: &Store,
+    ) -> anyhow::Result<()> {
+        let mut transaction = target.start_transaction()?;
         for quad in self.store.iter() {
             let quad = quad?;
-            if !scope.admits(&quad.graph_name) || is_ledger_graph(&quad.graph_name) {
-                continue;
+            if scope.admits(&quad.graph_name) && !is_ledger_graph(&quad.graph_name) {
+                transaction.insert(&quad);
             }
-            quads.push(quad);
         }
-        Ok(quads)
+        transaction.commit()?;
+        Ok(())
     }
 
     pub fn triple_count(&self) -> usize {
@@ -1794,6 +1804,70 @@ impl GraphStore {
         Ok(rows)
     }
 
+    /// Run one SELECT once for each of `terms`, with `var` substituted by that
+    /// term and every pair in `constants` substituted as well, over the dataset
+    /// a scope describes: on `store` when one is given, with
+    /// `extra_named_graphs` as on
+    /// [`sparql_select_scoped_on`](Self::sparql_select_scoped_on), and on this
+    /// store otherwise.
+    ///
+    /// The query is parsed and given its dataset once, and each run starts
+    /// from a copy of that prepared query, so a SHACL-SPARQL constraint costs
+    /// one parse however many focus nodes it checks (#496), and the rows come
+    /// from the solutions directly rather than through JSON.
+    ///
+    /// Every term is carried by substitution, not written into the query
+    /// text, so a blank node is bound like any other (#495, #497). The pinned
+    /// Oxigraph fork plans the query from the variables it substitutes, so a
+    /// nested group sees them, and binds a variable the SELECT does not
+    /// project.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sparql_select_scoped_each_bound(
+        &self,
+        store: Option<&Store>,
+        query: &str,
+        constants: &[(String, Term)],
+        var: &str,
+        terms: &[Term],
+        scope: &ReadScope,
+        extra_named_graphs: &[&str],
+    ) -> anyhow::Result<Vec<Vec<std::collections::HashMap<String, String>>>> {
+        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        self.apply_scope_to_dataset(prepared.dataset_mut(), scope, extra_named_graphs)?;
+        for (name, term) in constants {
+            prepared = prepared.substitute_variable(Variable::new(name)?, term.clone());
+        }
+        let variable = Variable::new(var)?;
+        let store = store.unwrap_or(&self.store);
+        let mut out = Vec::with_capacity(terms.len());
+        for term in terms {
+            let bound = prepared
+                .clone()
+                .substitute_variable(variable.clone(), term.clone());
+            let QueryResults::Solutions(solutions) = bound.on_store(store).execute()? else {
+                anyhow::bail!("pre-bound evaluation needs a SELECT query");
+            };
+            let vars: Vec<String> = solutions
+                .variables()
+                .iter()
+                .map(|v| v.as_str().to_string())
+                .collect();
+            let mut rows = Vec::new();
+            for solution in solutions {
+                let solution = solution?;
+                let mut row = std::collections::HashMap::new();
+                for v in &vars {
+                    if let Some(t) = solution.get(v.as_str()) {
+                        row.insert(v.clone(), t.to_string());
+                    }
+                }
+                rows.push(row);
+            }
+            out.push(rows);
+        }
+        Ok(out)
+    }
+
     /// [`sparql_select_union_prebound`](Self::sparql_select_union_prebound),
     /// restricted to the graphs a scope names.
     pub fn sparql_select_scoped_prebound(
@@ -2421,7 +2495,9 @@ mod scoped_dataset_tests {
 
         // The copied material is exactly the scope's: the named-graph quad,
         // and none of the default graph's.
-        let quads = g.scoped_quads(&scope).expect("scoped quads");
+        let copied = Store::new().expect("a temporary store");
+        g.copy_scoped_quads_into(&scope, &copied).expect("copy the scope");
+        let quads: Vec<Quad> = copied.iter().collect::<Result<_, _>>().expect("read the copy");
         assert_eq!(quads.len(), 1);
         assert_eq!(
             quads[0].graph_name,

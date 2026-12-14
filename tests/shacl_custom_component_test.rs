@@ -447,3 +447,62 @@ ex:ItemShape a sh:NodeShape ; sh:targetClass ex:Item ; ex:hi 10 .
     assert_eq!(r["conforms"], false, "{r}");
     assert_eq!(focus_nodes(&r), vec!["http://ex.org/b".to_string()], "{r}");
 }
+
+/// A blank focus node, and a parameter the ASK reads only in a FILTER. Each
+/// was written into the query as `VALUES`, and a blank focus made the query
+/// unparseable, so the run was `conforms: null` with one skip per blank
+/// person (#495). Upstream Oxigraph could not substitute `$minAge` either: it
+/// projects an ASK on the variables in scope, and a FILTER-only variable is
+/// not one, so the pinned fork projects it.
+#[test]
+fn a_blank_focus_and_a_filter_only_parameter_are_prebound() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:p17 a ex:Person ; ex:age 17 .
+ex:p30 a ex:Person ; ex:age 30 .
+[] a ex:Person ; ex:age 16 .
+[] a ex:Person ; ex:age 31 .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:MinAge a sh:ConstraintComponent ;
+  sh:parameter [ sh:path ex:minAge ] ;
+  sh:validator [ a sh:SPARQLAskValidator ; sh:message "too young" ;
+    sh:ask """ASK { $this <http://ex.org/age> ?a . { FILTER(bound($this)) } FILTER(?a >= $minAge) }""" ] .
+ex:Adult a sh:NodeShape ; sh:targetClass ex:Person ; ex:minAge 18 .
+"#;
+    let report = validate("blank-focus-filter-param", data, shapes);
+    assert_eq!(report["conforms"], false, "{report}");
+    assert!(
+        report["skipped_constraints"]
+            .as_array()
+            .is_none_or(|s| s.is_empty()),
+        "nothing may be skipped: {report}"
+    );
+    let focus = focus_nodes(&report);
+    assert_eq!(focus.len(), 2, "the two under-18s, IRI and blank: {report}");
+    assert!(focus.contains(&"http://ex.org/p17".to_string()), "{report}");
+    assert!(focus.iter().any(|f| f.starts_with("_:")), "{report}");
+}
+
+/// A parameter whose value is a blank node is pre-bound like any other term.
+#[test]
+fn a_blank_parameter_value_is_prebound() {
+    let data = r#"
+@prefix ex: <http://ex.org/> .
+ex:x ex:knows ex:y .
+"#;
+    let shapes = r#"
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix ex: <http://ex.org/> .
+ex:Knows a sh:ConstraintComponent ;
+  sh:parameter [ sh:path ex:mustKnow ] ;
+  sh:validator [ a sh:SPARQLAskValidator ; sh:message "does not know" ;
+    sh:ask """ASK { $this <http://ex.org/knows> $mustKnow }""" ] .
+ex:S a sh:NodeShape ; sh:targetNode ex:x ; ex:mustKnow [ ex:label "anon" ] .
+"#;
+    let report = validate("blank-param", data, shapes);
+    assert_eq!(report["conforms"], false, "{report}");
+    assert_eq!(focus_nodes(&report), vec!["http://ex.org/x".to_string()]);
+}
