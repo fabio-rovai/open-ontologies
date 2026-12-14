@@ -366,29 +366,39 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
-- **SHACL-SPARQL pre-binding is visible inside nested groups.**
-  `PreparedQuery::substitute_variable` only placed `$this` in the outer
-  solution, and a single `VALUES` at the outer group did not reach a nested
-  group's `FILTER bound($this)`. The `sh:sparql` path now adds a `VALUES`
-  clause to every group that mentions the pre-bound variable, for `$this` and
-  for `$shapesGraph`/`$currentShape`; `$shapesGraph` names a temporary graph
-  that carries the shapes triples next to the scoped data graph. The decision
-  is per focus node: an IRI focus node is pre-bound with `VALUES`, and a blank
-  focus node keeps the substitution path because a blank node cannot appear in
-  a `VALUES` clause.
-  `pre-binding-003`, `pre-binding-004`, `pre-binding-005` and
+- **SHACL-SPARQL pre-binding is visible inside nested groups, for blank
+  nodes as for IRIs.** Pre-binding is substitution into the parsed query
+  (`PreparedQuery::substitute_variable`), for `$this`, `$shapesGraph`,
+  `$currentShape` and a custom component's parameters. Upstream Oxigraph
+  planned a substituted query as if nothing were bound, so
+  `{ FILTER(bound($this)) }` folded to an empty group, and it refused a
+  variable the query did not project, such as `$currentShape` or a parameter
+  an ASK reads only in a `FILTER`. The pinned fork plans from the substituted
+  variables and projects such a variable for the evaluation. `$shapesGraph`
+  names a graph of a temporary store that carries the shapes triples beside
+  the scoped data. `pre-binding-003`, `pre-binding-004`, `pre-binding-005` and
   `shapesGraph-001` now PASS: the W3C suite moves from 80 PASS / 5 FAIL to
-  84 PASS / 1 FAIL.
+  84 PASS / 1 FAIL. The one FAIL, `unsupported-sparql-002`, is a forbidden
+  `VALUES ?any { true }` that should report `sht:Failure` instead of being
+  evaluated, in the unsupported-SPARQL group this change does not address.
 
-  Limits of `sh:sparql` pre-binding after this change: a blank-node focus node
-  is pre-bound by substitution, not by `VALUES`, so a nested group evaluated
-  on its own sees `$this` unbound and such a constraint can pass a blank focus
-  node (#495); `$currentShape` with a blank-node *shape* is not handled (the
-  shape node is only pre-bound as an IRI, and the suite does not exercise it;
-  #497); and `unsupported-sparql-002` — a
-  forbidden `VALUES ?any { true }` that should report `sht:Failure` instead of
-  being evaluated — remains the suite's one FAIL, in the unsupported-SPARQL
-  group this change does not address.
+- **Blank nodes and three more defects in the pre-binding above, before
+  release** (#495, #496, #497). For a while the validator wrote IRI terms into
+  the query text as `VALUES` clauses and substituted blank focus nodes only.
+  A blank focus node then passed a constraint that tests `$this` in a nested
+  group (#495). A blank `$currentShape`, a blank focus node or parameter value
+  in a custom component, and a comment between a group's brace and a
+  sub-SELECT each made the query unparseable, and the constraint was skipped
+  with a bare parse error (#497). Every focus node paid its own parse, and
+  every constraint that read `$shapesGraph` copied the whole in-scope store
+  (#496). Every term is now substituted, so a constraint is parsed once, and
+  the shapes-graph store is built once per run, in one transaction.
+
+- **A routine `cargo update` no longer breaks the build** (#494). The
+  Oxigraph fork declared md-5, sha1 and sha2 each as `">=0.10,<0.12"`, so
+  updating an unrelated crate moved sha2 to 0.11 while md-5 stayed on 0.10,
+  and spareval failed with E0277. The fork now puts all three on 0.11, which
+  its own lock already used, and which is the sha2 `rmcp` already pulls in.
 
 - **Five defects in the SHACL work above, found in review before release.**
   A custom component's parameters were bound at the query's first brace only,

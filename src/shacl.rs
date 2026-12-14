@@ -2195,6 +2195,10 @@ impl ShaclValidator {
                 sparql_runs.push((nested, shape_term));
             }
         }
+        // The store a constraint that reads `$shapesGraph` runs on: the
+        // in-scope data plus the shapes graph, built by the first constraint
+        // that needs it and shared by the rest (#496).
+        let mut shapes_temp: Option<Store> = None;
         for (owner_term, shape_term) in &sparql_runs {
             let shape_targets: &[(String, String)] = targets_by_shape
                 .get(*shape_term)
@@ -2425,33 +2429,40 @@ impl ShaclValidator {
                     .unwrap_or_else(|| "Violation".to_string());
 
                 // SHACL-SPARQL 5.3.1: `$this` is pre-bound to the focus node,
-                // one evaluation per node, inside every group that a
-                // `FILTER (NOT) EXISTS` reaches. An IRI focus node is
-                // pre-bound with `VALUES ?this { <focus> }` at the start of
-                // each group, which reaches nested groups and `BIND`;
-                // `prebinding_violation` below refuses the constructs that a
-                // VALUES join cannot reach (a sub-SELECT that uses `$this`,
-                // MINUS, SERVICE, `VALUES` over `$this`, `AS ?this`) rather
-                // than evaluating them with a different meaning — that refusal
-                // is what keeps a subquery from turning "this node lacks" into
-                // "every node lacks" (#132).
+                // one evaluation per node, and pre-binding reaches every group,
+                // `FILTER (NOT) EXISTS`, `BIND`, and a subquery that projects
+                // the variable. Every pre-bound term is substituted into the
+                // parsed query (`PreparedQuery::substitute_variable`), which
+                // the evaluator carries into each of those places. The pinned
+                // Oxigraph fork plans the query knowing which variables are
+                // substituted; upstream plans from no bindings and folds
+                // `{ FILTER(bound($this)) }` to an empty group, which is how a
+                // blank focus node used to pass such a constraint (#495). The
+                // fork also binds a variable the SELECT does not project, as
+                // `$currentShape` usually is not.
                 //
-                // A blank focus node cannot be written into a VALUES clause, so
-                // it is substituted into the query instead
-                // (`PreparedQuery::substitute_variable`). Both mechanisms run
-                // on the same store and under the same query dataset, but they
-                // do not reach the same places: substitution binds the outer
-                // solution only, so a nested group that is evaluated on its own
-                // (`{ FILTER(bound($this)) }`) sees `$this` unbound for a blank
-                // focus and bound for an IRI one. That is #495, and until it is
-                // fixed a blank focus can pass such a constraint.
+                // Substitution replaced a second mechanism that wrote
+                // `VALUES ?this { <focus> }` into every group of the query
+                // text. A VALUES clause cannot name a blank node, so a blank
+                // `$currentShape` made the query unparseable (#497), and the
+                // text scanner it needed missed a comment before a sub-SELECT
+                // and put VALUES in front of the SELECT (#497 again). It also
+                // made the query text differ per focus node, so every node
+                // paid a parse (#496); the query is now parsed once per
+                // constraint. `prebinding_violation` below still refuses the
+                // constructs SHACL Appendix A forbids in a pre-bound query (a
+                // sub-SELECT that does not project `$this`, MINUS, SERVICE,
+                // `VALUES` over `$this`, `AS ?this`) rather than evaluating
+                // them with a different meaning: that refusal is what keeps a
+                // subquery from turning "this node lacks" into "every node
+                // lacks" (#132).
                 //
-                // `$shapesGraph` and `$currentShape` are pre-bound in the same
-                // groups, and the shapes triples are loaded into one named
-                // graph of a temporary store beside the in-scope data, so a
-                // `GRAPH $shapesGraph` block sees them. The temporary store is
-                // built once per constraint and given the scope's dataset when
-                // the query runs (see `GraphStore::sparql_select_scoped_on`).
+                // `$shapesGraph` and `$currentShape` are pre-bound the same
+                // way, and the shapes triples are loaded into one named graph
+                // of a temporary store beside the in-scope data, so a
+                // `GRAPH $shapesGraph` block sees them. That store is built
+                // once per run and given the scope's dataset when the query
+                // runs (see `GraphStore::sparql_select_scoped_on`).
                 //
                 // `$this` and `?this` name the same variable in SPARQL, so the
                 // author's text runs as written, behind the prefixes the
@@ -2509,76 +2520,47 @@ impl ShaclValidator {
                 }
                 let uses_shapes_graph = mentions_variable(&query, "shapesGraph")
                     || mentions_variable(&query, "currentShape");
+                // A constraint that reads the shapes graph runs over the store
+                // built for the first one that did, shared by the rest of the
+                // run. It used to be built again for every such constraint, a
+                // copy of the whole in-scope store each time (#496).
+                if uses_shapes_graph && shapes_temp.is_none() {
+                    match shapes_dataset(graph, scope, &shapes_store) {
+                        Ok(temp) => shapes_temp = Some(temp),
+                        Err(e) => {
+                            skipped.push(serde_json::json!({
+                                "shape": strip_angle_brackets(&shape_iri),
+                                "constraint": "sparql",
+                                "reason": format!("sh:sparql constraint could not be executed: {e}"),
+                            }));
+                            continue;
+                        }
+                    }
+                }
+                let mut constants: Vec<(String, Term)> = Vec::new();
+                let (on_store, extra_graphs): (Option<&Store>, &[&str]) = if uses_shapes_graph {
+                    constants.push((
+                        "shapesGraph".to_string(),
+                        Term::NamedNode(NamedNode::new(SHAPES_GRAPH_IRI)?),
+                    ));
+                    constants.push(("currentShape".to_string(), shape_node.clone()));
+                    (shapes_temp.as_ref(), &[SHAPES_GRAPH_IRI])
+                } else {
+                    (None, &[])
+                };
                 let mut per_focus: Vec<(Term, Vec<HashMap<String, String>>)> = Vec::new();
                 let mut eval_error: Option<anyhow::Error> = None;
-                // A constraint that reads the shapes graph runs over one
-                // temporary store for the whole constraint. It used to be
-                // rebuilt per focus node, and a shape whose focus set
-                // contained a blank node then sent EVERY focus down the
-                // substitution path, where the shapes graph was never built at
-                // all (review of PR #4, O4). The decision belongs to each
-                // focus: a blank node cannot be written into VALUES, so only
-                // it substitutes, and both paths keep the shapes graph.
-                let shapes_temp = if uses_shapes_graph {
-                    match shapes_dataset(graph, scope, &shapes_store) {
-                        Ok(temp) => Some(temp),
-                        Err(e) => {
-                            eval_error = Some(e);
-                            None
-                        }
-                    }
-                } else {
-                    None
-                };
-                if eval_error.is_none() {
-                    for focus in &focus_terms {
-                        let mut substitutions: Vec<(String, Term)> = Vec::new();
-                        let mut bound = query.clone();
-                        if matches!(focus, Term::BlankNode(_)) {
-                            // VALUES cannot name a blank node, so only
-                            // substitution carries one into the query. Skip it
-                            // when the query never mentions the variable:
-                            // `substitute_variable` refuses a variable that no
-                            // pattern collects.
-                            if mentions_variable(&bound, "this") {
-                                substitutions.push(("this".to_string(), focus.clone()));
-                            }
-                        } else {
-                            bound = inject_values_into_groups(&bound, "this", focus);
-                        }
-                        if uses_shapes_graph {
-                            bound = inject_values_into_groups(
-                                &bound,
-                                "shapesGraph",
-                                &Term::NamedNode(NamedNode::new(SHAPES_GRAPH_IRI)?),
-                            );
-                            bound = inject_values_into_groups(&bound, "currentShape", &shape_node);
-                        }
-                        let eval = if let Some(temp) = &shapes_temp {
-                            if substitutions.is_empty() {
-                                sparql_select_with_shapes(graph, scope, temp, &bound)
-                            } else {
-                                graph.sparql_select_scoped_on_bound(
-                                    temp,
-                                    &bound,
-                                    &substitutions,
-                                    scope,
-                                    &[SHAPES_GRAPH_IRI],
-                                )
-                            }
-                        } else if substitutions.is_empty() {
-                            graph_sparql_select(graph, scope, &bound)
-                        } else {
-                            graph.sparql_select_scoped_bound(&bound, &substitutions, scope)
-                        };
-                        match eval {
-                            Ok(rows) => per_focus.push((focus.clone(), rows)),
-                            Err(e) => {
-                                eval_error = Some(e);
-                                break;
-                            }
-                        }
-                    }
+                match graph.sparql_select_scoped_each_bound(
+                    on_store,
+                    &query,
+                    &constants,
+                    "this",
+                    &focus_terms,
+                    scope,
+                    extra_graphs,
+                ) {
+                    Ok(rows) => per_focus = focus_terms.iter().cloned().zip(rows).collect(),
+                    Err(e) => eval_error = Some(e),
                 }
                 if let Some(e) = eval_error {
                     // Most often an undeclared prefix inside the author's
@@ -2594,12 +2576,11 @@ impl ShaclValidator {
                             for mut row in rows {
                                 // 5.3.2: `$this` is pre-bound, so a
                                 // `{$this}` placeholder in `sh:message` must
-                                // expand whether or not the author's WHERE
-                                // clause names the variable. The substitution
-                                // path always filled this in; a VALUES join
-                                // binds it only where the pattern mentions it,
-                                // and a message that read `{$this}` used to
-                                // stay literal whenever it did not.
+                                // expand whether or not the author's SELECT
+                                // projects the variable. A solution carries
+                                // `$this` only when it is projected, and a
+                                // message that read `{$this}` used to stay
+                                // literal whenever it was not.
                                 row.insert("this".to_string(), focus_str.clone());
                                 // 5.3.2 again, in the order the section gives
                                 // for itself ("the first bound value will be
@@ -3652,7 +3633,9 @@ fn json_select_rows(json_str: &str) -> anyhow::Result<Vec<HashMap<String, String
 /// Build the temporary store a constraint that reads `$shapesGraph` runs on:
 /// every quad the scope admits, plus the shapes graph as one named graph.
 ///
-/// Built ONCE per constraint, not once per focus node. The dataset the scope
+/// Built ONCE per validation run, by the first constraint that reads the shapes
+/// graph, and shared by the rest; it was once built per focus node, then per
+/// constraint (#496). The dataset the scope
 /// describes is not stored with the quads; it is applied when the query runs,
 /// through [`GraphStore::sparql_select_scoped_on`]. The previous version copied
 /// the quads and then evaluated with no query dataset at all, so an unguarded
@@ -3665,36 +3648,20 @@ fn shapes_dataset(
     shapes_store: &Store,
 ) -> anyhow::Result<Store> {
     let temp = Store::new()?;
-    for quad in graph.scoped_quads(scope)? {
-        temp.insert(&quad)?;
-    }
+    graph.copy_scoped_quads_into(scope, &temp)?;
     let shapes_graph = NamedNode::new(SHAPES_GRAPH_IRI)?;
+    let mut transaction = temp.start_transaction()?;
     for quad in shapes_store.iter() {
         let quad = quad?;
-        temp.insert(&Quad::new(
-            quad.subject.clone(),
-            quad.predicate.clone(),
-            quad.object.clone(),
+        transaction.insert(&Quad::new(
+            quad.subject,
+            quad.predicate,
+            quad.object,
             GraphName::NamedNode(shapes_graph.clone()),
-        ))?;
+        ));
     }
+    transaction.commit()?;
     Ok(temp)
-}
-
-/// Run a SELECT that may read `$shapesGraph` over the temporary store, with
-/// the scope's dataset plus the shapes graph as an available named graph.
-///
-/// The shapes graph is added to the AVAILABLE named graphs only, never to the
-/// default graph: `GRAPH $shapesGraph` must resolve, and the shapes triples
-/// must not leak into an unguarded data pattern.
-fn sparql_select_with_shapes(
-    graph: &Arc<GraphStore>,
-    scope: &ReadScope,
-    temp: &Store,
-    query: &str,
-) -> anyhow::Result<Vec<HashMap<String, String>>> {
-    let json_str = graph.sparql_select_scoped_on(temp, query, scope, &[SHAPES_GRAPH_IRI])?;
-    json_select_rows(&json_str)
 }
 
 /// Check whether `iri` is declared as `owl:Class` or `rdfs:Class` anywhere in
@@ -5056,52 +5023,15 @@ fn direct_property_shapes(store: &Store, shape: &str) -> anyhow::Result<Vec<Stri
     Ok(out)
 }
 
-/// Pre-bind variables with `VALUES` clauses instead of `substitute_variable`.
-///
-/// `substitute_variable` refuses a variable that is not in a SELECT
-/// projection. A custom component's parameters are usually only mentioned in
-/// the validator's FILTER (`$lang`), and an ASK has no projection at all, so
-/// substitution cannot express SHACL-SPARQL's pre-binding here.
-///
-/// Each binding goes into EVERY group that mentions its variable, through the
-/// same scanner the `sh:sparql` path uses. A single `VALUES` at the outer
-/// group is not visible to a FILTER inside a nested group or a UNION branch,
-/// which is evaluated over that group alone: a range check written as
-/// `{ … FILTER (?value > $hi) } UNION { … FILTER (?value < $lo) }` saw both
-/// parameters unbound, both filters failed, and the component answered
-/// `conforms: true` over out-of-range values.
-fn bind_custom_query(query: &str, bindings: &[(String, Term)]) -> String {
-    let mut bound = query.to_string();
-    for (variable, term) in bindings {
-        bound = inject_values_into_groups(&bound, variable, term);
-    }
-    bound
-}
-
-
-/// Insert `VALUES ?variable { term }` at the start of every group that
-/// mentions the variable.
-///
-/// A single outer `VALUES` is not visible inside a nested group whose `FILTER`
-/// is evaluated on its own. SHACL pre-binding requires the variable to be bound
-/// there too, which is what the `pre-binding-003` and `pre-binding-005` cases
-/// check. The scanner skips comments, strings and IRI references, and does not
-/// inject into a subquery's outer group.
-fn inject_values_into_groups(query: &str, variable: &str, term: &Term) -> String {
-    let values = format!("VALUES ?{variable} {{ {term} }} ");
-    inject_group(query, variable, &values)
-}
-
 /// End byte index of a comment, string literal or IRI reference beginning at
 /// `i`, or `None` when the character at `i` begins ordinary query text.
 ///
 /// This is the one place that knows where a `{`, `}` or `<` is DATA rather than
-/// syntax. The group scanner, the brace matcher and the variable detector all
-/// read it, and each used to carry its own copy; the copies disagreed with the
-/// grammar and with one another. All of them took every `<` for the start of an
-/// IRI reference and scanned to the next `>`, so the comparison in
-/// `FILTER (?o < 5)` — which has no `>` after it — swallowed the rest of the
-/// group and `VALUES ?this` was never injected (review of PR #4, P1).
+/// syntax. The variable detector and the Appendix A check both read it; each
+/// used to carry its own copy, and the copies disagreed with the grammar and
+/// with one another. They took every `<` for the start of an IRI reference and
+/// scanned to the next `>`, so the comparison in `FILTER (?o < 5)`, which has
+/// no `>` after it, swallowed the rest of the group (review of PR #4, P1).
 ///
 /// SPARQL's IRIREF grammar forbids whitespace, quotes and braces inside the
 /// angle brackets, so a `<` followed by one of those, or by `=`, is an
@@ -5185,82 +5115,6 @@ fn iri_ref_end(fragment: &str, i: usize) -> Option<usize> {
             }
             _ => j += c.len_utf8(),
         }
-    }
-    None
-}
-
-fn inject_group(fragment: &str, variable: &str, values: &str) -> String {
-    let mut out = String::with_capacity(fragment.len() + values.len() * 4);
-    let mut i = 0;
-    while i < fragment.len() {
-        if let Some(end) = data_token_end(fragment, i) {
-            out.push_str(&fragment[i..end]);
-            i = end;
-            continue;
-        }
-        let ch = fragment[i..].chars().next().expect("i is a char boundary");
-        if ch != '{' {
-            out.push(ch);
-            i += ch.len_utf8();
-            continue;
-        }
-        let Some(end) = matching_brace(fragment, i) else {
-            out.push('{');
-            i += ch.len_utf8();
-            continue;
-        };
-        let body = &fragment[i + 1..end];
-        let inner = inject_group(body, variable, values);
-        let trimmed = body.trim_start();
-        let is_subquery = ["SELECT", "ASK", "CONSTRUCT", "DESCRIBE"]
-            .iter()
-            .any(|kw| {
-                // `get`, not `[..]`: the body is the author's text, and a
-                // group opening with a multi-byte character (`{ ?名前 … }`)
-                // puts a keyword-length byte index inside that character.
-                // Slicing there panicked and took the CLI down with exit 101;
-                // under `serve` the tool call never answered.
-                trimmed
-                    .get(..kw.len())
-                    .is_some_and(|head| head.eq_ignore_ascii_case(kw))
-                    && trimmed[kw.len()..]
-                        .chars()
-                        .next()
-                        .is_none_or(|c| c.is_whitespace() || c == '{')
-            });
-        let already = trimmed.starts_with(&format!("VALUES ?{variable}"))
-            || trimmed.starts_with(&format!("VALUES ${variable}"));
-        out.push('{');
-        if mentions_variable(body, variable) && !is_subquery && !already {
-            out.push_str(values);
-        }
-        out.push_str(&inner);
-        out.push('}');
-        i = end + 1;
-    }
-    out
-}
-
-fn matching_brace(fragment: &str, open: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut i = open;
-    while i < fragment.len() {
-        if let Some(end) = data_token_end(fragment, i) {
-            i = end;
-            continue;
-        }
-        let c = fragment[i..].chars().next()?;
-        match c {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(i);
-                }
-            }
-            _ => {}
-        }
-        i += c.len_utf8();
     }
     None
 }
@@ -5493,8 +5347,7 @@ fn evaluate_custom_components_for_shape(
                     for combination in &combinations {
                         let mut bindings = combination.clone();
                         bindings.push(("this".to_string(), focus.clone()));
-                        let bound_query = bind_custom_query(&query, &bindings);
-                        let rows = match graph_sparql_select(graph, scope, &bound_query) {
+                        let rows = match graph.sparql_select_scoped_bound(&query, &bindings, scope) {
                             Ok(rows) => rows,
                             Err(e) => {
                                 skipped.push(serde_json::json!({
@@ -5605,9 +5458,8 @@ fn evaluate_custom_components_for_shape(
                         let mut bindings = combination.clone();
                         bindings.push(("this".to_string(), focus.clone()));
                         bindings.push(("value".to_string(), focus.clone()));
-                        let bound_query = bind_custom_query(&ask_full, &bindings);
                         let conforms =
-                            match graph.sparql_ask_scoped_bound(&bound_query, &[], scope) {
+                            match graph.sparql_ask_scoped_bound(&ask_full, &bindings, scope) {
                                 Ok(value) => value,
                                 Err(e) => {
                                     skipped.push(serde_json::json!({
