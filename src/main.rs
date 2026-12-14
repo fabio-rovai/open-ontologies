@@ -22,7 +22,7 @@ data_dir = "~/.open-ontologies"
 # ontology_dirs = ["./ttl_data"]
 
 # [cache]
-# Compile-cache: parsed ontologies are written to N-Triples files for fast reload.
+# Compile-cache: parsed ontology datasets are written to N-Quads files for fast reload.
 # enabled = true
 # dir = "~/.open-ontologies/cache"
 # # Idle timeout in seconds before the active ontology is unloaded from memory.
@@ -1711,7 +1711,7 @@ fn setup(data_dir: &str) -> anyhow::Result<(StateDb, Arc<GraphStore>)> {
     let cfg_path = data_path.join("config.toml");
     let cfg = open_ontologies::config::Config::load(&cfg_path).unwrap_or_default();
     open_ontologies::runtime::init_from_config(&cfg);
-    let graph = build_main_graph(&cfg.storage, data_path)?;
+    let graph = build_main_graph(&cfg.storage, data_path, None)?;
     Ok((db, graph))
 }
 
@@ -1773,9 +1773,14 @@ fn is_memory_storage(data_dir: &str) -> bool {
 fn build_main_graph(
     cfg: &open_ontologies::config::StorageConfig,
     data_dir: &std::path::Path,
+    cli_mode: Option<&str>,
 ) -> anyhow::Result<Arc<GraphStore>> {
-    use open_ontologies::config::{resolve_storage_mode, StorageMode};
-    match resolve_storage_mode(cfg) {
+    use open_ontologies::config::{StorageMode, resolve_storage_mode, resolve_storage_mode_from};
+    let mode = match cli_mode {
+        Some(mode) => resolve_storage_mode_from(Some(mode), cfg),
+        None => resolve_storage_mode(cfg),
+    };
+    match mode {
         StorageMode::Memory => Ok(Arc::new(GraphStore::new())),
         StorageMode::Persistent => {
             let path = data_dir.join("triplestore");
@@ -2292,11 +2297,7 @@ async fn async_main() -> anyhow::Result<()> {
             std::fs::create_dir_all(data_path)?;
             let db = StateDb::open(&db_path)?;
 
-            let mut storage_cfg = cfg.storage.clone();
-            if let Some(m) = storage_mode.as_deref() {
-                storage_cfg.mode = m.to_string();
-            }
-            let graph = build_main_graph(&storage_cfg, data_path)?;
+            let graph = build_main_graph(&cfg.storage, data_path, storage_mode.as_deref())?;
 
             // Monitor: CLI `--watch` forces enabled; otherwise fall back to
             // `[monitor] enabled`. CLI `--watch-interval` > env > `[monitor]
@@ -2431,11 +2432,8 @@ async fn async_main() -> anyhow::Result<()> {
             std::fs::create_dir_all(&data_path_owned)?;
 
             // Shared graph store — all MCP sessions (agent + frontend) see the same triples
-            let mut storage_cfg = cfg.storage.clone();
-            if let Some(m) = storage_mode.as_deref() {
-                storage_cfg.mode = m.to_string();
-            }
-            let shared_graph = build_main_graph(&storage_cfg, &data_path_owned)?;
+            let shared_graph =
+                build_main_graph(&cfg.storage, &data_path_owned, storage_mode.as_deref())?;
 
             // Shared StateDb for lineage REST endpoint
             let shared_db = StateDb::open(&db_path_owned)?;

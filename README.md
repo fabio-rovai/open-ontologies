@@ -356,8 +356,14 @@ as `open-ontologies validate <file.ttl>`.
 
 ## Connect to Claude
 
-Add this block to `~/.claude/settings.json` for Claude Code, or to
-`~/Library/Application Support/Claude/claude_desktop_config.json` for Claude Desktop:
+For Claude Code, run this from your project directory.
+
+```bash
+claude mcp add --transport stdio open-ontologies -- open-ontologies serve
+```
+
+For Claude Desktop on macOS, add this block to
+`~/Library/Application Support/Claude/claude_desktop_config.json`.
 
 ```json
 {
@@ -370,7 +376,7 @@ Add this block to `~/.claude/settings.json` for Claude Code, or to
 }
 ```
 
-Restart the client and the `onto_*` tools will be there. For Cursor, Windsurf,
+Restart Claude Desktop to load the `onto_*` tools. For Cursor, Windsurf,
 Zed and VS Code, see [docs/quickstart.md](docs/quickstart.md).
 
 ## Stars

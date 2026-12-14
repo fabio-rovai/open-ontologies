@@ -287,7 +287,13 @@ Docker 镜像只提供 linux/amd64 版本，所以在 Apple 芯片的 Mac 上需
 
 ## 接入 Claude
 
-把下面这段配置加到 `~/.claude/settings.json`（Claude Code）或 `~/Library/Application Support/Claude/claude_desktop_config.json`（Claude Desktop）：
+使用 Claude Code 时，在项目目录中运行以下命令。
+
+```bash
+claude mcp add --transport stdio open-ontologies -- open-ontologies serve
+```
+
+在 macOS 上使用 Claude Desktop 时，将以下配置添加到 `~/Library/Application Support/Claude/claude_desktop_config.json`。
 
 ```json
 {
@@ -300,7 +306,7 @@ Docker 镜像只提供 linux/amd64 版本，所以在 Apple 芯片的 Mac 上需
 }
 ```
 
-重启客户端后，就能使用 `onto_*` 工具了。Cursor、Windsurf、Zed 和 VS Code 的配置方法见 [docs/quickstart.md](docs/quickstart.md)。
+重启 Claude Desktop 后，就能使用 `onto_*` 工具了。Cursor、Windsurf、Zed 和 VS Code 的配置方法见 [docs/quickstart.md](docs/quickstart.md)。
 
 ## Star 历史
 

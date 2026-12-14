@@ -5,7 +5,7 @@
 //!
 //! The registry tracks the *currently loaded* ontology (a single active slot
 //! at a time) along with the metadata needed to reload it cheaply from the
-//! N-Triples compile cache.
+//! N-Quads compile cache.
 //!
 //! Lifecycle:
 //!   1. `load_file(path, name, opts)` — parses (or reads cache), populates
@@ -15,8 +15,8 @@
 //!   3. Background `evictor_tick()` clears the in-memory store if the active
 //!      entry has been idle for longer than `idle_ttl_secs`.
 //!   4. `ensure_loaded()` — called by every read tool *before* using the graph;
-//!      if the store was evicted, it reloads from the cache (or from source if
-//!      `auto_refresh` detected a change).
+//!      if the store was evicted, it restores the live snapshot, with the
+//!      compile cache or source file as fallbacks.
 use anyhow::{anyhow, Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -43,7 +43,7 @@ pub struct LoadResult {
     pub name: String,
     pub source_path: String,
     pub triple_count: usize,
-    /// "cache" if loaded from N-Triples cache, "source" if re-parsed.
+    /// "cache" if loaded from the N-Quads cache, "source" if re-parsed.
     pub origin: &'static str,
     pub cache_path: String,
 }
@@ -417,7 +417,7 @@ impl OntologyRegistry {
     /// - If `name` is the active slot, this re-parses and replaces both the
     ///   in-memory store and the on-disk cache (same effect as `recompile()`).
     /// - If `name` is a non-active cache entry, the source is parsed into a
-    ///   *temporary* `GraphStore`, the new N-Triples cache file is written
+    ///   *temporary* `GraphStore`, the new N-Quads cache file is written
     ///   atomically, the metadata row is updated, and the active slot is
     ///   left completely untouched. This makes it safe to refresh background
     ///   ontologies without disturbing whatever is currently being queried.

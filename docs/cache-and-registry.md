@@ -5,10 +5,10 @@ Ontologies suitable for serving many ontologies on a memory-constrained host.
 
 ## 1. Compile cache (parsed-graph reuse)
 
-When `onto_load` is called with a file path, the parsed graph is serialized
-to N-Triples and written to `[cache] dir`. Subsequent loads of the same
-source file (unchanged mtime/size/sha) read the N-Triples cache directly,
-which is significantly faster than re-parsing Turtle / RDF-XML / etc.
+When `onto_load` is called with a file path, the parsed dataset is written
+as N-Quads (`.nq`) in `[cache] dir`. This preserves named graphs. Subsequent
+loads of the same source file (unchanged mtime/size/sha) can read that
+cache directly instead of re-parsing the source.
 
 Configuration (`config.toml`):
 
@@ -25,9 +25,10 @@ ontology with `onto_recompile`.
 ## 2. Idle TTL eviction (memory-saving)
 
 The registry tracks a `last_access` timestamp for the active ontology.
-A background task running every `evictor_interval_secs` seconds clears
-the in-memory store when `now - last_access >= idle_ttl_secs`. The
-on-disk N-Triples cache is preserved.
+A background task checks the idle time every `evictor_interval_secs`
+seconds. At `idle_ttl_secs`, it writes a separate N-Quads snapshot of the
+live graph before clearing the in-memory store. The snapshot includes
+changes made since loading and leaves the compile cache intact.
 
 ```toml
 [cache]
@@ -41,16 +42,17 @@ Set `idle_ttl_secs = 0` to disable eviction.
 
 Every read tool (`onto_query`, `onto_stats`, `onto_save`, ...) calls
 `registry.ensure_loaded()` before touching the graph. If the ontology
-was evicted, it is reloaded from the N-Triples cache. The MCP client
-sees a slightly slower first query after eviction; subsequent queries
-hit warm memory.
+was evicted, the registry restores the live snapshot. If there is no
+snapshot, it loads the compile cache or, when that file is also absent,
+the source. The first query after eviction may take longer.
 
 ## 4. Auto-refresh on file change
 
-When `onto_load` was called with `auto_refresh: true` (or `--auto-refresh`
-was passed to the server), `ensure_loaded()` additionally checks the
-source file's mtime/size/sha on every call. If it changed, the source
-is re-parsed and the cache is rewritten before the query runs.
+File loads through `onto_load` and `onto_repo_load` inherit the server
+default from `[cache] auto_refresh` or `--auto-refresh`. Set `auto_refresh`
+on the load to override the default. When enabled, `ensure_loaded()`
+checks the source file's mtime, size and hash before a read. If the source
+changed, it is re-parsed and the cache is rewritten before the read runs.
 
 This is opt-in for predictability — without it, running `onto_recompile`
 is the explicit way to pick up source-file edits.
@@ -103,7 +105,7 @@ via `tools/call`.
 | `onto_recompile` | Re-parse the source. With `name`: rebuilds that cached entry — if it is not the active slot, the in-memory store is left untouched (safe background refresh). Without `name`: recompiles the active ontology and reloads it. |
 | `onto_cache_status` | Active slot, all cache rows, and effective config. |
 | `onto_cache_list` | Lighter alternative to `onto_cache_status` — returns just the array of cached ontologies with metadata and `is_active`/`in_memory` flags. |
-| `onto_cache_remove` | Remove a cached ontology by name. If it is the active slot, the in-memory store is unloaded first. By default the on-disk N-Triples file is also deleted; pass `delete_file=false` to keep it. |
+| `onto_cache_remove` | Remove a cached ontology by name. If it is the active slot, the in-memory store is unloaded first. By default the on-disk N-Quads cache file is also deleted; pass `delete_file=false` to keep it. |
 | `onto_repo_list` | List RDF/OWL files in the configured `[general] ontology_dirs` directories. Returns `path`, `name`, `size`, `mtime`, `is_cached`, `is_active` for each entry. Optional `dir` (must be inside a configured repo), `recursive`, `glob`, `limit`, `offset`. |
 | `onto_repo_load` | Load an ontology from a configured repo by bare name (file stem), relative path, or absolute path inside a repo. Reuses the same compile-cache / TTL-eviction path as `onto_load`. |
 
@@ -145,7 +147,7 @@ compile cache is keyed by `name` and supports many entries. The combination
 of `onto_load`, `onto_cache_list`, `onto_cache_remove`, and per-name
 `onto_recompile`/`onto_unload` lets operators:
 
-- maintain a set of pre-compiled N-Triples caches for many ontologies,
+- maintain a set of pre-compiled N-Quads caches for many ontologies,
 - swap which one is currently active by calling `onto_load` with the
   matching path (cache will be reused since the source is unchanged),
 - refresh background ontologies' caches *without* disturbing the active

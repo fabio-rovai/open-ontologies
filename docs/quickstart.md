@@ -16,7 +16,15 @@ open-ontologies init
 
 ## Connect
 
-Add to your MCP client config (Claude Code: `~/.claude/settings.json`):
+For Claude Code, run this from your project directory.
+
+```bash
+claude mcp add --transport stdio open-ontologies -- open-ontologies serve
+```
+
+To share the server with your team in Claude Code, put the following block in
+`.mcp.json` at the project root. For another MCP client that uses
+`mcpServers`, add the block to that client's MCP configuration.
 
 ```json
 {
@@ -48,14 +56,17 @@ Most MCP tools also work as CLI subcommands. The embedding tools (`onto_embed`, 
 # Validate a Turtle file
 open-ontologies validate pizza.ttl
 
-# Load and query
-open-ontologies load pizza.ttl
-open-ontologies query "SELECT ?class WHERE { ?class a owl:Class }" --pretty
+# Keep the loaded graph across the CLI invocations in this subshell.
+(
+  export OPEN_ONTOLOGIES_STORAGE_MODE=persistent
+  open-ontologies load pizza.ttl
+  open-ontologies query "PREFIX owl: <http://www.w3.org/2002/07/owl#> SELECT ?class WHERE { ?class a owl:Class }" --pretty
 
-# Run SHIQ tableaux reasoning
-open-ontologies reason --profile owl-dl
-# ...with a 30 s budget per phase for this run (overrides [reasoner] in config.toml)
-open-ontologies reason --profile owl-dl --phase-timeout-ms 30000
+  # Run SHIQ tableaux reasoning against the same graph.
+  open-ontologies reason --profile owl-dl
+  # Use a 30 s budget per phase for this run (overrides [reasoner] in config.toml).
+  open-ontologies reason --profile owl-dl --phase-timeout-ms 30000
+)
 
 # Semantic search (requires a build with --features embeddings)
 open-ontologies init  # on an embeddings build, downloads a 448 MB ONNX model and a 16 MB tokenizer

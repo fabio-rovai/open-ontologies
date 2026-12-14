@@ -2,6 +2,33 @@
 
 from open_ontologies_lite import OntologyEngine
 
+
+def test_ontology_wide_checks_include_named_graphs():
+    import pyoxigraph as ox
+
+    engine = OntologyEngine()
+    engine.load(
+        """
+        @prefix ex: <https://example.org/books/> .
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        ex:book1 ex:title "A title" .
+        ex:schema { ex:Book a owl:Class . }
+        ex:catalog { ex:Book a owl:Class . ex:book1 a ex:Book . }
+        """,
+        "trig",
+    )
+
+    assert engine.stats() == {"triples": 4, "classes": 1, "properties": 0, "individuals": 1}
+    assert engine.lint() == {
+        "issue_count": 1,
+        "issues": [{"rule": "missing-label", "term": "https://example.org/books/Book"}],
+    }
+
+    assert len(list(ox.parse(engine.dump_union(), format=ox.RdfFormat.TURTLE))) == 3
+    assert len(list(ox.parse(engine.dump(), format=ox.RdfFormat.TURTLE))) == 1
+    query = "ASK { <https://example.org/books/Book> a <http://www.w3.org/2002/07/owl#Class> }"
+    assert engine.query(query)["boolean"] is False
+
 ONT = """
 @prefix ex:   <http://example.org/> .
 @prefix owl:  <http://www.w3.org/2002/07/owl#> .

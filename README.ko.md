@@ -287,7 +287,13 @@ Docker 이미지는 linux/amd64용만 있으므로, Apple silicon에서는 `dock
 
 ## Claude에 연결하기
 
-Claude Code는 `~/.claude/settings.json`에, Claude Desktop은 `~/Library/Application Support/Claude/claude_desktop_config.json`에 아래 블록을 추가하세요:
+Claude Code를 사용한다면 프로젝트 디렉터리에서 다음 명령을 실행하세요.
+
+```bash
+claude mcp add --transport stdio open-ontologies -- open-ontologies serve
+```
+
+macOS의 Claude Desktop을 사용한다면 `~/Library/Application Support/Claude/claude_desktop_config.json`에 아래 블록을 추가하세요.
 
 ```json
 {
@@ -300,7 +306,7 @@ Claude Code는 `~/.claude/settings.json`에, Claude Desktop은 `~/Library/Applic
 }
 ```
 
-클라이언트를 다시 시작하면 `onto_*` 도구가 나타납니다. Cursor, Windsurf, Zed, VS Code는 [docs/quickstart.md](docs/quickstart.md)를 참고하세요.
+Claude Desktop을 다시 시작하면 `onto_*` 도구가 나타납니다. Cursor, Windsurf, Zed, VS Code는 [docs/quickstart.md](docs/quickstart.md)를 참고하세요.
 
 ## GitHub 스타 추이
 

@@ -17,10 +17,13 @@ pip install open-ontologies-lite        # one universal wheel, no compiler
 ## Use as a Python library
 
 ```python
+from pathlib import Path
+
 from open_ontologies_lite import OntologyEngine
 
 engine = OntologyEngine()
-engine.load(open("ontology.ttl").read())          # load Turtle
+ttl = Path("ontology.ttl").read_text(encoding="utf-8")
+engine.load(ttl)
 print(engine.stats())                              # {'triples':..,'classes':..,..}
 
 rows = engine.query(
@@ -86,6 +89,12 @@ Lite never calls an embedding model; bring vectors from your orchestrator and le
 adjudicate the candidates.
 
 ## Use as an MCP server
+
+Install the server extra before running either launcher.
+
+```bash
+pip install "open-ontologies-lite[server]"
+```
 
 ```bash
 open-ontologies-lite          # stdio MCP server

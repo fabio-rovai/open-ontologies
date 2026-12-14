@@ -277,7 +277,7 @@ pub struct CacheEntry {
     pub last_access_at: String,
 }
 
-/// Manages the on-disk N-Triples cache plus its SQLite metadata.
+/// Manages the on-disk N-Quads cache plus its SQLite metadata.
 pub struct CacheManager {
     cache_dir: PathBuf,
     db: StateDb,
