@@ -49,7 +49,7 @@ tokio-util = "0.7"
 tokio = { version = "1", features = ["full"] }
 oxigraph = "0.5"
 # Reuse the parser already locked by Oxigraph to journal affected update quads.
-spargebra = { git = "https://github.com/fabio-rovai/oxigraph.git", rev = "37db8e1522585ed2f9aa994be6c5c716859af5c8" }
+spargebra = { git = "https://github.com/fabio-rovai/oxigraph.git", rev = "0a5c00d21c239f9d5e4d4df767d120f458a11630" }
 rusqlite = { version = "0.41", features = ["bundled"] }
 reqwest = { version = "0.12", features = ["json"] }
 # Default features off: we use `reqwest` to make HTTP requests.
@@ -131,7 +131,7 @@ toml = "0.8"
 # not grow by a single crate.
 proptest = "1"
 
-# A patched Oxigraph, pinned by revision: release 0.5.13 plus four changes, on
+# A patched Oxigraph, pinned by revision: release 0.5.13 plus six changes, on
 # branch `oo/lexical-forms-0.5.13` of the fork.
 #
 # 1. `Store::snapshot`, not in Oxigraph 0.5. It is a read view pinned to one
@@ -158,16 +158,28 @@ proptest = "1"
 # 4. The fork's W3C testsuite compares result literals by value through
 #    spareval, since with change 2 a round trip through a store no longer
 #    normalises them. Test code only; nothing OO links changes.
+# 5. md-5, sha1 and sha2 resolve to one minor (here #494). spareval hashes
+#    through one `Digest` trait, and with each crate on ">=0.10,<0.12" a
+#    routine `cargo update` here moved sha2 to 0.11 and left md-5 on 0.10,
+#    which does not compile. Upstream has the same ranges.
+# 6. `substitute_variable` does what SHACL-SPARQL pre-binding needs (here #495,
+#    #496, #497). The optimizer plans from the substituted variables, where it
+#    planned from none and folded `{ FILTER(bound(?x)) }` to an empty group;
+#    and a variable the query does not project (a SELECT that leaves it out,
+#    or an ASK whose FILTER alone reads it) is projected for the evaluation,
+#    where it was refused. The SHACL validator pre-binds every term this way,
+#    blank nodes included, and parses each constraint once. Not proposed
+#    upstream yet.
 #
 # Release 0.5.13 is the base, rather than 0.5.9, for oxigraph/oxigraph#1974,
 # released in 0.5.12: 0.5.9 parses an arithmetic chain to the right, so
 # `8-3-2` was 7 and `7/20*1000` was 0.00035 (here #349).
 #
 # Pinned by REVISION and not by branch, so that what CI builds is what was
-# reviewed. The stanza can go when an upstream release carries all three
-# library changes, which means Oxigraph 0.6 with #2010 merged: `Store::snapshot`
-# (oxigraph/oxigraph#1957, there named `Snapshot`) and the STR fix are on main,
-# and #2010 is open. The `oxigraph` bound in `[dependencies]` then moves to
-# that release.
+# reviewed. The stanza can go when an upstream release carries the library
+# changes, which means Oxigraph 0.6 with #2010 merged and changes 5 and 6
+# upstream: `Store::snapshot` (oxigraph/oxigraph#1957, there named `Snapshot`)
+# and the STR fix are on main, and #2010 is open. The `oxigraph` bound in
+# `[dependencies]` then moves to that release.
 [patch.crates-io]
-oxigraph = { git = "https://github.com/fabio-rovai/oxigraph.git", rev = "37db8e1522585ed2f9aa994be6c5c716859af5c8" }
+oxigraph = { git = "https://github.com/fabio-rovai/oxigraph.git", rev = "0a5c00d21c239f9d5e4d4df767d120f458a11630" }
