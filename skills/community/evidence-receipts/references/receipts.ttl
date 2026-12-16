@@ -1,0 +1,54 @@
+@prefix demo: <urn:verification-receipts:> .
+
+demo:CurrentCase a demo:Case ;
+    demo:caseId "current" ;
+    demo:targetTask demo:package ;
+    demo:targetArtifact demo:artifact-v2 ;
+    demo:hasReceipt demo:currentPass, demo:siblingPass, demo:stalePass .
+
+demo:DisputedCase a demo:Case ;
+    demo:caseId "disputed" ;
+    demo:targetTask demo:restore ;
+    demo:targetArtifact demo:snapshot-v1 ;
+    demo:hasReceipt demo:disputedPass, demo:disputedFail .
+
+demo:MissingCase a demo:Case ;
+    demo:caseId "missing" ;
+    demo:targetTask demo:export ;
+    demo:targetArtifact demo:export-v1 ;
+    demo:hasReceipt demo:incomplete .
+
+demo:currentPass a demo:VerificationReceipt ;
+    demo:sourceId "current-pass" ;
+    demo:observedTask demo:package ;
+    demo:observedArtifact demo:artifact-v2 ;
+    demo:outcome "passed" .
+
+demo:siblingPass a demo:VerificationReceipt ;
+    demo:sourceId "sibling-pass" ;
+    demo:observedTask demo:package-debug ;
+    demo:observedArtifact demo:artifact-v2 ;
+    demo:outcome "passed" .
+
+demo:stalePass a demo:VerificationReceipt ;
+    demo:sourceId "stale-pass" ;
+    demo:observedTask demo:package ;
+    demo:observedArtifact demo:artifact-v1 ;
+    demo:outcome "passed" .
+
+demo:disputedPass a demo:VerificationReceipt ;
+    demo:sourceId "disputed-pass" ;
+    demo:observedTask demo:restore ;
+    demo:observedArtifact demo:snapshot-v1 ;
+    demo:outcome "passed" .
+
+demo:disputedFail a demo:VerificationReceipt ;
+    demo:sourceId "disputed-fail" ;
+    demo:observedTask demo:restore ;
+    demo:observedArtifact demo:snapshot-v1 ;
+    demo:outcome "failed" .
+
+demo:incomplete a demo:VerificationReceipt ;
+    demo:sourceId "incomplete" ;
+    demo:observedTask demo:export ;
+    demo:outcome "passed" .
