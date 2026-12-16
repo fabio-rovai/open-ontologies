@@ -1,0 +1,10 @@
+@prefix demo: <urn:verification-receipts:> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+demo:ReceiptShape a sh:NodeShape ;
+    sh:targetClass demo:VerificationReceipt ;
+    sh:property [ sh:path demo:sourceId ; sh:datatype xsd:string ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path demo:observedTask ; sh:nodeKind sh:IRI ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path demo:observedArtifact ; sh:nodeKind sh:IRI ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path demo:outcome ; sh:in ( "passed" "failed" ) ; sh:minCount 1 ; sh:maxCount 1 ] .
