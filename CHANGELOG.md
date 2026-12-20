@@ -4,6 +4,8 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-20
+
 ### Added
 
 - **`onto_marketplace` can search and install versioned releases from
@@ -340,7 +342,8 @@ All notable changes to Open Ontologies are documented here.
 
 ### Security
 
-- **A web page can no longer drive a `serve-http` that has no token.** The
+- **A web page can no longer drive a `serve-http` that has no token**
+  ([GHSA-4rr5-47cj-4j9c](https://github.com/fabio-rovai/open-ontologies/security/advisories/GHSA-4rr5-47cj-4j9c)). The
   router answered every origin with `Access-Control-Allow-Origin: *`, and a
   loopback bind does not keep out a page open in the operator's own browser.
   Any site the operator visited could read every loaded graph, change it, and

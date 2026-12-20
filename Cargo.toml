@@ -1,6 +1,6 @@
 [package]
 name = "open-ontologies"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2024"
 # The oldest Rust the locked dependencies build with. On 10 Nov 2026 it rose
 # from 1.88 to 1.89: rusqlite 0.41 requires 1.89, and it is the first rusqlite

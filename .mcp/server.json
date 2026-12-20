@@ -3,11 +3,11 @@
   "name": "io.github.fabio-rovai/open-ontologies",
   "title": "Open Ontologies",
   "description": "Build, validate, query, diff, lint and reason over RDF and OWL ontologies, with SHACL and SPARQL",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/fabio-rovai/open-ontologies:2.1.0",
+      "identifier": "ghcr.io/fabio-rovai/open-ontologies:2.2.0",
       "transport": {
         "type": "stdio"
       }
