@@ -619,12 +619,12 @@ structure Conforming (I : Interpretation) : Prop where
   it, so the absence of that phrase here is a choice; and Table 5.1 gives
   `ICEXT(x) ⊆ IR`, which is the universe the intersection is taken in.
 
-  The reading is not idle. `Rules.lean`'s `takeChain` accepts an empty chain, so
-  `cls-int1` fires on `c owl:intersectionOf rdf:nil` and concludes
-  `x rdf:type c` for EVERY `x`. `Semantics.lean`'s `Model.int` quantifies over
-  the whole domain and therefore already commits this repository to the same
-  reading. Under the other reading, that step would be unsound and this field
-  would be too strong. -/
+  The reading is not idle. `Semantics.lean`'s `Model.int` quantifies over the
+  whole domain and therefore already commits this repository to the same
+  reading. No checked step uses it at `n = 0` any more: `cls-int1` used to
+  accept a step over `c owl:intersectionOf rdf:nil` and conclude
+  `x rdf:type c` for EVERY `x`, and since #507 the arm requires a list member.
+  Under the other reading this field would be too strong. -/
   int_fwd : ∀ z s cs, I.IEXT (I.IS V.intersectionOf) z s → I.Seq s cs →
     ∀ x, (I.ICEXT z x ↔ ∀ c ∈ cs, I.ICEXT c x)
   /-- RBS Table 5.4, the `owl:unionOf` row, forward.

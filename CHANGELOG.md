@@ -6,6 +6,19 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **The reasoner now evaluates `prp-spo2` (#504).** The OWL 2 RL rule for
+  `owl:propertyChainAxiom` is now evaluated at `owl-rl` and `owl-rl-ext`.
+  Before this change, the reasoner did not evaluate `prp-spo2`: from
+  `:t owl:propertyChainAxiom ( :r :s )`, `:a :r :b` and `:b :s :c` it
+  concluded nothing, and now it concludes `:a :t :c`. The rule table is now
+  34 of OWL 2 RL's 78 rules.
+
+  In the case of `prp-spo2`, the certificate cites the axiom triple, the list
+  cells and the path, and `oo-cert` checks them. The axiom and its list are
+  read from the asserted triples only. If the chain is empty, then it
+  concludes nothing. If the chain has an inverse property as a member, then
+  it also concludes nothing (see #512). `onto_reason_incremental` hands a
+  store that states a chain to the full reasoner.
 - **The first community skill in `skills/community` is `evidence-receipts`
   (#500).** This skill was contributed by bayfitt. The purpose of this skill
   is to verify whether the verification receipts support an outcome for a

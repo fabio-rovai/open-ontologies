@@ -287,10 +287,10 @@ conclusion occurs in the asserted graph, so that in any model of the graph every
 Nobody has written it.
 
 One reading of a cell is load-bearing and is flagged at the field: RBS Table 5.4 at `n = 0`, where
-`ICEXT(c1) ∩ … ∩ ICEXT(cn)` is read as `IR`. `Rules.lean`'s `takeChain` accepts an empty chain, so
-`cls-int1` fires on `c owl:intersectionOf rdf:nil` and concludes `x rdf:type c` for every `x`, and
-`Model.int` quantifies over the whole domain, so the engine and the existing Lean already depend on
-that reading.
+`ICEXT(c1) ∩ … ∩ ICEXT(cn)` is read as `IR`. `Model.int` quantifies over the whole domain, so the
+existing Lean already depends on that reading. No certificate step does: `cls-int1` used to accept a
+step over `c owl:intersectionOf rdf:nil` and conclude `x rdf:type c` for every `x`, and since #507
+it refuses one.
 
 `lean/OOCert/ConformingWitness.lean` exhibits an interpretation satisfying every stated condition,
 plus every RDF and RDFS axiomatic triple in both tables and three identity rows of RBS Table 5.2
