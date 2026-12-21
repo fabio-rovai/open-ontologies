@@ -4,6 +4,15 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Three files stated tool totals the server had outgrown, and the test that
+  checks totals now reads that phrasing.** `SKILL.md`, `studio/README.md` and
+  `docs/interop-with-graph-platforms.md` said 110, 109 and 113. The server
+  registers 124. `no_file_states_a_tool_count_this_build_cannot_justify` only
+  matched a number directly followed by the word, so a qualifier such as `MCP`
+  between the two hid the total from it.
+
 ## [2.2.0] - 2026-12-20
 
 ### Added

@@ -265,10 +265,11 @@ fn no_file_states_a_tool_count_this_build_cannot_justify() {
     let justifiable = [n, n - gated, gated];
 
     // Records of what was true at the time. Never rewritten to match today.
-    const HISTORICAL: [&str; 6] = [
+    const HISTORICAL: [&str; 7] = [
         "CHANGELOG.md",       // releases state what shipped in them
         "docs/decisions/",    // decision records, including the counts they diagnose
         "docs/plans/",        // dated design documents
+        "docs/superpowers/plans/", // the same, for the studio port and the plugin
         "studio/docs/plans/", // the same, for the studio
         "case-studies/",      // delivered work, quoted as delivered
         "benchmark/",         // recorded measurements, and "tool calls" is not a total
@@ -292,6 +293,11 @@ fn no_file_states_a_tool_count_this_build_cannot_justify() {
         }
         let Ok(text) = std::fs::read_to_string(repo().join(rel)) else { continue };
         for (lineno, line) in text.lines().enumerate() {
+            // A total is often written with a qualifier between the number and
+            // the noun, as in `N MCP tools`. Without this, a qualified total was
+            // invisible here, and three files kept totals the server had outgrown.
+            let line = line.replace(" MCP tool", " tool").replace(" `onto_*` tool", " tool");
+            let line = line.as_str();
             for (i, _) in line.match_indices(" tool") {
                 let after = &line[i + " tool".len()..];
                 // " tools" or " tool " only; never " tool calls", which counts
