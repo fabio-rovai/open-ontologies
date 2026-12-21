@@ -721,6 +721,11 @@ jobs:
         # prp-spo2 (#504). Four of its tests run `oo-cert` over certificates the
         # engine wrote and over forged ones, and would skip without lake.
         run: OO_REQUIRE_FIXTURES=1 cargo test --test prp_spo2_test -- --nocapture
+      - name: Check the three identity rules through the proved checker
+        # prp-fp, cls-maxqc3 and prp-key (#503, #505, #506). Six of its tests
+        # run `oo-cert` and `oo-refute` over certificates the engine wrote and
+        # over forged ones, and would skip without lake.
+        run: OO_REQUIRE_FIXTURES=1 cargo test --test same_as_rules_test -- --nocapture
       - name: Check the verified SHACL Core evaluator against the W3C suite
         # This job used to run a bare `lake build` while `Shacl` was not a
         # default target, so the SHACL proofs did not compile at the commit

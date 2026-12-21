@@ -15,8 +15,11 @@
 //!   2. A disjunctive axiom is reported OUTSIDE the fragment.
 //!   3. An axiom INSIDE the fragment whose rule is unimplemented is reported in
 //!      the other bucket, and the two are never merged. This is the test the
-//!      whole tool is for: `owl:hasKey` and `owl:FunctionalProperty` are Horn,
-//!      OWL 2 RL has `prp-key` and `prp-fp`, and this engine runs neither.
+//!      whole tool is for: `owl:InverseFunctionalProperty` and an unqualified
+//!      `owl:maxCardinality` of one are Horn, OWL 2 RL has `prp-ifp` and
+//!      `cls-maxc2`, and this engine runs neither. (`owl:hasKey` and
+//!      `owl:FunctionalProperty` were the two examples until 21 December 2026:
+//!      `prp-key` and `prp-fp` run now, #503 and #505.)
 //!   4. The splitting asymmetry: a conjunction splits in a consequent and does
 //!      NOT split in an antecedent, because dropping a conjunct from a rule
 //!      body makes it fire more often, which is unsound rather than weaker.
@@ -108,10 +111,10 @@ fn the_rule_table_adds_up() {
         .filter(|r| rule_status(r.name) == RuleStatus::NotImplemented)
         .count();
 
-    assert_eq!(evaluated, 34, "the figure six other files state as `34 of 78`");
+    assert_eq!(evaluated, 37, "the figure six other files state as `37 of 78`");
     assert_eq!(clash, 14, "fourteen of the seventeen false-concluding rules are detected");
     assert_eq!(undetected, 3, "and three are not: reason::CLASH_RULES_NOT_DETECTED");
-    assert_eq!(unimplemented, 27);
+    assert_eq!(unimplemented, 24);
     assert_eq!(evaluated + clash + undetected + unimplemented, 78);
 }
 
@@ -160,7 +163,7 @@ fn the_seventeen_false_concluding_rules_agree_with_the_engine() {
 
 /// **Gate.** `reason::RULES_EVALUATED` is the rules `src/reason.rs` emits.
 ///
-/// The list is the source of the figure "34 of 78". A figure next to the thing
+/// The list is the source of the figure "37 of 78". A figure next to the thing
 /// it measures must be derived and never typed, and a `const` is typed, so this
 /// greps the file for its own `emit` calls and refuses to let the two disagree.
 /// Add a rule without a line, or a line without a rule, and this fails.
@@ -170,7 +173,7 @@ fn the_evaluated_rule_list_is_the_rules_this_file_emits() {
         .expect("src/reason.rs must be readable");
 
     // Two sources, because the engine names a rule in two places. Most rows
-    // live in the `BUILTIN_RULES` table and fire as `Fired::Bound`; the four
+    // live in the `BUILTIN_RULES` table and fire as `Fired::Bound`; the six
     // that chain their own premises name themselves at the call site as
     // `Fired::Chained`. Reading only one of the two would silently under-count,
     // which is the failure this gate exists to prevent.
@@ -195,7 +198,7 @@ fn the_evaluated_rule_list_is_the_rules_this_file_emits() {
     assert!(
         emitted.len() > table_rows,
         "the grep itself is broken: no Fired::Chained call site found, and the \
-         engine has four of them"
+         engine has six of them"
     );
 
     let declared: BTreeSet<String> = open_ontologies::reason::RULES_EVALUATED
@@ -207,7 +210,7 @@ fn the_evaluated_rule_list_is_the_rules_this_file_emits() {
         "reason::RULES_EVALUATED and the emit calls in src/reason.rs disagree. The emit calls \
          are the measurement and the constant is the claim"
     );
-    assert_eq!(declared.len(), 34);
+    assert_eq!(declared.len(), 37);
 
     // The profile column is one of the three the reasoner accepts.
     for (name, profile) in open_ontologies::reason::RULES_EVALUATED {
@@ -268,8 +271,8 @@ fn every_rule_the_classifier_names_is_a_real_rule() {
 ///
 /// `Adult ⊑ Man ⊔ Woman` is the textbook non-Horn axiom: a Horn clause has one
 /// atom in its head. No amount of work on `src/reason.rs` makes this visible,
-/// and reporting it beside `owl:hasKey` would tell a reader to file the wrong
-/// bug.
+/// and reporting it beside `owl:InverseFunctionalProperty` would tell a reader
+/// to file the wrong bug.
 #[test]
 fn a_disjunctive_consequent_is_reported_outside_the_fragment() {
     let ttl = format!(
@@ -375,12 +378,16 @@ fn a_horn_axiom_that_owl2_rl_excludes_carries_the_qualification() {
 /// **Gate.** An axiom INSIDE the fragment whose rule this engine does not
 /// implement lands in its own bucket, not with the non-Horn ones.
 ///
-/// This is the test the tool exists for. `owl:hasKey` is a conjunction of
-/// property matches implying `owl:sameAs`: Horn through and through, and OWL 2
-/// RL has `prp-key` for it. This engine has no `prp-key`. So the axiom is
-/// inside the fragment AND invisible, and the fix is a patch to
+/// This is the test the tool exists for. `owl:InverseFunctionalProperty` says
+/// that two subjects with one value are the same individual: Horn through and
+/// through, and OWL 2 RL has `prp-ifp` for it. This engine has no `prp-ifp`. So
+/// the axiom is inside the fragment AND invisible, and the fix is a patch to
 /// `src/reason.rs` rather than a rewrite of the ontology. Merging the two
 /// buckets would tell the reader to do the wrong thing.
+///
+/// `owl:hasKey` and `owl:FunctionalProperty` were the two examples here until
+/// 21 December 2026. `prp-key` (#503) and `prp-fp` (#505) run now, so both are
+/// seen, and the test says so beside the two that still are not.
 #[test]
 fn an_unimplemented_rule_is_not_reported_as_outside_the_fragment() {
     let ttl = format!(
@@ -388,6 +395,10 @@ fn an_unimplemented_rule_is_not_reported_as_outside_the_fragment() {
 :Person a owl:Class ; owl:hasKey ( :ssn ) .
 :ssn a owl:DatatypeProperty .
 :mother a owl:ObjectProperty , owl:FunctionalProperty .
+:passport a owl:ObjectProperty , owl:InverseFunctionalProperty .
+:Monogamist a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :spouse ;
+    owl:maxCardinality \"1\"^^xsd:nonNegativeInteger ] .
+:spouse a owl:ObjectProperty .
 :ancestor a owl:ObjectProperty ; owl:propertyChainAxiom ( :parent :ancestor ) .
 :parent a owl:ObjectProperty .
 :A a owl:Class ; rdfs:subClassOf :B .
@@ -396,42 +407,58 @@ fn an_unimplemented_rule_is_not_reported_as_outside_the_fragment() {
     );
     let v = report(&ttl);
 
-    // None of the three is outside the fragment: all are Horn.
+    // None of them is outside the fragment: all are Horn.
     assert_eq!(
         v["outside_the_fragment"]["count"], 0,
-        "hasKey, a functional property and a property chain are ALL Horn: {}",
+        "a key, a functional and an inverse-functional property, a maximum of one and a \
+         property chain are ALL Horn: {}",
         v["outside_the_fragment"]
     );
     assert_eq!(kind_row(&v, "owl:hasKey")["outside"], 0);
     assert_eq!(kind_row(&v, "owl:hasKey")["inside"], 1);
     assert_eq!(kind_row(&v, "owl:FunctionalProperty")["inside"], 1);
+    assert_eq!(kind_row(&v, "owl:InverseFunctionalProperty")["inside"], 1);
     assert_eq!(kind_row(&v, "owl:propertyChainAxiom")["inside"], 1);
 
     // Two ARE invisible, in the other bucket, each naming the rule that would
     // have seen them.
     assert_eq!(v["inside_the_fragment_but_a_rule_is_not_implemented"]["count"], 2);
     let subjects = unimplemented_axioms(&v);
-    assert!(subjects.contains(&"<http://e/Person>".to_string()), "{subjects:?}");
-    assert!(subjects.contains(&"<http://e/mother>".to_string()), "{subjects:?}");
+    assert!(subjects.contains(&"<http://e/passport>".to_string()), "{subjects:?}");
+    assert!(subjects.contains(&"<http://e/Monogamist>".to_string()), "{subjects:?}");
 
-    let key = v["inside_the_fragment_but_a_rule_is_not_implemented"]["axioms"]
+    let rows = v["inside_the_fragment_but_a_rule_is_not_implemented"]["axioms"]
         .as_array()
-        .expect("a list")
+        .expect("a list");
+    let inverse_functional = rows
         .iter()
-        .find(|a| a["axiom_type"] == "owl:hasKey")
-        .expect("the hasKey row");
-    assert_eq!(key["standing"], "inside", "hasKey is inside the fragment");
-    assert_eq!(key["rules_this_engine_does_not"][0]["rule"], "prp-key");
-    assert_eq!(key["rules_this_engine_does_not"][0]["status"], "not_implemented");
+        .find(|a| a["axiom_type"] == "owl:InverseFunctionalProperty")
+        .expect("the inverse-functional row");
+    assert_eq!(
+        inverse_functional["standing"], "inside",
+        "an inverse-functional property is inside the fragment"
+    );
+    assert_eq!(inverse_functional["rules_this_engine_does_not"][0]["rule"], "prp-ifp");
+    assert_eq!(inverse_functional["rules_this_engine_does_not"][0]["status"], "not_implemented");
 
-    let functional = v["inside_the_fragment_but_a_rule_is_not_implemented"]["axioms"]
-        .as_array()
-        .expect("a list")
+    // The unqualified maximum has two rules. `cls-maxc1` is the clash at zero
+    // and is detected; `cls-maxc2` is the identity at one and nobody wrote it.
+    let maximum = rows
         .iter()
-        .find(|a| a["axiom_type"] == "owl:FunctionalProperty")
-        .expect("the functional-property row");
-    assert_eq!(functional["rules_this_engine_does_not"][0]["rule"], "prp-fp");
-    assert_eq!(functional["rules_this_engine_does_not"][0]["status"], "not_implemented");
+        .find(|a| a["subject"] == "<http://e/Monogamist>")
+        .expect("the maximum-of-one row");
+    let missing = maximum["rules_this_engine_does_not"].as_array().expect("a list");
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert_eq!(missing[0]["rule"], "cls-maxc2");
+    assert_eq!(missing[0]["status"], "not_implemented");
+
+    // The key and the functional property were in that bucket until #503 and
+    // #505. `prp-key` and `prp-fp` run now, so both are seen and the bucket
+    // does not name them.
+    assert!(!subjects.contains(&"<http://e/Person>".to_string()), "{subjects:?}");
+    assert!(!subjects.contains(&"<http://e/mother>".to_string()), "{subjects:?}");
+    assert_eq!(kind_row(&v, "owl:hasKey")["inside_and_every_rule_implemented"], 1);
+    assert_eq!(kind_row(&v, "owl:FunctionalProperty")["inside_and_every_rule_implemented"], 1);
 
     // The property chain was in that bucket until #504. `prp-spo2` runs now, so
     // the chain is seen and the bucket does not name it.
@@ -460,8 +487,10 @@ fn an_unimplemented_rule_is_not_reported_as_outside_the_fragment() {
 /// `cls-maxqc1` is the case: `owl:maxQualifiedCardinality 0` is not looked for,
 /// while `owl:maxCardinality 0` is, by `cls-maxc1`. A reader who rewrites the
 /// restriction unqualified gets it back, and only the specific reason tells
-/// them that. The rule beside it that concludes a triple, `cls-maxqc3`, is a
-/// different failure and keeps the other word.
+/// them that. The rule beside it that concludes a triple and that nobody
+/// wrote, `cls-maxqc4`, is a different failure and keeps the other word.
+/// (`cls-maxqc3` was the example until it was written, #506: it runs at
+/// `owl-rl-ext` and is not reported as missing.)
 #[test]
 fn an_undetected_clash_rule_keeps_its_own_word_and_its_own_reason() {
     let ttl = format!(
@@ -493,8 +522,12 @@ fn an_undetected_clash_rule_keeps_its_own_word_and_its_own_reason() {
         why.contains("owl:maxCardinality 0"),
         "the reason must name the spelling that IS detected, got {why:?}"
     );
-    let qc3 = missing.iter().find(|r| r["rule"] == "cls-maxqc3").expect("cls-maxqc3");
-    assert_eq!(qc3["status"], "not_implemented");
+    let qc4 = missing.iter().find(|r| r["rule"] == "cls-maxqc4").expect("cls-maxqc4");
+    assert_eq!(qc4["status"], "not_implemented");
+    assert!(
+        !missing.iter().any(|r| r["rule"] == "cls-maxqc3"),
+        "cls-maxqc3 runs since #506 and is reported as missing: {missing:?}"
+    );
 }
 
 /// #454: the list spelling of a disjointness is seen now, as the pairwise one
@@ -814,20 +847,29 @@ fn a_long_listing_is_capped_and_says_so() {
 fn the_report_carries_the_derived_rule_counts() {
     let v = report(&format!("{PREFIXES}:A a owl:Class .\n"));
     assert_eq!(v["rule_table"]["owl2_rl_rules"], 78);
-    assert_eq!(v["rule_table"]["evaluated_in_the_fixpoint"], 34);
+    assert_eq!(v["rule_table"]["evaluated_in_the_fixpoint"], 37);
     assert_eq!(v["rule_table"]["detected_as_a_clash"], 14);
     assert_eq!(v["rule_table"]["concludes_false_and_not_detected"], 3);
-    assert_eq!(v["rule_table"]["not_implemented"], 27);
+    assert_eq!(v["rule_table"]["not_implemented"], 24);
     let names = v["rule_table"]["not_implemented_names"].as_array().expect("a list");
-    assert_eq!(names.len(), 27);
+    assert_eq!(names.len(), 24);
     // The per-profile counts are derived from reason::RULES_EVALUATED and nest.
-    // A report quoting all 34 to an `rdfs` run would describe a table that run
+    // A report quoting all 37 to an `rdfs` run would describe a table that run
     // never used.
     let by_profile = &v["rule_table"]["evaluated_by_profile"];
     assert_eq!(by_profile["rdfs"], 6);
-    assert_eq!(by_profile["owl-rl"], 22);
-    assert_eq!(by_profile["owl-rl-ext"], 34);
-    assert!(names.iter().any(|n| n == "prp-key"));
+    assert_eq!(by_profile["owl-rl"], 24);
+    assert_eq!(by_profile["owl-rl-ext"], 37);
+    assert!(names.iter().any(|n| n == "prp-ifp"));
+    for runs_now in ["prp-key", "prp-fp", "cls-maxqc3"] {
+        assert!(
+            !names.iter().any(|n| n == runs_now),
+            "{runs_now} runs since #503, #505 and #506"
+        );
+    }
+    for sibling in ["cls-maxc2", "cls-maxqc4"] {
+        assert!(names.iter().any(|n| n == sibling), "{sibling} is not evaluated");
+    }
     assert!(!names.iter().any(|n| n == "prp-spo2"), "prp-spo2 runs since #504");
     assert!(names.iter().any(|n| n == "eq-ref"), "eq-ref stays out");
     assert!(!names.iter().any(|n| n == "eq-trans"), "eq-trans runs since #454");

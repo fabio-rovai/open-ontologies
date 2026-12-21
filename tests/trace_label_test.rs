@@ -305,31 +305,49 @@ fn the_builtin_head_list_is_never_empty_because_rdfs7_concludes_anything() {
     }
 }
 
-/// **Gate.** The five list rules are the one piece of rule-shape data this
-/// module cannot read off `BUILTIN_RULES`, so a sixth chained rule with a
+/// **Gate.** The six list rules are the one piece of rule-shape data this
+/// module cannot read off `BUILTIN_RULES`, so a seventh chained rule with a
 /// different head shape must fail here rather than silently widen the head list.
 ///
-/// MUTATION: add a sixth name to `reason::CHAINED_RULES` and this fails.
+/// MUTATION: add a seventh name to `reason::CHAINED_RULES` and this fails.
 #[test]
-fn four_chained_rules_conclude_a_type_triple_and_prp_spo2_any_triple() {
+fn the_chained_rules_conclude_a_type_triple_an_identity_or_any_triple() {
     assert_eq!(
         CHAINED_RULES,
-        &["cls-int1", "cls-int2", "cls-uni", "cls-oo", "prp-spo2"],
+        &["cls-int1", "cls-int2", "cls-uni", "cls-oo", "prp-spo2", "prp-key"],
         "the head shape of every chained rule is hardcoded in \
-         trace_label::rules_whose_head_can_conclude; a sixth rule needs that reviewed"
+         trace_label::rules_whose_head_can_conclude; a seventh rule needs that reviewed"
     );
-    let a_type = ("<http://e/a>".to_string(), Kw::Type.iri().to_string(), "<http://e/C>".to_string());
+    let a_type = ("<http://e/a>".to_string(), Kw::Type.term().to_string(), "<http://e/C>".to_string());
     let heads = rules_whose_head_can_conclude(&a_type, &[]);
-    for r in CHAINED_RULES {
+    for r in ["cls-int1", "cls-int2", "cls-uni", "cls-oo", "prp-spo2"] {
         assert!(heads.contains(&r.to_string()), "{r} concludes a type triple: {heads:?}");
+    }
+    assert!(
+        !heads.contains(&"prp-key".to_string()),
+        "prp-key concludes owl:sameAs and nothing else, so it must not be listed for a \
+         type conclusion: {heads:?}"
+    );
+    // prp-key concludes `x owl:sameAs y`, and of the chained rules only it and
+    // prp-spo2, whose head fixes nothing, can conclude an identity.
+    let an_identity =
+        ("<http://e/a>".to_string(), Kw::SameAs.term().to_string(), "<http://e/b>".to_string());
+    let heads = rules_whose_head_can_conclude(&an_identity, &[]);
+    let chained: Vec<&str> =
+        CHAINED_RULES.iter().copied().filter(|r| heads.contains(&r.to_string())).collect();
+    assert_eq!(chained, ["prp-spo2", "prp-key"], "{heads:?}");
+    // And the two fixed-arity rules that conclude one from something other
+    // than an identity are read off the table like every other row.
+    for r in ["prp-fp", "cls-maxqc3"] {
+        assert!(heads.contains(&r.to_string()), "{r} concludes an identity: {heads:?}");
     }
     let a_subclass =
         ("<http://e/B>".to_string(), SUBCLASS.to_string(), "<http://e/C>".to_string());
     let heads = rules_whose_head_can_conclude(&a_subclass, &[]);
-    for r in ["cls-int1", "cls-int2", "cls-uni", "cls-oo"] {
+    for r in ["cls-int1", "cls-int2", "cls-uni", "cls-oo", "prp-key"] {
         assert!(
             !heads.contains(&r.to_string()),
-            "{r} concludes rdf:type and nothing else, so it must not be listed for a \
+            "{r} fixes the predicate of its conclusion, so it must not be listed for a \
              subClassOf conclusion: {heads:?}"
         );
     }

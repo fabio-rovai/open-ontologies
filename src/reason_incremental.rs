@@ -55,6 +55,31 @@ const OWL_PROPERTY_CHAIN_AXIOM: &str = "<http://www.w3.org/2002/07/owl#propertyC
 const CHAIN_IS_NOT_INCREMENTAL: &str =
     "owl:propertyChainAxiom joins a path of several links into one pair (prp-spo2), which \
      this incremental path does not evaluate, so the closure must be recomputed with onto_reason";
+const OWL_HAS_KEY: &str = "<http://www.w3.org/2002/07/owl#hasKey>";
+const OWL_MAX_QUALIFIED_CARDINALITY: &str =
+    "<http://www.w3.org/2002/07/owl#maxQualifiedCardinality>";
+/// The cardinality `cls-maxqc3` fires on, in the one spelling it fires on.
+const CANONICAL_ONE: &str = "\"1\"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>";
+
+/// Why a functional property, a key and a qualified maximum of one are not
+/// incremental here (#505, #503, #506). Each lets the full reasoner conclude an
+/// owl:sameAs from statements that are not identities (prp-fp, prp-key,
+/// cls-maxqc3), and the equality rules then carry every statement across it.
+/// This path evaluates none of the three, so it hands the delta that states
+/// one, and any delta to a store that states one, to the full reasoner rather
+/// than computing a different closure from the full one.
+const FUNCTIONAL_IS_NOT_INCREMENTAL: &str =
+    "owl:FunctionalProperty makes two values of one subject the same individual (prp-fp), \
+     which this incremental path does not evaluate, so the closure must be recomputed with \
+     onto_reason";
+const KEY_IS_NOT_INCREMENTAL: &str =
+    "owl:hasKey makes two instances of a class that share their key values the same \
+     individual (prp-key), which this incremental path does not evaluate, so the closure must \
+     be recomputed with onto_reason";
+const QUALIFIED_MAX_IS_NOT_INCREMENTAL: &str =
+    "owl:maxQualifiedCardinality of one makes two fillers of the class the same individual \
+     (cls-maxqc3, at owl-rl-ext), which this incremental path does not evaluate, so the \
+     closure must be recomputed with onto_reason";
 const OWL_INVERSE_FUNCTIONAL: &str = "<http://www.w3.org/2002/07/owl#InverseFunctionalProperty>";
 const OWL_INVERSE: &str = "<http://www.w3.org/2002/07/owl#inverseOf>";
 
@@ -310,6 +335,14 @@ impl IncrementalReasoner {
             if p == OWL_PROPERTY_CHAIN_AXIOM {
                 return Err(format!("the delta states a property chain: {CHAIN_IS_NOT_INCREMENTAL}"));
             }
+            if p == OWL_HAS_KEY {
+                return Err(format!("the delta states a key: {KEY_IS_NOT_INCREMENTAL}"));
+            }
+            if p == OWL_MAX_QUALIFIED_CARDINALITY && o == CANONICAL_ONE {
+                return Err(format!(
+                    "the delta states a qualified maximum of one: {QUALIFIED_MAX_IS_NOT_INCREMENTAL}"
+                ));
+            }
             if SCHEMA_PREDICATES.contains(&p.as_str()) {
                 return Err(format!(
                     "{p} is a schema axiom: it changes what the existing store entails, \
@@ -411,6 +444,28 @@ impl IncrementalReasoner {
                 .sparql_select_union(&format!("ASK {{ ?s {OWL_PROPERTY_CHAIN_AXIOM} ?o }}"))?
                 .contains("true"))
         };
+        // The three axioms that let the full reasoner conclude an identity
+        // from statements that are not identities (#503, #505, #506). The
+        // delta need not mention the axiom for it to matter: a second value of
+        // a functional property, a key value an instance now shares, or a
+        // second filler is an ordinary instance triple.
+        let functional_in_store = || -> anyhow::Result<bool> {
+            Ok(graph
+                .sparql_select_union(&format!("ASK {{ ?p {RDF_TYPE} {OWL_FUNCTIONAL} }}"))?
+                .contains("true"))
+        };
+        let key_in_store = || -> anyhow::Result<bool> {
+            Ok(graph
+                .sparql_select_union(&format!("ASK {{ ?c {OWL_HAS_KEY} ?l }}"))?
+                .contains("true"))
+        };
+        let qualified_max_in_store = || -> anyhow::Result<bool> {
+            Ok(graph
+                .sparql_select_union(&format!(
+                    "ASK {{ ?r {OWL_MAX_QUALIFIED_CARDINALITY} {CANONICAL_ONE} }}"
+                ))?
+                .contains("true"))
+        };
         let refusal = match Self::applies_to(delta) {
             Err(reason) => Some(reason),
             Ok(()) if identity_in_store()? => Some(format!(
@@ -420,6 +475,18 @@ impl IncrementalReasoner {
             Ok(()) if chain_in_store()? => Some(format!(
                 "the store states a property chain, so a new link can complete a path it \
                  follows: {CHAIN_IS_NOT_INCREMENTAL}"
+            )),
+            Ok(()) if functional_in_store()? => Some(format!(
+                "the store declares a functional property, so a new value can be the second \
+                 one a subject has: {FUNCTIONAL_IS_NOT_INCREMENTAL}"
+            )),
+            Ok(()) if key_in_store()? => Some(format!(
+                "the store states a key, so a new typing or a new key value can tie two \
+                 instances: {KEY_IS_NOT_INCREMENTAL}"
+            )),
+            Ok(()) if qualified_max_in_store()? => Some(format!(
+                "the store states a qualified maximum of one, so a new value or a new typing \
+                 can be the second filler: {QUALIFIED_MAX_IS_NOT_INCREMENTAL}"
             )),
             Ok(()) => None,
         };
@@ -817,6 +884,21 @@ mod tests {
                 "declaring {c} must be refused as non-incremental"
             );
         }
+    }
+
+    #[test]
+    fn a_key_and_a_qualified_maximum_of_one_are_not_incremental() {
+        // Each lets the full reasoner conclude an identity (prp-key,
+        // cls-maxqc3), and this path evaluates neither.
+        let key = IncrementalReasoner::applies_to(&[t("<C>", OWL_HAS_KEY, "_:l")]);
+        assert!(key.unwrap_err().contains("owl:hasKey"));
+        let one = IncrementalReasoner::applies_to(&[t("_:r", OWL_MAX_QUALIFIED_CARDINALITY, CANONICAL_ONE)]);
+        assert!(one.unwrap_err().contains("owl:maxQualifiedCardinality"));
+        // Any other cardinality is one cls-maxqc3 does not fire on.
+        let two = "\"2\"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>";
+        assert!(
+            IncrementalReasoner::applies_to(&[t("_:r", OWL_MAX_QUALIFIED_CARDINALITY, two)]).is_ok()
+        );
     }
 
     #[test]

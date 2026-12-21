@@ -15,8 +15,9 @@
 //! `onto_reason --profile owl-rl-ext --certificate`, and gets a certificate the
 //! Lean checker accepts. Everything about that is true and none of it says how
 //! much of the TBox the rule table ever looked at. An `owl:unionOf` in a
-//! consequent, an existential in a head, an `owl:FunctionalProperty`, an
-//! `owl:hasKey`: each is simply not seen, no rule fires on it, the fixpoint
+//! consequent, an existential in a head, an `owl:InverseFunctionalProperty`,
+//! an unqualified `owl:maxCardinality` of one: each is simply not seen, no rule
+//! fires on it, the fixpoint
 //! closes, and the certificate is a sound proof about the FRAGMENT of the
 //! ontology the rules could read. The user is never told which fragment that
 //! was. That is the same assurance-laundering shape, with the loss moved from
@@ -34,11 +35,16 @@
 //! a fact about the LANGUAGE and it would hold of a perfect OWL 2 RL engine.
 //!
 //! **Dimension two, THIS ENGINE.** Is there a rule in the table that fires on
-//! it? `owl:hasKey` is perfectly Horn — a conjunction of matching property
-//! values implies `owl:sameAs` — and OWL 2 RL has a rule for it, `prp-key`.
+//! it? `owl:InverseFunctionalProperty` is perfectly Horn (two subjects with one
+//! value under the property are the same individual, an `owl:sameAs`) and OWL
+//! 2 RL has a rule for it, `prp-ifp`.
 //! This engine does not implement that rule. So the axiom is INSIDE the
 //! fragment and still invisible. A different engine would see it; a different
 //! language would not help.
+//!
+//! The example was `owl:hasKey` until 21 December 2026. `prp-key` is in the
+//! rule table now (#503), with `prp-fp` (#505) and `cls-maxqc3` (#506), so a
+//! key, a functional property and a qualified maximum of one are seen.
 //!
 //! Merging those two into one "not covered" bucket destroys the only
 //! information a reader can act on. One is a rewrite of the ontology; the other
@@ -202,8 +208,8 @@ const OWL_INVERSE_FUNCTIONAL: &str = owl!("InverseFunctionalProperty");
 /// of these rules conclude `false` rather than a triple, `src/reason.rs` names
 /// the same seventeen in a list written before this one and without reference
 /// to it, and `the_seventeen_false_concluding_rules_agree_with_the_engine`
-/// fails if the two ever differ. The total of 78 and the counts 34 / 14 / 3 /
-/// 27 are asserted by `the_rule_table_adds_up`, so a mistyped row cannot pass.
+/// fails if the two ever differ. The total of 78 and the counts 37 / 14 / 3 /
+/// 24 are asserted by `the_rule_table_adds_up`, so a mistyped row cannot pass.
 ///
 /// One defect in the recommendation, noted because a reader may hit it:
 /// Appendix 6.3's standalone RL grammar alternates on `superComplementOf`,
@@ -1010,7 +1016,7 @@ impl DlpBoundary {
             .map(|r| r.name)
             .collect();
         // Per profile, counted rather than written down. A run at `rdfs`
-        // evaluates a fraction of the table, and a report that said 34 to such
+        // evaluates a fraction of the table, and a report that said 37 to such
         // a run would be describing a table the run never used. The profiles
         // nest: `owl-rl` adds to `rdfs` and `owl-rl-ext` adds to `owl-rl`.
         let at_rdfs = crate::reason::RULES_EVALUATED.iter().filter(|(_, p)| *p == "rdfs").count();
@@ -1033,7 +1039,8 @@ impl DlpBoundary {
                 "engine": "whether a rule in THIS engine's table fires on it. \
                            `inside_but_a_rule_is_not_implemented` is an axiom that a different \
                            engine would see and that no rewriting of your ontology will help. \
-                           owl:hasKey and owl:FunctionalProperty are two examples",
+                           owl:InverseFunctionalProperty (prp-ifp) and an unqualified \
+                           owl:maxCardinality of one (cls-maxc2) are two examples",
                 "why_they_are_separate": "one is a rewrite of the ontology and the other is a \
                                           patch to src/reason.rs. A single `not covered` bucket \
                                           destroys the only thing a reader can act on",
