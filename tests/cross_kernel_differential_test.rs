@@ -955,6 +955,20 @@ fn fixture_cases() -> Vec<Case> {
         // like anything else.
         ("fx-bad-dup-key", horn_fixture("builtin_rules.tsv"), horn_fixture("asserted.tsv"), added("bad_dup_key.tsv")),
         ("fx-generalized", horn_fixture("builtin_rules.tsv"), added("asserted_gen.tsv"), added("generalized.tsv")),
+        // Rows 32 and 33, `prp-fp` and `cls-maxqc3`: the ten pairings
+        // `isabelle/differential_matrix.sh` runs, in its order. Each rejected certificate
+        // sits beside an accepted one over the same or a one-triple-different graph, so
+        // a row that only one checker refuses shows up as a row and not as a count.
+        ("fx-good-fp", horn_fixture("builtin_rules.tsv"), added("asserted_same.tsv"), added("good_fp.tsv")),
+        ("fx-good-maxqc3", horn_fixture("builtin_rules.tsv"), added("asserted_same.tsv"), added("good_maxqc3.tsv")),
+        ("fx-good-fp-then-sym", horn_fixture("builtin_rules.tsv"), added("asserted_same.tsv"), added("good_fp_then_sym.tsv")),
+        ("fx-good-fp-reflexive", horn_fixture("builtin_rules.tsv"), added("asserted_same.tsv"), added("good_fp_reflexive.tsv")),
+        ("fx-bad-fp-subjects", horn_fixture("builtin_rules.tsv"), added("asserted_fp_two_subjects.tsv"), added("bad_fp_subjects.tsv")),
+        ("fx-good-fp-two-subjects", horn_fixture("builtin_rules.tsv"), added("asserted_fp_two_subjects.tsv"), added("good_fp.tsv")),
+        ("fx-bad-maxqc3-integer", horn_fixture("builtin_rules.tsv"), added("asserted_maxqc3_integer.tsv"), added("bad_maxqc3_integer.tsv")),
+        ("fx-good-maxqc3-over-integer", horn_fixture("builtin_rules.tsv"), added("asserted_maxqc3_integer.tsv"), added("good_maxqc3.tsv")),
+        ("fx-bad-maxqc3-short", horn_fixture("builtin_rules.tsv"), added("asserted_maxqc3_untyped.tsv"), added("bad_maxqc3_short.tsv")),
+        ("fx-bad-maxqc3-ghost", horn_fixture("builtin_rules.tsv"), added("asserted_maxqc3_untyped.tsv"), added("bad_maxqc3_ghost.tsv")),
     ];
     rows.into_iter()
         .filter(|(_, r, a, c)| r.exists() && a.exists() && c.exists())

@@ -75,6 +75,13 @@ fn horn_fixture(name: &str) -> PathBuf {
     repo().join("tests").join("fixtures").join("horn").join(name)
 }
 
+/// The fixtures `rocq/` carries for rows 32 and 33 of the built-in table. They are
+/// under `rocq/fixtures/` because `rocq/theories/Fixtures.v` states its verdicts over
+/// those bytes, and a second copy under `tests/` would be a copy nothing compares.
+fn rocq_fixture(name: &str) -> PathBuf {
+    repo().join("rocq").join("fixtures").join(name)
+}
+
 // ---------------------------------------------------------------------------
 // The two checkers
 // ---------------------------------------------------------------------------
@@ -205,6 +212,17 @@ fn bases() -> Vec<Case> {
         ("mutual", "deep/mutual_asserted.tsv", "deep/mutual_cert.tsv"),
         ("mutual_seeded", "deep/mutual_seeded_asserted.tsv", "deep/mutual_cert.tsv"),
     ];
+    // Rows 32 and 33, `prp-fp` and `cls-maxqc3`. Nothing above cites either, so without
+    // these the comparison never reaches a row whose pattern fixes a literal, and never
+    // reaches a step of eight premises. Under the short and the user table both indices
+    // are out of range, which is the same out-of-range path as above on other bytes.
+    let rocq_pairs = [
+        ("prp_fp_good", "prp_fp_asserted.tsv", "prp_fp_good.tsv"),
+        ("prp_fp_bad_subject", "prp_fp_asserted.tsv", "prp_fp_bad_subject.tsv"),
+        ("cls_maxqc3_good", "cls_maxqc3_asserted.tsv", "cls_maxqc3_good.tsv"),
+        ("cls_maxqc3_bad_literal", "cls_maxqc3_integer_asserted.tsv", "cls_maxqc3_bad_literal.tsv"),
+        ("cls_maxqc3_bad_untyped", "cls_maxqc3_untyped_asserted.tsv", "cls_maxqc3_bad_untyped.tsv"),
+    ];
     let mut out = Vec::new();
     for (tname, tfile) in tables {
         for (pname, afile, cfile) in pairs {
@@ -213,6 +231,14 @@ fn bases() -> Vec<Case> {
                 rules: read(horn_fixture(tfile)),
                 asserted: read(horn_fixture(afile)),
                 cert: read(horn_fixture(cfile)),
+            });
+        }
+        for (pname, afile, cfile) in rocq_pairs {
+            out.push(Case {
+                name: format!("{tname}/{pname}"),
+                rules: read(horn_fixture(tfile)),
+                asserted: read(rocq_fixture(afile)),
+                cert: read(rocq_fixture(cfile)),
             });
         }
     }
@@ -837,11 +863,41 @@ fn the_extracted_binary_matches_the_verdicts_the_kernel_computed() {
         ),
     ];
 
+    // Rows 32 and 33. Same table, and the asserted graph and the certificate are the
+    // files under rocq/fixtures/ that the theorem named in each comment is stated over.
+    let expected_added: &[(&str, &str, Outcome)] = &[
+        // prp_fp_good_is_accepted_with_the_absolute_verdict
+        ("prp_fp_asserted.tsv", "prp_fp_good.tsv", Outcome::Accept),
+        // prp_fp_two_subjects_is_rejected
+        ("prp_fp_asserted.tsv", "prp_fp_bad_subject.tsv", Outcome::Reject),
+        // cls_maxqc3_good_is_accepted_with_the_absolute_verdict
+        ("cls_maxqc3_asserted.tsv", "cls_maxqc3_good.tsv", Outcome::Accept),
+        // cls_maxqc3_integer_literal_is_rejected
+        ("cls_maxqc3_integer_asserted.tsv", "cls_maxqc3_bad_literal.tsv", Outcome::Reject),
+        // cls_maxqc3_the_literal_has_to_agree_on_both_sides, both conjuncts
+        ("cls_maxqc3_integer_asserted.tsv", "cls_maxqc3_good.tsv", Outcome::Reject),
+        ("cls_maxqc3_asserted.tsv", "cls_maxqc3_bad_literal.tsv", Outcome::Reject),
+        // cls_maxqc3_missing_second_typing_is_rejected
+        ("cls_maxqc3_untyped_asserted.tsv", "cls_maxqc3_bad_untyped.tsv", Outcome::Reject),
+        // cls_maxqc3_the_eighth_premise_has_to_be_written_and_known, both conjuncts
+        ("cls_maxqc3_untyped_asserted.tsv", "cls_maxqc3_good.tsv", Outcome::Reject),
+        ("cls_maxqc3_asserted.tsv", "cls_maxqc3_bad_untyped.tsv", Outcome::Reject),
+    ];
+
     let mut wrong = Vec::new();
     for (r, a, c, want) in expected {
         let got = run(rocq, &horn_fixture(r), &horn_fixture(a), &horn_fixture(c));
         if got != *want {
             wrong.push(format!("{c}: kernel says {want:?}, extracted binary says {got:?}"));
+        }
+    }
+    let builtin = horn_fixture("builtin_rules.tsv");
+    for (a, c, want) in expected_added {
+        let got = run(rocq, &builtin, &rocq_fixture(a), &rocq_fixture(c));
+        if got != *want {
+            wrong.push(format!(
+                "{c} over {a}: kernel says {want:?}, extracted binary says {got:?}"
+            ));
         }
     }
     assert!(
