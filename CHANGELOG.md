@@ -4,6 +4,17 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **The first community skill in `skills/community` is `evidence-receipts`
+  (#500).** This skill was contributed by bayfitt. The purpose of this skill
+  is to verify whether the verification receipts support an outcome for a
+  task and an artifact version. The skill checks whether the receipt's
+  structure is correct according to SHACL. Additionally, it uses a SPARQL
+  query to find the receipts that match the task and version. The results
+  are then classified as verified, failed, conflict, or unverified. The
+  source IDs of the receipts are also reported.
+
 ### Security
 
 - **Studio and its agent sidecar now install a vite past
