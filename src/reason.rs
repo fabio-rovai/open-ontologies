@@ -1647,9 +1647,12 @@ fn merge_sorted(all: &mut Vec<Fact>, mut added: Vec<Fact>) {
 ///     the cost was certain and the benefit nothing. #454 was a user's graph
 ///     that asserted one: `owl-rl` closed `a sameAs c, c sameAs b` without
 ///     `a sameAs b` and missed the `cax-dw` clash an identity between members
-///     of two disjoint classes is. They are evaluated now. The cost is still
-///     quadratic in a clique, and it is paid only by a graph that states an
-///     identity: with no `owl:sameAs` triple the index they read is empty.
+///     of two disjoint classes is. They are evaluated now. The closure of a
+///     clique of k names holds k squared identities, and the rules meet k
+///     cubed instances over them on every round; an instance whose identity
+///     is already held costs one comparison and is not concluded again. All
+///     of it is paid only by a graph that states an identity: with no
+///     `owl:sameAs` triple the index they read is empty.
 ///   * `scm-cls`, `scm-op` and `scm-dp` are sound and emit reflexive trivia
 ///     (`c rdfs:subClassOf c`, `c owl:equivalentClass c`) of exactly the kind
 ///     the `a != b` guards elsewhere in this file exist to suppress.
@@ -2577,30 +2580,96 @@ impl Reasoner {
                 // SUBJECT (eq-rep-s) or a literal or blank PREDICATE
                 // (eq-rep-p), which no RDF serialisation can write; eq-sym
                 // keeps the same scope. A literal OBJECT is fine (eq-rep-o).
+                //
+                // An identity the closure already holds is not concluded
+                // again. Over a clique of k names the three rules below meet
+                // k cubed instances whose conclusion is an identity, on every
+                // round, and once the clique is closed every one of them
+                // concludes a triple that is there: three hundred names took
+                // 42 seconds on a debug build, almost all of it in the round
+                // that finds nothing new. Such an instance changes neither the
+                // closure nor the certificate, which records the first
+                // derivation of a triple the closure does not hold. So it is
+                // recognised by a mark on the name, one comparison, and
+                // skipped. Only the derivation DAG wants every instance, and
+                // a capture skips none.
                 let mut same: HashMap<u32, Vec<u32>> = HashMap::new();
+                // The same pairs from the other end: who is stated the same
+                // as `o`. Read only by the marks below.
+                let mut same_of: HashMap<u32, Vec<u32>> = HashMap::new();
                 for &(s, p, o) in all.iter() {
                     if p == owl_sameas && s != o {
                         same.entry(s).or_default().push(o);
+                        if !every_instance {
+                            same_of.entry(o).or_default().push(s);
+                        }
                     }
                 }
                 if !same.is_empty() {
                     let is_blank = |id: u32| interner.resolve(id).starts_with("_:");
+                    // One slot per term and a counter, so that marking a set
+                    // of names and forgetting it again are both one write.
+                    // `held` marks the names an identity is already held or
+                    // already concluded for, under the subject in hand.
+                    let skip_held = !every_instance;
+                    let terms = if skip_held { interner.to_str.len() } else { 0 };
+                    let mut held: Vec<u32> = vec![0; terms];
+                    let mut mark: u32 = 0;
                     for (&x, ys) in &same {
+                        if skip_held {
+                            mark += 1;
+                            for &z in ys {
+                                held[z as usize] = mark;
+                            }
+                        }
                         for &y in ys {
                             if let Some(zs) = same.get(&y) {
                                 for &z in zs {
                                     if x != z {
+                                        if skip_held {
+                                            // Held, or concluded for this `x`
+                                            // through an earlier `y`.
+                                            if held[z as usize] == mark {
+                                                continue;
+                                            }
+                                            held[z as usize] = mark;
+                                        }
                                         emit(Fired::Bound(Rl::EqTrans, &[x, y, z]));
                                     }
                                 }
                             }
                         }
                     }
+                    // The replacement rules over an identity triple
+                    // `s owl:sameAs o`. eq-rep-s concludes `s2 owl:sameAs o`,
+                    // which is held when `s2` is among the names stated the
+                    // same as `o`: a second set of marks, set per triple.
+                    //
+                    // eq-rep-o concludes `s owl:sameAs o2` from that triple
+                    // and `o owl:sameAs o2`, and those two premises are an
+                    // eq-trans instance with the same conclusion, which the
+                    // loop above has met in this round already. The one case
+                    // it does not meet is `s` = `o`, a stated reflexive
+                    // identity, and there the conclusion is the premise
+                    // `s owl:sameAs o2` itself. So eq-rep-o has nothing to add
+                    // over an identity triple, and needs no mark to know it.
+                    let mut held_of_object: Vec<u32> = vec![0; terms];
+                    let mut object_mark: u32 = 0;
                     for &(s, p, o) in all.iter() {
+                        let identity = skip_held && p == owl_sameas;
                         if let Some(s2s) = same.get(&s) {
+                            if identity {
+                                object_mark += 1;
+                                if let Some(ss) = same_of.get(&o) {
+                                    for &s2 in ss {
+                                        held_of_object[s2 as usize] = object_mark;
+                                    }
+                                }
+                            }
                             for &s2 in s2s {
                                 let reflexive = p == owl_sameas && s2 == o;
-                                if !is_literal(s2) && !reflexive {
+                                let is_held = identity && held_of_object[s2 as usize] == object_mark;
+                                if !is_literal(s2) && !reflexive && !is_held {
                                     emit(Fired::Bound(Rl::EqRepS, &[s, s2, p, o]));
                                 }
                             }
@@ -2613,7 +2682,7 @@ impl Reasoner {
                                 }
                             }
                         }
-                        if let Some(o2s) = same.get(&o) {
+                        if !identity && let Some(o2s) = same.get(&o) {
                             for &o2 in o2s {
                                 let reflexive = p == owl_sameas && s == o2;
                                 if !reflexive {

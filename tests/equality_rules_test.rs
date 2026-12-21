@@ -194,3 +194,113 @@ fn the_incremental_path_hands_an_identity_to_the_full_reasoner() {
     assert_eq!(out["incremental"], false, "{out}");
     assert!(out["reason"].as_str().unwrap_or("").contains("owl:sameAs"), "{out}");
 }
+
+/// A clique of a few hundred names closes. Its closure holds the square of
+/// the count in identities, and the three rules that conclude one meet the
+/// cube of it in instances, on every round. All but one of them per identity
+/// conclude a triple the closure holds or the round has concluded, and each
+/// used to be handed to the emitter all the same: these three hundred names
+/// took 42 seconds on a debug build, and take 3 now. An instance whose
+/// conclusion is held is recognised by a mark on the name and skipped.
+#[test]
+fn an_identity_between_a_few_hundred_names_ends() {
+    let n = 300;
+    let mut ttl = String::from("ex:v0 a ex:A . ex:z ex:knows ex:v0 .\n");
+    for i in 1..n {
+        ttl.push_str(&format!("ex:v0 owl:sameAs ex:v{i} .\n"));
+    }
+    let dir = std::env::temp_dir().join(format!("oo-eq-clique-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (g, r) = reason(&ttl, "owl-rl", Some(&dir));
+    // Every ordered pair of the names, less the asserted ones, and the two
+    // statements about `v0` carried to each of the others.
+    let wanted = n * (n - 1) - (n - 1) + 2 * (n - 1);
+    assert_eq!(r["inferred_count"], wanted, "{}", r["certificate"]);
+    assert_eq!(r["certificate"]["derivations"], wanted, "one line per inferred triple");
+    assert_eq!(r["fixpoint_reached"], true);
+    assert!(holds(&g, &ex("v299"), SAME, &ex("v1")));
+    assert!(holds(&g, &ex("v299"), TYPE, &ex("A")));
+    assert!(holds(&g, &ex("z"), &ex("knows"), &ex("v150")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Skipping an identity that is held loses no conclusion. The derivation DAG
+/// skips nothing, because there a second way to an identity is a second
+/// justification, so its closure is the one to compare with. The names are a
+/// path, which the rules close over several rounds, with an identity between
+/// two properties, a literal and a stated reflexive identity among them.
+#[test]
+fn skipping_a_held_identity_loses_no_conclusion() {
+    let n = 24;
+    let mut ttl = String::from(
+        "ex:v0 a ex:A ; ex:p ex:v7 ; ex:p \"seven\" . ex:z ex:knows ex:v23 .\n\
+         ex:p owl:sameAs ex:q . ex:v3 owl:sameAs ex:v3 . ex:v5 owl:sameAs \"five\" .\n",
+    );
+    for i in 0..n - 1 {
+        ttl.push_str(&format!("ex:v{i} owl:sameAs ex:v{} .\n", i + 1));
+    }
+    let dir = std::env::temp_dir().join(format!("oo-eq-path-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (g, r) = reason(&ttl, "owl-rl", Some(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(r["fixpoint_reached"], true, "{r}");
+    let closed: std::collections::HashSet<(String, String, String)> =
+        g.all_triples().unwrap().into_iter().collect();
+
+    // The certificate records the same derivation of each triple as it did
+    // before anything was skipped: these are the counts of that run, rule by
+    // rule. A skip that dropped a first derivation would leave the triple to
+    // another rule, and the counts would move.
+    let by_rule = &r["certificate"]["by_rule"];
+    for (rule, lines) in
+        [("eq-sym", 90), ("eq-trans", 412), ("eq-rep-s", 590), ("eq-rep-p", 73), ("eq-rep-o", 681)]
+    {
+        assert_eq!(by_rule[rule], lines, "{rule}: {by_rule}");
+    }
+    assert_eq!(r["certificate"]["derivations"], 1846, "{by_rule}");
+
+    let fresh = Arc::new(GraphStore::new());
+    fresh.load_turtle(&format!("{PREFIXES}{ttl}"), None).unwrap();
+    let dag = Reasoner::derivation_graph(&fresh, "owl-rl").unwrap();
+    assert!(dag.fixpoint_reached);
+    let missing: Vec<_> = dag.closure.difference(&closed).collect();
+    let extra: Vec<_> = closed.difference(&dag.closure).collect();
+    assert!(missing.is_empty(), "the run skipped a conclusion the DAG holds: {missing:?}");
+    assert!(extra.is_empty(), "{extra:?}");
+    // The whole path is one clique: every ordered pair of its names, and the
+    // two properties, each way.
+    let pairs = closed
+        .iter()
+        .filter(|(s, p, o)| p == SAME && s != o && o.starts_with('<'))
+        .count();
+    assert_eq!(pairs, n * (n - 1) + 2, "{r}");
+}
+
+/// The derivation DAG keeps every way to an identity, held or not. `a` is the
+/// same as `c` through `b` and again through `d`, which is two eq-trans
+/// instances, and eq-rep-s and eq-rep-o each reach the same identity from the
+/// same statements. Each is a justification of its own, and a run that skipped
+/// the later ones because the identity was already there would report one way
+/// where there are several.
+#[test]
+fn the_derivation_dag_keeps_every_way_to_an_identity() {
+    let g = Arc::new(GraphStore::new());
+    g.load_turtle(
+        &format!(
+            "{PREFIXES}ex:a owl:sameAs ex:b . ex:b owl:sameAs ex:c .\n\
+             ex:a owl:sameAs ex:d . ex:d owl:sameAs ex:c ."
+        ),
+        None,
+    )
+    .unwrap();
+    let dag = Reasoner::derivation_graph(&g, "owl-rl").unwrap();
+    let a_c = (ex("a"), SAME.to_string(), ex("c"));
+    let ways = |rule: &str| {
+        dag.instances.iter().filter(|i| i.rule == rule && i.conclusion == a_c).count()
+    };
+    assert_eq!(ways("eq-trans"), 2, "one instance per middle name");
+    assert!(ways("eq-rep-s") >= 2, "eq-rep-s reaches it from each middle name too");
+    assert!(ways("eq-rep-o") >= 2, "and so does eq-rep-o");
+}
