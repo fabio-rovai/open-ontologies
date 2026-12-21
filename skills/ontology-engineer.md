@@ -50,6 +50,8 @@ onto_lint      →  issues found?   →  fix labels/domains/ranges, re-load
 ### Phase 4: Verify (loop until correct)
 
 ```
+onto_defects   →  contradictions?  →  fix them before any reasoning
+onto_dlp_boundary → note which axioms onto_reason cannot see
 onto_query     →  run SPARQL to check structure / competency questions
 onto_diff      →  compare vs a reference if one exists
 onto_dl_check  →  spot-check tricky subClass relations via DL tableaux
@@ -130,6 +132,8 @@ onto_plan / onto_enforce / onto_apply / onto_monitor / onto_drift
 | `onto_sql_ingest` | SQL `SELECT` against Postgres or DuckDB → RDF (same mapping format) |
 | `onto_import_schema` | Postgres or DuckDB schema → OWL |
 | `onto_shacl` | SHACL validation |
+| `onto_defects` | Contradictory declarations; run before reasoning |
+| `onto_dlp_boundary` | Axioms the rules cannot see; run before reasoning |
 | `onto_reason` | RDFS / OWL-RL inference |
 | `onto_extend` | File-based: ingest + SHACL + reason |
 | `onto_dl_check` / `onto_dl_explain` | DL tableaux subsumption / unsat explanation |

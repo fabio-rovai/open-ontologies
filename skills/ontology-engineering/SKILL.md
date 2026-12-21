@@ -24,6 +24,8 @@ When building or modifying ontologies, follow this workflow. Decide which tools 
 
 ### 3. Verify
 
+- Before any reasoning, call `onto_defects`. It checks the ontology for declarations that contradict each other, and a reasoner repeats those contradictions in everything it infers. Fix what it reports first
+- Then call `onto_dlp_boundary`. It lists the axioms the rules in `onto_reason` cannot see, so you know what a reasoning result leaves out
 - Call `onto_lint` to check for missing labels, comments, domains, ranges -- fix any issues found
 - Call `onto_query` with SPARQL to verify structure (expected classes, subclass hierarchies, competency questions)
 - If a reference ontology exists, call `onto_diff` to compare
@@ -71,8 +73,9 @@ When applying an ontology to external data:
 3. `onto_sql_ingest` — run a SQL query against PostgreSQL or DuckDB (via `postgres://`, `duckdb:///path.duckdb`, `:memory:`, or a `*.duckdb` file path) and ingest result rows. Use this when the source data lives in a database, or when you want to use DuckDB as a federation layer over remote Parquet/CSV/JSON via the `httpfs`, `postgres_scanner`, `iceberg`, etc. extensions.
 4. `onto_import_schema` — introspect a PostgreSQL or DuckDB schema and generate OWL classes/properties/cardinality from tables/columns/PKs/FKs.
 5. `onto_shacl` — validate against SHACL shapes
-6. `onto_reason` — run RDFS or OWL-RL inference
-7. Or use `onto_extend` to run the full file-based pipeline (ingest + SHACL + reason) in one call
+6. `onto_defects`, then `onto_dlp_boundary` — check the ontology is safe to reason over, and learn which axioms the rules cannot see
+7. `onto_reason` — run RDFS or OWL-RL inference
+8. Or use `onto_extend` to run the full file-based pipeline (ingest + SHACL + reason) in one call
 
 ## Reasoning and DL Explanation
 
@@ -123,6 +126,8 @@ When embeddings exist, `onto_align` automatically uses them as a 7th alignment s
 | `onto_import_schema` | Introspect PostgreSQL or DuckDB schema → generate OWL |
 | `onto_map` | Auto-generate mapping config from data schema + loaded ontology |
 | `onto_shacl` | Validate against SHACL shapes |
+| `onto_defects` | Before reasoning: find declarations that contradict each other |
+| `onto_dlp_boundary` | Before reasoning: list the axioms the rules cannot see |
 | `onto_reason` | Run RDFS or OWL-RL inference |
 | `onto_extend` | File-based convenience: ingest + SHACL + reason |
 | `onto_dl_check` | Check `subClass ⊑ superClass` via DL tableaux |

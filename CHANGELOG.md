@@ -4,6 +4,17 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The prompts and skill files now say to run `onto_defects` before
+  reasoning.** `CLAUDE.md` calls it the first step, because a reasoner repeats a
+  contradiction in everything it infers. The six workflow prompts and the three
+  skill files never named it, so an agent that followed them skipped the check.
+  `build_ontology`, `validate_ontology` and `ingest_data` now include it, the
+  skill files include it with `onto_dlp_boundary`, and
+  `tests/workflow_guidance_test.rs` fails if a guide that reaches `onto_reason`
+  leaves it out or puts it later.
+
 ## [2.2.0] - 2026-12-20
 
 ### Added
