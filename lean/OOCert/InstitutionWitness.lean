@@ -40,7 +40,7 @@ two-element structure, so nobody reads the institution's `Entails` as
 
 A sixth refutes the other easy misreading. `OOCert.Entails`, the relation
 `certificate_sound` is about, is NOT entailment in `Rdf.rl`: it quantifies over
-strictly fewer interpretations, because `OOCert.Model` carries four conditions
+strictly fewer interpretations, because `OOCert.Model` carries five conditions
 read off the asserted graph that no signature can hold. The implication runs one
 way only and `the_checker_entails_more_than_the_institution` is the countermodel
 for the other.
@@ -329,7 +329,7 @@ theorem fol_does_not_entail_the_universal_closure : ¬ Fol.Entails [openP] close
 institution is an `OOCert.Entails`. The converse used to be recorded as "not
 proved and not claimed". It is now refuted.
 
-`OOCert.Model I G` carries four conditions — `int`, `int2`, `uni`, `oneOf` —
+`OOCert.Model I G` carries five conditions — `int`, `int2`, `uni`, `oneOf`, `spo2` —
 stated over `Chain G`, the RDF list read off the ASSERTED GRAPH. A condition
 relative to a graph is not a condition on a signature and not a sentence, so
 there is nowhere in an institution to put it, and `Rdf.rl.Mod` does not carry it.

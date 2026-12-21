@@ -6,7 +6,7 @@ import OOCert.Horn
 The question this file settles: is the generic Horn theorem a SECOND rule
 family bolted on beside the per-rule arms, or does it SUBSUME them?
 
-Twenty-nine of the engine's thirty-three rules are Horn rules over triple
+Twenty-nine of the engine's thirty-four rules are Horn rules over triple
 patterns, written out below as values of `RulePattern`. Two of them license two
 conclusions each, so the table has thirty-one entries. For each, one lemma
 says the semantic conditions in `Semantics.lean` imply the term-level rule.
@@ -19,23 +19,27 @@ such a lemma yields the ORIGINAL `Entails G t`, the same warrant
 `certificate_sound` gives, with no per-rule arm in the checker and no per-rule
 lemma about premise lists.
 
-## The four that are not Horn rules, and why
+## The five that are not Horn rules, and why
 
-`cls-int1`, `cls-int2`, `cls-uni` and `cls-oo` read an RDF list off the graph.
-Their premise count is not fixed by the rule: it is the length of the list,
-which is data. A `RulePattern` has a finite body, so expressing `cls-int1`
+`cls-int1`, `cls-int2`, `cls-uni`, `cls-oo` and `prp-spo2` read an RDF list off
+the graph. Their premise count is not fixed by the rule: it is the length of the
+list, which is data. A `RulePattern` has a finite body, so expressing `cls-int1`
 needs either one rule per list length, which is infinitely many rules, or an
 atom that matches a chain, which is outside Horn logic over triple patterns.
 They stay hardcoded. That is not a defect of the generalisation; it is the
 exact boundary of the Horn family, and it is where a user-written rule language
 will also stop.
 
-`cls-int2` is the newest of the four and it lands on the same side for the same
-reason, even though its premise list is shorter than `cls-int1`'s. What decides
+`cls-int2` lands on the same side for the same reason, even though its premise
+list is shorter than `cls-int1`'s. What decides
 the question is not how many instance premises a rule reads but whether the
 LIST is one of them, and `cls-int2` reads the list to know which conclusions it
 is allowed to draw. Its condition is therefore a field of `Model`, which sees
 the graph, rather than of `Conditions`, which sees only the interpretation.
+
+`prp-spo2` is the fifth. It reads one path triple per member of a property
+chain, so the number of its premises is the length of the list as well, and its
+condition is `Model.spo2`.
 -/
 namespace OOCert
 namespace Builtin
@@ -457,8 +461,8 @@ theorem scmRng2_sound {I : Interp} (C : Conditions I) : SatRule I scmRng2 := fun
     (hb ⟨.var "p1", .const V.subPropertyOf, .var "p2"⟩ (by simp [scmRng2]))
 
 /-- The built-in rules that are Horn rules, as a rule set. Twenty-nine of the
-thirty-three rule ids the engine emits qualify; `cls-int1`, `cls-int2`, `cls-uni`
-and `cls-oo` do not, for the reason given at the top of this file, and
+thirty-four rule ids the engine emits qualify; `cls-int1`, `cls-int2`, `cls-uni`,
+`cls-oo` and `prp-spo2` do not, for the reason given at the top of this file, and
 `scm-eqc1` and `scm-eqp1` each contribute two entries because each licenses two
 conclusions, so the table has thirty-one entries.
 

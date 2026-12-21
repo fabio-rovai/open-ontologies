@@ -26,6 +26,7 @@ const OWL_ON_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#onProperty>";
 const OWL_INTERSECTION: &str = "<http://www.w3.org/2002/07/owl#intersectionOf>";
 const OWL_UNION: &str = "<http://www.w3.org/2002/07/owl#unionOf>";
 const OWL_ONEOF: &str = "<http://www.w3.org/2002/07/owl#oneOf>";
+const OWL_PROPERTY_CHAIN_AXIOM: &str = "<http://www.w3.org/2002/07/owl#propertyChainAxiom>";
 const RDF_FIRST: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#first>";
 const RDF_REST: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>";
 const RDF_NIL: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>";
@@ -323,8 +324,8 @@ pub const CLASH_RULES_NOT_DETECTED: &[(&str, &str)] = &[
 /// Every rule the forward-chaining fixpoint evaluates, with the profile that
 /// switches it on, spelled exactly as the `emit` call in this file spells it.
 ///
-/// **This is the rule table, written down.** Thirty-three names, and the figure
-/// "33 of OWL 2 RL's 78 rules" that six other files repeat is this list's
+/// **This is the rule table, written down.** Thirty-four names, and the figure
+/// "34 of OWL 2 RL's 78 rules" that six other files repeat is this list's
 /// length rather than a number somebody typed. `src/dlp.rs` reads it to decide
 /// whether an axiom a user wrote is one the rule engine can actually see, and
 /// `the_evaluated_rule_list_is_the_rules_this_file_emits` in
@@ -339,7 +340,7 @@ pub const CLASH_RULES_NOT_DETECTED: &[(&str, &str)] = &[
 /// find it here.
 ///
 /// The profile matters and is not decoration: a run at `rdfs` evaluates SIX of
-/// these and a report that said 33 to such a run would be describing a table
+/// these and a report that said 34 to such a run would be describing a table
 /// the run never used.
 pub const RULES_EVALUATED: &[(&str, &str)] = &[
     ("rdfs2", "rdfs"),
@@ -355,6 +356,7 @@ pub const RULES_EVALUATED: &[(&str, &str)] = &[
     ("eq-rep-o", "owl-rl"),
     ("prp-inv1", "owl-rl"),
     ("prp-inv2", "owl-rl"),
+    ("prp-spo2", "owl-rl"),
     ("prp-symp", "owl-rl"),
     ("prp-trp", "owl-rl"),
     ("scm-dom1", "owl-rl"),
@@ -1215,10 +1217,10 @@ fn push_triple_fields(out: &mut Vec<u8>, s: &str, p: &str, o: &str) -> Result<()
 // compares them with this table, so a change to either side that the other does
 // not follow fails at `cargo test` rather than at a user's certificate.
 //
-// The four list rules (`cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`) are not
-// here. Their premises include an RDF list chain whose length is the length of
-// the list, so they are not a fixed pattern and the checker matches them with
-// `takeChain` rather than positionally. They keep an explicit premise vector
+// The five list rules (`cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `prp-spo2`)
+// are not here. Their premises include an RDF list chain whose length is the
+// length of the list, so they are not a fixed pattern and the checker matches
+// them with `takeChain` rather than positionally. They keep an explicit premise vector
 // and say so at the site.
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1473,11 +1475,11 @@ pub const BUILTIN_RULES: &[BuiltinRule] = &[
         body: &[[V0, RANGE, V1], [V2, SUBPROP, V0]], head: [V2, RANGE, V1] },
 ];
 
-/// The rule names the four list rules use. Not in [`BUILTIN_RULES`] because
+/// The rule names the five list rules use. Not in [`BUILTIN_RULES`] because
 /// their premises are a variable-length chain, listed here so a test can assert
 /// that the two sets together are exactly the checker's rule set and that
 /// nothing fell between them.
-pub const CHAINED_RULES: &[&str] = &["cls-int1", "cls-int2", "cls-uni", "cls-oo"];
+pub const CHAINED_RULES: &[&str] = &["cls-int1", "cls-int2", "cls-uni", "cls-oo", "prp-spo2"];
 
 /// The interned id of each vocabulary term a rule pattern can fix.
 struct RuleVocab {
@@ -1502,9 +1504,10 @@ struct RuleVocab {
 ///
 /// `Bound` is a row of [`BUILTIN_RULES`] plus the binding for its variables:
 /// the site chooses the terms, the table chooses the order and the conclusion.
-/// `Chained` is one of the four list rules, whose premises are a constructor
-/// triple, an RDF list chain of the list's own length, and the typings, and
-/// which therefore has no fixed pattern to be a row of.
+/// `Chained` is one of the five list rules, whose premises are an axiom triple,
+/// an RDF list chain of the list's own length, and the typings (for
+/// `prp-spo2`, the path), and which therefore has no fixed pattern to be a row
+/// of.
 enum Fired<'a> {
     Bound(Rl, &'a [u32]),
     Chained(&'static str, Fact, &'a [Fact]),
@@ -1613,8 +1616,9 @@ fn merge_sorted(all: &mut Vec<Fact>, mut added: Vec<Fact>) {
 /// Profiles:
 ///   "rdfs"       — RDFS rules (subclass, domain/range, subproperty)
 ///   "owl-rl"     — RDFS + core OWL-RL (transitive, symmetric, inverse,
-///                  sameAs: symmetry, transitivity and replacement in each
-///                  position, equivalentClass/Property) + the schema rules that
+///                  property chains, sameAs: symmetry, transitivity and
+///                  replacement in each position, equivalentClass/Property)
+///                  + the schema rules that
 ///                  move a domain or a range along the class and property
 ///                  hierarchies (scm-dom1, scm-dom2, scm-rng1, scm-rng2)
 ///   "owl-rl-ext" — All above + someValuesFrom, allValuesFrom, hasValue,
@@ -1622,7 +1626,7 @@ fn merge_sorted(all: &mut Vec<Fact>, mut added: Vec<Fact>) {
 ///                  four rules that order two restrictions by their filler or
 ///                  by their property (scm-svf1, scm-svf2, scm-avf1, scm-avf2)
 ///
-/// Thirty-three rule ids in all, every one of them with an arm in
+/// Thirty-four rule ids in all, every one of them with an arm in
 /// `lean/OOCert/Rules.lean` and a lemma in `lean/OOCert/Soundness.lean`. A rule
 /// the checker cannot prove sound is a rule this file does not run: that is the
 /// contract, and `tests/lean_certificate_test.rs` walks the whole corpus to
@@ -2012,6 +2016,7 @@ impl Reasoner {
         let owl_intersection = interner.intern(OWL_INTERSECTION);
         let owl_union = interner.intern(OWL_UNION);
         let owl_oneof = interner.intern(OWL_ONEOF);
+        let owl_chain = interner.intern(OWL_PROPERTY_CHAIN_AXIOM);
         let rdf_first = interner.intern(RDF_FIRST);
         let rdf_rest = interner.intern(RDF_REST);
         let rdf_nil = interner.intern(RDF_NIL);
@@ -2083,15 +2088,16 @@ impl Reasoner {
         let mut all: Vec<Fact> = triple_set.iter().copied().collect();
         all.sort_unstable();
 
-        // The list-shaped class axioms (owl-rl-ext only), read ONCE and from
-        // the asserted triples alone (#509): the `owl:intersectionOf`,
-        // `owl:unionOf` and `owl:oneOf` triples and the `rdf:first` and
-        // `rdf:rest` cells under them.
+        // The list-shaped axioms, read ONCE and from the asserted triples
+        // alone (#509): the `owl:propertyChainAxiom` triples at owl-rl and up
+        // (#504), the `owl:intersectionOf`, `owl:unionOf` and `owl:oneOf`
+        // triples at owl-rl-ext, and the `rdf:first` and `rdf:rest` cells under
+        // them.
         //
         // An RDF list is syntax. The checker takes the axiom triple and every
         // cell of a list step from `asserted.tsv` and from nowhere else, and
-        // `find_clashes` reads its lists the same way (#454). These three used
-        // to be rebuilt from the closure on every round. There eq-rep-o writes
+        // `find_clashes` reads its lists the same way (#454). The three class
+        // lists used to be rebuilt from the closure on every round. There eq-rep-o writes
         // `cell rdf:first b` beside the asserted `cell rdf:first a` whenever
         // `a owl:sameAs b`, and eq-rep-s writes `d owl:intersectionOf l` beside
         // the asserted axiom whenever `c owl:sameAs d`. The index keeps one
@@ -2103,7 +2109,9 @@ impl Reasoner {
         // conclusion to the alias. What is no longer read is an axiom or a
         // cell that exists only as a conclusion (a property declared equal to
         // `owl:intersectionOf`, say). The checker has no step that accepts
-        // one, and deriving less is the sound direction.
+        // one, and deriving less is the sound direction. prp-spo2 reads its
+        // chain here for the same reason, and only its path triples come from
+        // the closure.
         //
         // A list is read only when it is well formed: every node carries the
         // rdf:first and rdf:rest the certificate checker will look for, and
@@ -2114,16 +2122,26 @@ impl Reasoner {
         // can cite them. A cell its author gave two `rdf:first` values is
         // malformed, and the later one in id order wins on every run, because
         // the triples are sorted before they are indexed.
+        //
+        // A list with no member is not kept. The checker refuses a cls-int1
+        // step over `rdf:nil` (#507) and a prp-spo2 step over it, and an empty
+        // union or enumeration has nothing to conclude.
+        //
+        // The cells are indexed for every profile that runs a list rule, which
+        // since prp-spo2 is owl-rl as well as owl-rl-ext. The three class
+        // vectors are still filled at owl-rl-ext only.
         type ListAxiom = (u32, u32, Vec<Fact>, Vec<u32>);
         let mut intersection_classes: Vec<ListAxiom> = Vec::new();
         let mut union_classes: Vec<ListAxiom> = Vec::new();
         let mut oneof_classes: Vec<ListAxiom> = Vec::new();
-        if include_ext {
+        let mut property_chains: Vec<ListAxiom> = Vec::new();
+        if include_owl {
             let mut syntax: Vec<Fact> = facts
                 .iter()
                 .copied()
                 .filter(|&(_, p, _)| {
-                    [rdf_first, rdf_rest, owl_intersection, owl_union, owl_oneof].contains(&p)
+                    [rdf_first, rdf_rest, owl_intersection, owl_union, owl_oneof, owl_chain]
+                        .contains(&p)
                 })
                 .collect();
             syntax.sort_unstable();
@@ -2152,7 +2170,11 @@ impl Reasoner {
                 None
             };
             for &(s, p, o) in &syntax {
-                let into = if p == owl_intersection {
+                let into = if p == owl_chain {
+                    &mut property_chains
+                } else if !include_ext {
+                    continue;
+                } else if p == owl_intersection {
                     &mut intersection_classes
                 } else if p == owl_union {
                     &mut union_classes
@@ -2316,7 +2338,7 @@ impl Reasoner {
             // the `checkStep` arms in `lean/OOCert/Rules.lean`. A site that got
             // the order wrong used to produce a certificate the checker
             // rejected for a reason no user could act on; there is now no order
-            // at a site to get wrong. The four list rules keep an explicit
+            // at a site to get wrong. The five list rules keep an explicit
             // premise vector, because an RDF list chain is not a fixed pattern,
             // and they say so where they fire.
             //
@@ -2681,6 +2703,111 @@ impl Reasoner {
                     for &(pr, c) in &range_map {
                         if pr == p2 {
                             emit(Fired::Bound(Rl::ScmRng2, &[p2, c, p1]));
+                        }
+                    }
+                }
+
+                // prp-spo2 (#504): p owl:propertyChainAxiom ( p1 ... pn ),
+                //                  u1 p1 u2, ..., un pn un+1 → u1 p un+1
+                //
+                // The axiom triple and the list are the asserted ones, read
+                // once above the loop. The path is read from the closure, so a
+                // link may itself be a conclusion, of this rule included.
+                //
+                // Every path is followed and each one is a rule instance. The
+                // closure and the certificate keep the first, and the
+                // derivation DAG keeps them all, because a second path is a
+                // second justification. A chain of one member is a
+                // subproperty axiom written the long way, and fires as one.
+                //
+                // No literal guard is needed here. The conclusion's subject is
+                // the subject of the first link, which is never a literal, and
+                // a path cannot pass through a literal because no triple starts
+                // at one. A literal at the END of a path is an ordinary object.
+                //
+                // The index is paid for only by a graph that states a chain:
+                // one pass over `all` for the pairs of the properties some
+                // chain names. Each run of pairs is a filter of `all`, so it is
+                // sorted on (subject, object) and a node's successors are found
+                // by binary search and met in id order.
+                if !property_chains.is_empty() {
+                    let mut links: HashMap<u32, Vec<(u32, u32)>> = HashMap::new();
+                    for (_, _, _, members) in &property_chains {
+                        for &m in members {
+                            links.entry(m).or_default();
+                        }
+                    }
+                    for &(s, p, o) in all.iter() {
+                        if let Some(pairs) = links.get_mut(&p) {
+                            pairs.push((s, o));
+                        }
+                    }
+                    let from = |m: u32, u: u32| -> &[(u32, u32)] {
+                        let pairs = &links[&m];
+                        let lo = pairs.partition_point(|&(s, _)| s < u);
+                        let hi = pairs.partition_point(|&(s, _)| s <= u);
+                        &pairs[lo..hi]
+                    };
+                    for (p, head, chain, members) in &property_chains {
+                        let n = members.len();
+                        // Never taken: a list with no member is not kept. An
+                        // empty chain has no first link to start a path from.
+                        let Some(&first) = members.first() else { continue };
+                        // `nodes` is u1 ... uk+1 for the k links chosen so far.
+                        // Frame j holds the candidates for link j + 2 and how
+                        // many of them have been tried. An explicit stack, so a
+                        // long chain cannot exhaust the call stack.
+                        let mut nodes: Vec<u32> = Vec::with_capacity(n + 1);
+                        let mut frames: Vec<(&[(u32, u32)], usize)> = Vec::with_capacity(n);
+                        for &(u1, u2) in &links[&first] {
+                            nodes.clear();
+                            nodes.push(u1);
+                            nodes.push(u2);
+                            frames.clear();
+                            'paths: loop {
+                                let k = nodes.len() - 1;
+                                if k == n {
+                                    let t = (u1, *p, nodes[n]);
+                                    // A chain that names its own property can
+                                    // read its conclusion as one of its links.
+                                    // That instance says nothing, and it would
+                                    // put a triple among its own premises.
+                                    let own_link = (0..n).any(|i| {
+                                        members[i] == *p && nodes[i] == u1 && nodes[i + 1] == nodes[n]
+                                    });
+                                    if !own_link {
+                                        let premises: Vec<Fact> = if certify {
+                                            let mut v = vec![(*p, owl_chain, *head)];
+                                            v.extend(chain.iter().copied());
+                                            v.extend(
+                                                (0..n).map(|i| (nodes[i], members[i], nodes[i + 1])),
+                                            );
+                                            v
+                                        } else {
+                                            Vec::new()
+                                        };
+                                        emit(Fired::Chained("prp-spo2", t, &premises));
+                                    }
+                                } else {
+                                    frames.push((from(members[k], nodes[k]), 0));
+                                }
+                                // The next candidate of the deepest frame that
+                                // still has one; a frame with none is done.
+                                loop {
+                                    let depth = frames.len();
+                                    let Some((run, tried)) = frames.last_mut() else {
+                                        break 'paths;
+                                    };
+                                    if *tried < run.len() {
+                                        let next = run[*tried].1;
+                                        *tried += 1;
+                                        nodes.truncate(depth + 1);
+                                        nodes.push(next);
+                                        break;
+                                    }
+                                    frames.pop();
+                                }
+                            }
                         }
                     }
                 }

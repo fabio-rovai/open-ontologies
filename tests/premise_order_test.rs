@@ -32,9 +32,9 @@
 //! names are private to each side. A disagreement in ORDER, in ARITY, in which
 //! position is fixed, or in WHICH vocabulary term is fixed, is a failure here.
 //!
-//! What this does NOT check: the four list rules (`cls-int1`, `cls-int2`,
-//! `cls-uni`, `cls-oo`). Their premises are a constructor triple followed by an
-//! RDF list chain whose length is the length of the list, so they are not a
+//! What this does NOT check: the five list rules (`cls-int1`, `cls-int2`,
+//! `cls-uni`, `cls-oo`, `prp-spo2`). Their premises are an axiom triple followed
+//! by an RDF list chain whose length is the length of the list, so they are not a
 //! fixed pattern on either side: the checker matches them with `takeChain` and
 //! the engine builds the vector explicitly. They are named and counted rather
 //! than passed over silently.
@@ -391,7 +391,7 @@ fn the_checker_arms_are_recovered() {
     let arms = lean_arms();
     assert_eq!(
         arms.shapes.len() + arms.variadic.len(),
-        31 - 2 + 4,
+        31 - 2 + 5,
         "recovered {} fixed-arity arms and {} list arms",
         arms.shapes.len(),
         arms.variadic.len()

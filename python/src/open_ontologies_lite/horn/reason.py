@@ -87,6 +87,7 @@ INFERRED_GRAPH = "https://open-ontologies.org/graph/inferred"
 OWL_INTERSECTION_OF = "<http://www.w3.org/2002/07/owl#intersectionOf>"
 OWL_UNION_OF = "<http://www.w3.org/2002/07/owl#unionOf>"
 OWL_ONE_OF = "<http://www.w3.org/2002/07/owl#oneOf>"
+OWL_PROPERTY_CHAIN_AXIOM = "<http://www.w3.org/2002/07/owl#propertyChainAxiom>"
 
 Fact = tuple[str, str, str]
 
@@ -248,7 +249,7 @@ def _facts(store, graphs) -> tuple[list[Fact], list[str]]:
     The default is the DEFAULT GRAPH ALONE, which is where `OntologyEngine.load()`
     puts everything, so this package's own users lose nothing by it. The Rust
     engine flattens every named graph here EXCEPT the inferred one
-    (`src/reason.rs:3979`, `graph.triples_in_scope(&scope)`). Before
+    (`src/reason.rs:4106`, `graph.triples_in_scope(&scope)`). Before
     15 September 2026 it excepted nothing, which was the defect above: a store
     holding a prior materialisation turned derived triples into assertions.
     """
@@ -603,15 +604,18 @@ def _not_covered(facts: Sequence[Fact]) -> dict | None:
     against another engine, sees a gap and has no way to know which gap it is.
     """
     n = sum(
-        1 for f in facts if f[1] in (OWL_INTERSECTION_OF, OWL_UNION_OF, OWL_ONE_OF)
+        1
+        for f in facts
+        if f[1]
+        in (OWL_INTERSECTION_OF, OWL_UNION_OF, OWL_ONE_OF, OWL_PROPERTY_CHAIN_AXIOM)
     )
     if n == 0:
         return None
     return {
-        "rules": ["cls-int1", "cls-int2", "cls-uni", "cls-oo"],
+        "rules": ["cls-int1", "cls-int2", "cls-uni", "cls-oo", "prp-spo2"],
         "constructor_triples_found": n,
         "why": (
-            "these four read an RDF list off the graph, so the premise count is the list "
+            "these five read an RDF list off the graph, so the premise count is the list "
             "length, which is data. A RulePattern has a finite body, so they cannot be "
             "expressed in a Horn table at all. That is the boundary of the Horn family, not "
             "a gap in this engine. Covering them needs the oo-cert/1 format and its "

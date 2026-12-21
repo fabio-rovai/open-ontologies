@@ -15,7 +15,7 @@
 //! `onto_reason --profile owl-rl-ext --certificate`, and gets a certificate the
 //! Lean checker accepts. Everything about that is true and none of it says how
 //! much of the TBox the rule table ever looked at. An `owl:unionOf` in a
-//! consequent, an existential in a head, a `owl:propertyChainAxiom`, an
+//! consequent, an existential in a head, an `owl:FunctionalProperty`, an
 //! `owl:hasKey`: each is simply not seen, no rule fires on it, the fixpoint
 //! closes, and the certificate is a sound proof about the FRAGMENT of the
 //! ontology the rules could read. The user is never told which fragment that
@@ -202,8 +202,8 @@ const OWL_INVERSE_FUNCTIONAL: &str = owl!("InverseFunctionalProperty");
 /// of these rules conclude `false` rather than a triple, `src/reason.rs` names
 /// the same seventeen in a list written before this one and without reference
 /// to it, and `the_seventeen_false_concluding_rules_agree_with_the_engine`
-/// fails if the two ever differ. The total of 78 and the counts 33 / 14 / 3 /
-/// 28 are asserted by `the_rule_table_adds_up`, so a mistyped row cannot pass.
+/// fails if the two ever differ. The total of 78 and the counts 34 / 14 / 3 /
+/// 27 are asserted by `the_rule_table_adds_up`, so a mistyped row cannot pass.
 ///
 /// One defect in the recommendation, noted because a reader may hit it:
 /// Appendix 6.3's standalone RL grammar alternates on `superComplementOf`,
@@ -1010,7 +1010,7 @@ impl DlpBoundary {
             .map(|r| r.name)
             .collect();
         // Per profile, counted rather than written down. A run at `rdfs`
-        // evaluates a fraction of the table, and a report that said 33 to such
+        // evaluates a fraction of the table, and a report that said 34 to such
         // a run would be describing a table the run never used. The profiles
         // nest: `owl-rl` adds to `rdfs` and `owl-rl-ext` adds to `owl-rl`.
         let at_rdfs = crate::reason::RULES_EVALUATED.iter().filter(|(_, p)| *p == "rdfs").count();
@@ -1033,8 +1033,7 @@ impl DlpBoundary {
                 "engine": "whether a rule in THIS engine's table fires on it. \
                            `inside_but_a_rule_is_not_implemented` is an axiom that a different \
                            engine would see and that no rewriting of your ontology will help. \
-                           owl:hasKey and owl:propertyChainAxiom are the two that bite most \
-                           often",
+                           owl:hasKey and owl:FunctionalProperty are two examples",
                 "why_they_are_separate": "one is a rewrite of the ontology and the other is a \
                                           patch to src/reason.rs. A single `not covered` bucket \
                                           destroys the only thing a reader can act on",

@@ -34,7 +34,7 @@ user-supplied Horn rule in one certificate. Such a certificate is relative to
 those rules, so its entailment relation quantifies over models of `G` that also
 satisfy them, and that is a smaller class. Every per-rule case below reads its
 condition off `Model I G`, which such an interpretation still is, so all
-thirty-three cases are reused with no change to what any of them proves.
+thirty-four cases are reused with no change to what any of them proves.
 
 The `#guard_msgs` at the end pins the axioms the theorem depends on. If a
 `sorry` ever enters this file, or a `native_decide`, the build fails there.
@@ -111,6 +111,30 @@ theorem takeChain_sound {inG : Triple → Bool} (hG : ∀ t, inG t = true → t 
               omega
             exact Chain.cons (hG _ h1) (hG _ h2) (ih ps' hlen' l' ms' q' hrec)
         · simp at h
+
+/-- What `chainPath` accepts is a path in every interpretation of the class:
+each triple it reads is known, so it holds there, and the joins it checks are
+the ones `Interp.path` asks for. -/
+theorem chainPath_sound {k : Triple → Bool} (hk : ∀ t, k t = true → EntailsIn P t)
+    {I : Interp} (hPI : P I) :
+    ∀ {ms : List Term} {x y : Term} {ps : List Triple},
+      chainPath k ms x y ps = true → I.path ms (I.ι x) (I.ι y) := by
+  intro ms
+  induction ms with
+  | nil =>
+    intro x y ps h
+    rcases ps with _ | ⟨_, _⟩
+    · simp only [chainPath, decide_eq_true_eq] at h
+      subst h
+      exact rfl
+    · simp [chainPath] at h
+  | cons m ms ih =>
+    intro x y ps h
+    rcases ps with _ | ⟨⟨u, q, v⟩, ps⟩
+    · simp [chainPath] at h
+    · simp only [chainPath, decide_eq_true_eq] at h
+      obtain ⟨rfl, rfl, hkt, hrest⟩ := h
+      exact ⟨I.ι v, hk _ hkt I hPI, ih hrest⟩
 
 theorem checkStep_sound {inG derived : Triple → Bool} {st : Step}
     (hP : ∀ I, P I → Model I G)
@@ -197,6 +221,36 @@ theorem checkStep_sound {inG derived : Triple → Bool} {st : Step}
     intro I hPI
     have M : Model I G := hP I hPI
     exact (M.conds.inv _ _ (hk _ h1 I hPI) _ _).mpr (hk _ h2 I hPI)
+  -- The one case whose instance premises are a list: `chainPath_sound` turns
+  -- them into a path, and `Model.spo2` is applied to the chain `takeChain` read.
+  case prpSpo2 =>
+    rcases premises with _ | ⟨⟨p, pc, l⟩, ps⟩
+    · simp at h
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨rfl, hin⟩, hm⟩ := h
+      revert hm
+      cases hchain : takeChain inG l ps with
+      | none =>
+        intro hm
+        simp at hm
+      | some pr =>
+        intro hm
+        obtain ⟨ms, q⟩ := pr
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hm
+        obtain ⟨⟨hne, hpath⟩, hp⟩ := hm
+        have hC : Chain G l ms :=
+          takeChain_sound hG ps.length ps (Nat.le_refl _) l ms q hchain
+        have hne' : ms ≠ [] := by
+          intro e
+          subst e
+          simp at hne
+        intro I hPI
+        have M : Model I G := hP I hPI
+        have hc := M.spo2 p l ms (hG _ hin) hC hne' (I.ι conclusion.s) (I.ι conclusion.o)
+          (chainPath_sound hk hPI hpath)
+        show I.iext (I.ι conclusion.p) (I.ι conclusion.s) (I.ι conclusion.o)
+        rw [hp]
+        exact hc
   case eqSym =>
     rcases premises with _ | ⟨⟨a, sa, b⟩, _ | _⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
@@ -535,5 +589,24 @@ theorem checkStep_rejects_clsInt1_over_nil (inG derived : Triple → Bool) (c x 
 /-- info: 'OOCert.checkStep_rejects_clsInt1_over_nil' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms checkStep_rejects_clsInt1_over_nil
+
+/-- **`prp-spo2` over the empty list is refused.** With `p owl:propertyChainAxiom
+rdf:nil` as its first premise the chain has no member, so no path triple names
+the two ends and the step would relate any term to itself by `p`. The arm
+requires a member, and this is that requirement stated for every `inG`,
+`derived` and `p`, for every list of further premises and for every conclusion,
+so no choice of graph, of earlier steps or of padding makes the step pass. -/
+theorem checkStep_rejects_prpSpo2_over_nil (inG derived : Triple → Bool) (p : Term)
+    (rest : List Triple) (t : Triple) :
+    checkStep inG derived
+      ⟨.prpSpo2, ⟨p, V.propertyChainAxiom, V.nil⟩ :: rest, t⟩ = false := by
+  have hnil : takeChain inG V.nil rest = some ([], rest) := by
+    unfold takeChain
+    simp
+  simp [checkStep, hnil]
+
+/-- info: 'OOCert.checkStep_rejects_prpSpo2_over_nil' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms checkStep_rejects_prpSpo2_over_nil
 
 end OOCert

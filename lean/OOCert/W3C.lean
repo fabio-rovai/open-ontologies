@@ -14,7 +14,7 @@ without touching `Conditions`, `Interp`, `Entails` or any existing statement.
 
 `W3C I IP` carries the specification's semantic conditions at FULL strength,
 one field per table row, each with the cell quoted verbatim above it.
-`W3CModel I IP G` adds the asserted graph and the three list-constructor rows.
+`W3CModel I IP G` adds the asserted graph and the four list rows.
 `W3CModel.toModel` builds a `Model I G` from it, and TWELVE of the twenty-three
 condition fields it supplies are DERIVATIONS rather than projections. Those
 twelve fields carry FOURTEEN of the soundness proof's arms, because `eqc` and
@@ -261,7 +261,7 @@ structure at all, because over it they are theorems rather than assumptions.
 `Conditions` itself is untouched and still carries all twenty-three; `toModel`
 is what supplies them, and for those twelve it supplies a proof. -/
 
-/-- The OWL 2 RDF-Based Semantics conditions that the thirty-three rules consume,
+/-- The OWL 2 RDF-Based Semantics conditions that the thirty-four rules consume,
 at FULL specification strength. -/
 structure W3C (I : Interp) (IP : I.D → Prop) : Prop where
   /-- RBS Table 5.8, row 1, forward. The `iff` cell carries `rowspan="4"` and
@@ -633,7 +633,7 @@ NOT a conforming interpretation: see the module docstring for the two gaps, and
 nothing here abbreviates it to "conforming model". -/
 
 /-- `I` with property set `IP` meets the specification conditions and models
-`G`. The three list rows are stated over `Chain`, which reads the list off the
+`G`. The four list rows are stated over `Chain`, which reads the list off the
 ASSERTED GRAPH.
 
 **This is the one place where the structure is not the specification's**, and
@@ -653,7 +653,7 @@ semantic sequence built from pairs the graph never asserts is not a graph
 chain. Conditions stated over `Chain` are therefore WEAKER than the
 specification's, the model class is larger, and entailment still transfers
 outward. What does not follow is the converse: an interpretation meeting these
-three fields is not thereby known to meet Tables 5.4 and 5.5. Closing that gap
+four fields is not thereby known to meet Tables 5.4, 5.5 and 5.11. Closing that gap
 needs `rdf:first` and `rdf:rest` in the vocabulary and a semantic sequence
 relation, which no rule in this checker consumes. -/
 structure W3CModel (I : Interp) (IP : I.D → Prop) (G : List Triple) : Prop where
@@ -677,6 +677,37 @@ structure W3CModel (I : Interp) (IP : I.D → Prop) (G : List Triple) : Prop whe
   rule. -/
   oneOf_eq : ∀ c l ms, (⟨c, V.oneOf, l⟩ : Triple) ∈ G → Chain G l ms →
     ∀ x, (I.cext (I.ι c) x ↔ ∃ m ∈ ms, x = I.ι m)
+  /-- RBS Table 5.11, forward direction only. Read out of the raw HTML of
+  <https://www.w3.org/TR/owl2-rdf-based-semantics/> on 21 December 2026, in the
+  `<table>` whose caption is "Table 5.11: Semantic Conditions for Sub Property
+  Chains":
+
+  > **if** `s` sequence of `p₁ , … , pₙ ∈ IR` **then**
+  > `( p , s ) ∈ IEXT(I(owl:propertyChainAxiom))` **iff** `p ∈ IP ,
+  > p₁ , … , pₙ ∈ IP , ∀ y₀ , … , yₙ : ( y₀ , y₁ ) ∈ IEXT(p₁) and … and
+  > ( yₙ₋₁ , yₙ ) ∈ IEXT(pₙ) implies ( y₀ , yₙ ) ∈ IEXT(p)`
+
+  The connective cell reads `<th rowspan="1" style="text-align: center"> iff`,
+  and the section's note agrees: "The semantic condition is an "iff" condition,
+  since the corresponding OWL 2 language construct is an axiom."
+
+  Only the left-to-right half is written, which makes this the one list row of
+  the structure that is stated as a half. `prp-spo2` is the only rule that reads
+  the row and it uses that direction alone. The converse would put
+  `( p , s )` into `IEXT(I(owl:propertyChainAxiom))` for every sequence whose
+  paths happen to lie inside `IEXT(p)`, and no rule in the checker concludes an
+  `owl:propertyChainAxiom` triple. Weakest conditions: the converse is not
+  written.
+
+  Three more things are left out of that half, and each makes the field weaker
+  than the cell. The two `IP` conjuncts are dropped because no arm consumes
+  them. The sequence is a `Chain G` list, as for the three rows above. And the
+  list has a member: at `n = 0` the cell reads
+  `∀ y₀ : ( y₀ , y₀ ) ∈ IEXT(p)`, which `prp-spo2` cannot use, having no premise
+  there to name its subject. `Model.spo2` carries the same guard, so `toModel`
+  supplies it from this field unchanged. -/
+  chain_fwd : ∀ p l ps, (⟨p, V.propertyChainAxiom, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
+    ∀ x y, I.path ps x y → I.iext (I.ι p) x y
 
 /-- **Every `W3CModel` is a `Model`.**
 
@@ -691,7 +722,7 @@ projections: `sc_trans`, `sp_trans`, `eqc`, `eqp`, `svf_sc`, `svf_sp`,
 `avf_sc`, `avf_sp`, `dom_sc`, `dom_sp`, `rng_sc`, `rng_sp`. They are exactly the
 fields `Semantics.lean` posits, and they carry fourteen of the soundness proof's
 arms, because `Soundness.lean` consumes `eqc` and `eqp` twice each. The other
-eleven fields and the four list fields are projections out of the corresponding
+eleven fields and the five list fields are projections out of the corresponding
 quoted table cell, which is what they were meant to be all along. -/
 theorem W3CModel.toModel {I : Interp} {IP : I.D → Prop} {G : List Triple}
     (W : W3CModel I IP G) : Model I G where
@@ -726,6 +757,7 @@ theorem W3CModel.toModel {I : Interp} {IP : I.D → Prop} {G : List Triple}
   int2 := fun c l ms hin hch x hx m hm => (W.int_eq c l ms hin hch x).mp hx m hm
   uni := fun c l ms hin hch x m hm hx => (W.uni_eq c l ms hin hch x).mpr ⟨m, hm, hx⟩
   oneOf := fun c l ms hin hch m hm => (W.oneOf_eq c l ms hin hch (I.ι m)).mpr ⟨m, hm, rfl⟩
+  spo2 := W.chain_fwd
 
 /-- Entailment over the conforming interpretations. Stated separately from
 `Entails` on purpose: this is a SMALLER class of interpretations, so this

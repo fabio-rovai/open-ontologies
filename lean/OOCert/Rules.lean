@@ -30,6 +30,7 @@ wrong order is rejected, which is a false alarm and never a false pass.
 | prp-symp   | `p rdf:type owl:SymmetricProperty`, `x p y`                     | `y p x`          |
 | prp-inv1   | `p owl:inverseOf q`, `x p y`                                    | `y q x`          |
 | prp-inv2   | `p owl:inverseOf q`, `x q y`                                    | `y p x`          |
+| prp-spo2   | `p owl:propertyChainAxiom l`, the list chain of `l` (at least one member), then the path `u₁ m₁ u₂`, `u₂ m₂ u₃`, …, `uₙ mₙ uₙ₊₁` along the members `m₁ … mₙ` | `u₁ p uₙ₊₁` |
 | eq-sym     | `a owl:sameAs b`                                                | `b owl:sameAs a` |
 | eq-trans   | `x owl:sameAs y`, `y owl:sameAs z`                              | `x owl:sameAs z` |
 | eq-rep-s   | `s owl:sameAs s2`, `s p o`                                      | `s2 p o`         |
@@ -73,6 +74,15 @@ records an intersection class only when its list has a member.
 `checkStep_rejects_clsInt1_over_nil` in `Soundness.lean` states the refusal.
 With that, no arm accepts a step over an empty list.
 
+`prp-spo2` is the one list rule whose instance premises are as many as the list
+is long and are joined to each other: the object of each path triple is the
+subject of the next. The path triples may be asserted or derived; the axiom
+triple and the chain must be asserted, as for the other four. It rejects a list
+with no members for the reason `cls-int1` does. Over `rdf:nil` it would cite no
+path triple, so its two ends would be named by the conclusion alone, and the
+step would relate any term to itself by `p`.
+`checkStep_rejects_prpSpo2_over_nil` in `Soundness.lean` states the refusal.
+
 `cls-int2` and `cls-oo` license one conclusion per list member, so a
 certificate carries one step per member, each repeating the constructor triple
 and the chain. `cls-oo` has no premise beyond those two: an enumeration types
@@ -88,7 +98,7 @@ namespace OOCert
 
 inductive Rule
   | rdfs2 | rdfs3 | rdfs5 | rdfs7 | rdfs9 | rdfs11
-  | prpTrp | prpSymp | prpInv1 | prpInv2 | eqSym
+  | prpTrp | prpSymp | prpInv1 | prpInv2 | prpSpo2 | eqSym
   | eqTrans | eqRepS | eqRepP | eqRepO
   | scmEqc1 | scmEqp1
   | clsSvf1 | clsAvf | clsHv1 | clsHv2 | clsInt1 | clsInt2 | clsUni | clsOo
@@ -100,7 +110,7 @@ def Rule.name : Rule → String
   | .rdfs2 => "rdfs2" | .rdfs3 => "rdfs3" | .rdfs5 => "rdfs5" | .rdfs7 => "rdfs7"
   | .rdfs9 => "rdfs9" | .rdfs11 => "rdfs11"
   | .prpTrp => "prp-trp" | .prpSymp => "prp-symp" | .prpInv1 => "prp-inv1"
-  | .prpInv2 => "prp-inv2" | .eqSym => "eq-sym"
+  | .prpInv2 => "prp-inv2" | .prpSpo2 => "prp-spo2" | .eqSym => "eq-sym"
   | .eqTrans => "eq-trans" | .eqRepS => "eq-rep-s"
   | .eqRepP => "eq-rep-p" | .eqRepO => "eq-rep-o"
   | .scmEqc1 => "scm-eqc1" | .scmEqp1 => "scm-eqp1"
@@ -115,7 +125,7 @@ def Rule.name : Rule → String
 
 def Rule.all : List Rule :=
   [.rdfs2, .rdfs3, .rdfs5, .rdfs7, .rdfs9, .rdfs11,
-   .prpTrp, .prpSymp, .prpInv1, .prpInv2, .eqSym,
+   .prpTrp, .prpSymp, .prpInv1, .prpInv2, .prpSpo2, .eqSym,
    .eqTrans, .eqRepS, .eqRepP, .eqRepO,
    .scmEqc1, .scmEqp1,
    .clsSvf1, .clsAvf, .clsHv1, .clsHv2, .clsInt1, .clsInt2, .clsUni, .clsOo,
@@ -153,6 +163,16 @@ def allTyped (x : Term) (k : Triple → Bool) : List Term → List Triple → Bo
       x' = x ∧ t = V.type ∧ m' = m ∧ k ⟨x', t, m'⟩ ∧ allTyped x k ms ps
   | _, _ => false
 
+/-- `ps` is exactly the path `x m₁ u₂`, `u₂ m₂ u₃`, …, `uₙ mₙ y` along the
+members `ms`, in order and each known: the first subject is `x`, each predicate
+is the member at that position, each object is the next subject, and the last
+object is `y`. Along no member there is no triple and the two ends coincide. -/
+def chainPath (k : Triple → Bool) : List Term → Term → Term → List Triple → Bool
+  | [], x, y, [] => decide (x = y)
+  | m :: ms, x, y, ⟨u, q, v⟩ :: ps =>
+      u = x ∧ q = m ∧ k ⟨u, q, v⟩ ∧ chainPath k ms v y ps
+  | _, _, _, _ => false
+
 /-- Check one step. `inG` answers "asserted"; `derived` answers "concluded by
 an earlier step". A premise may be either, except the list constructor and its
 chain, which must be asserted. -/
@@ -189,6 +209,15 @@ def checkStep (inG derived : Triple → Bool) (st : Step) : Bool :=
   | .prpInv2, [⟨p, io, q⟩, ⟨x, q1, y⟩] =>
       io = V.inverseOf ∧ q1 = q ∧ k ⟨p, io, q⟩ ∧ k ⟨x, q1, y⟩ ∧
       st.conclusion = ⟨y, p, x⟩
+  -- At least one member, as in `cls-int1`: over `rdf:nil` no path triple would
+  -- name the two ends, and the step would relate any term to itself.
+  | .prpSpo2, ⟨p, pc, l⟩ :: ps =>
+      decide (pc = V.propertyChainAxiom) && inG ⟨p, pc, l⟩ &&
+      (match takeChain inG l ps with
+       | some (ms, q) =>
+           !ms.isEmpty && chainPath k ms st.conclusion.s st.conclusion.o q &&
+           decide (st.conclusion.p = p)
+       | none => false)
   | .eqSym, [⟨a, sa, b⟩] =>
       sa = V.sameAs ∧ k ⟨a, sa, b⟩ ∧ st.conclusion = ⟨b, V.sameAs, a⟩
   | .eqTrans, [⟨x, sa1, y⟩, ⟨y', sa2, z⟩] =>
