@@ -24,6 +24,20 @@ section \<open>Terms\<close>
    equality of VALUE) is ever added, "01"^^xsd:nonNegativeInteger is one value and two
    terms and this decision becomes unsound for that rule.
 
+   AMENDMENT, 21 December 2026 (#506).  "No rule in the fixture table is
+   datatype-sensitive" stopped being true of the table and stayed true of the CHECKER.
+   Row 32, cls-maxqc3, fixes the literal "1"^^xsd:nonNegativeInteger as the object of
+   its first body atom; it is the first literal any row fixes.  The row carries that
+   literal as ONE opaque term, lit_one_nni below, and the checker still compares terms
+   by spelling and by nothing else.  So a step whose first premise is written
+   "01"^^xsd:nonNegativeInteger or "1"^^xsd:integer does not instantiate the row and is
+   REJECTED, although each of those denotes the number one in a conforming
+   interpretation.  That is incompleteness on non-canonical
+   spellings and it is the safe direction: the rule is not applied where the W3C rule
+   would apply, and it is never applied where the W3C rule would not.  The scoped claim
+   above is untouched, because cls-maxqc3 compares no two terms for equality of value;
+   it concludes an owl:sameAs triple between two terms it is handed.
+
    DECISION M38.  string = char list, NOT String.literal.  String.literal is ASCII-only
    in the logic (typedef literal = "{cs. ALL c:set cs. ~ digit7 c}") and its generated
    SML raises on a non-ASCII byte, so a UTF-8 IRI would exist in the running checker with
@@ -84,6 +98,36 @@ definition owl_allValuesFrom :: string where
   "owl_allValuesFrom = ''http://www.w3.org/2002/07/owl#allValuesFrom''"
 definition owl_hasValue :: string where
   "owl_hasValue = ''http://www.w3.org/2002/07/owl#hasValue''"
+definition owl_FunctionalProperty :: string where
+  "owl_FunctionalProperty = ''http://www.w3.org/2002/07/owl#FunctionalProperty''"
+definition owl_maxQualifiedCardinality :: string where
+  "owl_maxQualifiedCardinality = ''http://www.w3.org/2002/07/owl#maxQualifiedCardinality''"
+definition owl_onClass :: string where
+  "owl_onClass = ''http://www.w3.org/2002/07/owl#onClass''"
+
+(* THE ONE LITERAL THE BUILT-IN TABLE FIXES (row 32, cls-maxqc3, #506).  A literal is
+   not an IRI and nothing is stripped from it: by DECISION D-PARSE-2 in OO_Parse a field
+   that is neither <...> nor _:... becomes Lit with the field kept VERBATIM, so the term
+   is the whole N-Triples spelling, both double quotes, the two carets and the angle
+   brackets of the datatype IRI included.  The definition is written in a cartouche so
+   that the double quotes stand for themselves and no escaping layer sits between this
+   line and the 58 bytes of the fixture.
+
+   lit_one_nni_spelling pins those bytes a second way, by code point, so that a change
+   to the quoting of this file, or an editor that turns the straight quotes into
+   typographic ones, fails the build here instead of silently producing a row that no
+   certificate can ever instantiate.  A mangled spelling would not be unsound; it would
+   make the row dead and downgrade every certificate to the relativised verdict
+   (parsed_builtin_is_the_builtin_table in OO_Fixtures is the gate on that side). *)
+
+definition lit_one_nni :: string where
+  \<open>lit_one_nni = ''"1"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>''\<close>
+
+lemma lit_one_nni_spelling:
+  "lit_one_nni = CHR 0x22 # CHR 0x31 # CHR 0x22 # CHR 0x5E # CHR 0x5E # CHR 0x3C
+                 # ''http://www.w3.org/2001/XMLSchema#nonNegativeInteger'' @ [CHR 0x3E]"
+  "length lit_one_nni = 58"
+  by (simp_all add: lit_one_nni_def)
 
 section \<open>Rule patterns and rules\<close>
 

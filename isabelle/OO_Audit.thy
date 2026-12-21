@@ -53,8 +53,33 @@ ML \<open>
        @{thm sameAs_is_exercised_only_on_the_diagonal},
        @{thm M3_leaves_these_extensions_empty},
        @{thm M4_is_live},
-       @{thm M4_every_condition_has_a_live_antecedent}]
+       @{thm M4_every_condition_has_a_live_antecedent},
+       (* 21 December 2026 (#505, #506): the two rows that conclude owl:sameAs *)
+       @{thm s_prp_fp},
+       @{thm s_cls_maxqc3},
+       @{thm builtin_table_length},
+       @{thm sameAs_graph_fires_prp_fp},
+       @{thm sameAs_graph_fires_cls_maxqc3},
+       @{thm M4_arm_fp},
+       @{thm M4_arm_maxqc3},
+       @{thm M4_models_sameAs_graph},
+       @{thm M4_fires_prp_fp},
+       @{thm M4_fires_cls_maxqc3},
+       @{thm MP_is_a_model},
+       @{thm MP_wf},
+       @{thm MP_models_sameAs_graph},
+       @{thm MP_fires_prp_fp},
+       @{thm MP_fires_cls_maxqc3},
+       @{thm MP_sameAs_is_one_pair},
+       @{thm MP_refutes_reflexivity},
+       @{thm reflexivity_is_not_entailed_where_both_rows_fire},
+       @{thm sameAs_graph_entails_the_pair},
+       @{thm fp_composite_recovers_the_identity},
+       @{thm maxqc3_composite_recovers_the_identity}]
       @ @{thms M3_is_not_degenerate}
+      (* multi-statement facts: every statement is audited, not only the first *)
+      @ @{thms lit_one_nni_spelling} @ @{thms r_cls_maxqc3_shape}
+      @ @{thms builtin_index_31_32} @ @{thms M4_IL_other}
     val oracles = Thm_Deps.all_oracles ths
     val names = map (fn ((n, _), _) => n) oracles
   in
@@ -68,10 +93,13 @@ ML \<open>
 
 ML \<open>
   let
+    val evald =
+      [@{thm fx_good_builtin}, @{thm parsed_builtin_is_the_builtin_table},
+       @{thm fx_the_literal_is_carried_verbatim}, @{thm fx_good_fp}, @{thm fx_good_maxqc3}]
     val oracles = Thm_Deps.all_oracles [@{thm fx_good_builtin}]
     val names = map (fn ((n, _), _) => n) oracles
   in
-    if null oracles
+    if exists (fn th => null (Thm_Deps.all_oracles [th])) evald
     then error ("ORACLE AUDIT IS BROKEN: an eval-proved lemma reports no oracle, so the " ^
                 "audit above cannot distinguish a kernel proof from an evaluation and " ^
                 "is decoration.")

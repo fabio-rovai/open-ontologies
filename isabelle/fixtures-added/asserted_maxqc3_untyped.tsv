@@ -1,0 +1,7 @@
+<http://ex.org/R>	<http://www.w3.org/2002/07/owl#maxQualifiedCardinality>	"1"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>
+<http://ex.org/R>	<http://www.w3.org/2002/07/owl#onProperty>	<http://ex.org/p2>
+<http://ex.org/R>	<http://www.w3.org/2002/07/owl#onClass>	<http://ex.org/A>
+<http://ex.org/alice>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://ex.org/R>
+<http://ex.org/alice>	<http://ex.org/p2>	<http://ex.org/a>
+<http://ex.org/a>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://ex.org/A>
+<http://ex.org/alice>	<http://ex.org/p2>	<http://ex.org/carl>

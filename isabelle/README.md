@@ -37,7 +37,7 @@ Regenerate `driver/oo_horn_generated.ML` from the theories with `isabelle/export
 
 ## Run the checker as a native binary
 
-`run_checker.sh` drives Poly/ML with `--use`, which recompiles 2,047 lines of generated
+`run_checker.sh` drives Poly/ML with `--use`, which recompiles 2,325 lines of generated
 ML on every invocation — about half a second each, which is the only thing that makes a
 corpus of a thousand certificates slow. `build_native.sh` links the same generated code
 into an executable instead:
@@ -218,11 +218,11 @@ Three things the differential did settle, all of them corners neither side had a
 | file | what it holds |
 |---|---|
 | `OO_Format.thy` | terms, triples, rule patterns, rules, steps, instantiation. No semantics. |
-| `OO_Semantics.thy` | interpretations, truth of a triple, the 26 semantic conditions, both entailment relations. Never in the export closure. |
+| `OO_Semantics.thy` | interpretations, truth of a triple, the 28 semantic conditions, both entailment relations. Never in the export closure. |
 | `OO_Check.thy` | the executable checker and the built-in rule table. No semantics. |
 | `OO_Sound.thy` | `horn_certificate_sound` — the conditional verdict. |
-| `OO_Builtin_Sound.thy` | the 31 arms, and `entails_of_builtin` — the absolute verdict. |
-| `OO_NonVacuity.thy` | witness models; entailment is not the trivial relation. `M4` is the witness in which every one of the 26 conditions has a satisfied antecedent and all fourteen derivations of `OO_Builtin_Sound.thy` fire. |
+| `OO_Builtin_Sound.thy` | the 33 arms, and `entails_of_builtin` — the absolute verdict. |
+| `OO_NonVacuity.thy` | witness models; entailment is not the trivial relation. `M4` is the witness in which every one of the 28 conditions has a satisfied antecedent and all fourteen derivations of `OO_Builtin_Sound.thy` fire. |
 | `OO_Parse.thy` | TSV field lists to datatypes. Executable. |
 | `OO_Pipeline.thy` | what the tool's own output means, end to end. |
 | `OO_Fixtures.thy` | the checker run on the real fixture bytes, as build gates. Uses `eval`; no soundness theorem depends on it. |
