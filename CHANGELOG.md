@@ -4,6 +4,16 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Studio's Undo button works.** It sent `name` to `onto_version` and
+  `onto_rollback`, which require `label`, so the server refused every snapshot
+  and every rollback, and Studio read the refusal as a success. With that fixed,
+  a second Undo would still have stopped at the first one's result, because the
+  reload after an undo saves the restored state as a new version. Undo now steps
+  back one edit at a time, and writes the result to the project file as every
+  other edit does.
+
 ## [2.2.0] - 2026-12-20
 
 ### Added

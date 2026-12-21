@@ -378,7 +378,7 @@ export function TreeView({ onNodeSelect }: TreeViewProps) {
       // Auto-snapshot for undo: save a version after each tree load (triggered by mutations)
       try {
         const vName = `studio_auto_v${versionCounterRef.current++}`;
-        await mcp.callTool('onto_version', { name: vName });
+        await mcp.saveVersion(vName);
         setVersionStack(prev => [...prev, vName]);
       } catch (e) {
         console.warn('Auto-version snapshot failed:', e);
@@ -555,8 +555,14 @@ SELECT ?prop ?propLabel ?target ?targetLabel ?dir WHERE {
     try {
       // Roll back to the version before the most recent one
       const target = versionStack[versionStack.length - 2];
-      await mcp.callTool('onto_rollback', { name: target });
-      setVersionStack(prev => prev.slice(0, -1));
+      await mcp.rollbackToVersion(target);
+      // Every other edit is written to the project file, so an undo is too;
+      // otherwise the undone edit comes back at the next start.
+      await mcp.saveGraphToFile();
+      // Drop the target as well as the version being undone. `loadTree` saves
+      // the restored state under a new label, and with both on the stack the
+      // next Undo would roll back to the state already on screen.
+      setVersionStack(prev => prev.slice(0, -2));
       await loadTree();
     } catch (e) {
       console.error('Undo failed:', e);

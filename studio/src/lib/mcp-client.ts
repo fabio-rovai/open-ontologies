@@ -189,6 +189,26 @@ export async function enforce(rulePack: string): Promise<string> {
   return callTool('onto_enforce', { rule_pack: rulePack });
 }
 
+/**
+ * `onto_version` and `onto_rollback` both take `label`. A rejected call comes
+ * back as text and not as an exception, so the answer is read here: a caller
+ * that thinks a refused snapshot was saved offers an Undo that does nothing.
+ */
+async function callVersionTool(name: 'onto_version' | 'onto_rollback', label: string): Promise<void> {
+  const text = await callTool(name, { label });
+  let ok = false;
+  try { ok = (JSON.parse(text) as { ok?: unknown }).ok === true; } catch { /* not JSON, so not a success */ }
+  if (!ok) throw new Error(`${name} failed: ${text}`);
+}
+
+export async function saveVersion(label: string): Promise<void> {
+  await callVersionTool('onto_version', label);
+}
+
+export async function rollbackToVersion(label: string): Promise<void> {
+  await callVersionTool('onto_rollback', label);
+}
+
 export async function clearStore(): Promise<string> {
   return callTool('onto_clear');
 }
