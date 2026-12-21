@@ -40,15 +40,20 @@ pub fn remove_daemon_info(data_dir: &str) {
 /// it runs on every proxy-able invocation, which is the exact path the daemon
 /// exists to make fast, and spawning a process to ask whether a process exists
 /// is most of that path's cost. `EPERM` counts as alive — the process is there,
-/// this user simply may not signal it — and a non-positive PID is rejected
-/// outright, because `kill(0, ...)` addresses the whole process group.
+/// this user simply may not signal it — and a PID that is not a positive
+/// `pid_t` is rejected outright, because `kill` reads zero and every negative
+/// value as a process group and not as a process. That covers a `u32` above
+/// `i32::MAX`, which a cast would wrap to a negative number (#510).
 pub fn is_daemon_alive(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }
     #[cfg(unix)]
     {
-        let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
+        let Ok(pid) = libc::pid_t::try_from(pid) else {
+            return false;
+        };
+        let rc = unsafe { libc::kill(pid, 0) };
         if rc == 0 {
             return true;
         }
@@ -234,6 +239,16 @@ mod tests {
     fn a_pid_that_cannot_exist_is_not_alive() {
         // Above every platform's pid_max, so this is never a live process.
         assert!(!is_daemon_alive(u32::MAX - 1));
+    }
+
+    /// #510. A pid above `i32::MAX` wraps to a negative `pid_t`, and `kill`
+    /// with a negative pid asks about a process group: `-1` is every process
+    /// this user may signal, so `u32::MAX` read as alive on every machine, and
+    /// `u32::MAX - 1` read as alive wherever process group 2 exists.
+    #[test]
+    fn a_pid_that_does_not_fit_pid_t_is_not_alive() {
+        assert!(!is_daemon_alive(u32::MAX));
+        assert!(!is_daemon_alive(i32::MAX as u32 + 1));
     }
 
     #[test]

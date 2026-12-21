@@ -17,6 +17,11 @@ All notable changes to Open Ontologies are documented here.
   case: a step cited a list cell that `eq-rep-o` had concluded. The list
   rules `cls-int1`, `cls-int2`, `cls-uni` and `cls-oo` were changed to read
   lists from the asserted triples only. The closure is the same.
+- **The daemon liveness check now refuses a pid that is not a positive
+  `pid_t` (#510).** This is because the daemon liveness check read a pid
+  greater than `i32::MAX` as a process group, and the cast to `pid_t` gave a
+  negative number. This could result in a pid that cannot exist being read as
+  a live daemon.
 
 ## [2.2.0] - 2026-12-20
 
