@@ -450,6 +450,12 @@ propagates no triple, and `prp-fp` is absent too, so no functional-property clas
 checkable statement is therefore about COVERAGE and not about truth. Calling it an exploit would mean
 claiming a falsity nothing here can demonstrate.
 
+**Amended 21 December 2026.** The equality rules have run since #454 and `prp-fp` since #505, so the
+paragraph above is no longer true of the rule table. Under `owl-rl` each LEI is carried across the
+identity, and SHACL over the materialised closure reports both entities over their maximum. The
+reasoner still reports no inconsistency: the two LEIs are literals, so the identity between them has
+a literal subject and the engine does not write it.
+
 It is kept in the file, in its own section, because a rejected candidate is evidence about how the
 line between the buckets was drawn.
 

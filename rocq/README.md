@@ -60,6 +60,10 @@ discover. Everything else, the model theory, the premise discipline, the parser'
 decisions and all thirty-one built-in arms, was designed from the specifications and the
 fixture data.
 
+The two arms added on 21 December 2026, `arm_prp_fp` and `arm_cls_maxqc3`, were written to a
+statement agreed for all three kernels, with the Lean field in front of the author. They
+corroborate and do not discover.
+
 Nothing here should ever be edited to agree with `lean/` or with `isabelle/`. If the three
 disagree, that is a finding and it belongs in a report before it belongs in a patch.
 

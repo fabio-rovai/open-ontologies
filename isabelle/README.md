@@ -169,6 +169,10 @@ These theories were written from the W3C sources without reading the Lean, and a
 edited to agree with the one it is checking is worth nothing. If the two disagree again
 somewhere else, that is a new finding and it belongs in a report before it belongs in a patch.
 
+`c_fp` and `c_maxqc3`, added on 21 December 2026, are the exception. They were written to a
+statement agreed for all three kernels, with the Lean field in front of the author, so they
+corroborate and do not discover.
+
 The corpus reports ZERO divergent rows, and the 47 that used to diverge moved into the
 rejected column and nowhere else. The per-bucket counts that used to be written out here are
 not, for the reason given at the top of this section: the corpus grew again the same day and
