@@ -249,6 +249,54 @@ fn the_derivation_the_old_svf_rule_made_is_rejected() {
     assert!(out.contains("cls-svf1"), "the rejection names the step: {out}");
 }
 
+/// #507. `c owl:intersectionOf rdf:nil` has no member, so a `cls-int1` step over
+/// it cites no typing premise and would type ANY subject by `c`. The engine
+/// never writes the step (it keeps an intersection only when its list has a
+/// member), so the certificate is written by hand, as an attacker would.
+#[test]
+fn a_cls_int1_step_over_the_empty_list_is_rejected() {
+    if skip() {
+        return;
+    }
+    let dir = scratch("int1-nil");
+    let int = "<http://www.w3.org/2002/07/owl#intersectionOf>";
+    let nil = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>";
+    let ty = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+    let (c, x) = ("<http://example.org/C>", "<http://example.org/x>");
+    std::fs::write(dir.join("asserted.tsv"), format!("{c}\t{int}\t{nil}\n")).unwrap();
+    std::fs::write(
+        dir.join("derivations.tsv"),
+        format!("cls-int1\t{x}\t{ty}\t{c}\t{c}\t{int}\t{nil}\n"),
+    )
+    .unwrap();
+
+    let (ok, out) = check(&dir);
+    assert!(!ok, "cls-int1 over rdf:nil types a subject no premise mentions:\n{out}");
+    assert!(out.contains("\"ok\":false") && out.contains("cls-int1"), "{out}");
+
+    // The control: the same class with ONE member and the typing premise for it
+    // is a real instance of the rule, and the checker still accepts it.
+    let (first, rest) = (
+        "<http://www.w3.org/1999/02/22-rdf-syntax-ns#first>",
+        "<http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>",
+    );
+    let (l, m) = ("_:l", "<http://example.org/M>");
+    std::fs::write(
+        dir.join("asserted.tsv"),
+        format!("{c}\t{int}\t{l}\n{l}\t{first}\t{m}\n{l}\t{rest}\t{nil}\n{x}\t{ty}\t{m}\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("derivations.tsv"),
+        format!(
+            "cls-int1\t{x}\t{ty}\t{c}\t{c}\t{int}\t{l}\t{l}\t{first}\t{m}\t{l}\t{rest}\t{nil}\t{x}\t{ty}\t{m}\n"
+        ),
+    )
+    .unwrap();
+    let (ok, out) = check(&dir);
+    assert!(ok, "cls-int1 over a one-member list is the rule itself:\n{out}");
+}
+
 #[test]
 fn owl_dl_refuses_to_pretend_it_has_a_certificate() {
     let store = Arc::new(GraphStore::new());

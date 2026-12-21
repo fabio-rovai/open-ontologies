@@ -320,7 +320,7 @@ theorem checkStep_sound {inG derived : Triple → Bool} {st : Step}
         intro hm
         obtain ⟨ms, q⟩ := pr
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hm
-        obtain ⟨hall, hp, ho⟩ := hm
+        obtain ⟨⟨_, hall⟩, hp, ho⟩ := hm
         have hC : Chain G l ms :=
           takeChain_sound hG ps.length ps (Nat.le_refl _) l ms q hchain
         intro I hPI
@@ -521,5 +521,19 @@ this list fails the build. -/
 /-- info: 'OOCert.certificate_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms certificate_sound
+
+/-- **`cls-int1` over the empty list is refused.** With `c owl:intersectionOf
+rdf:nil` as its only premise the step cites no typing premise, so it would type
+any subject `x` by `c`. The arm requires a member, and this is that requirement
+stated for every `inG`, `derived`, `c` and `x`, so no choice of graph or of
+earlier steps makes the step pass. -/
+theorem checkStep_rejects_clsInt1_over_nil (inG derived : Triple → Bool) (c x : Term) :
+    checkStep inG derived
+      ⟨.clsInt1, [⟨c, V.intersectionOf, V.nil⟩], ⟨x, V.type, c⟩⟩ = false := by
+  simp [checkStep, takeChain]
+
+/-- info: 'OOCert.checkStep_rejects_clsInt1_over_nil' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms checkStep_rejects_clsInt1_over_nil
 
 end OOCert

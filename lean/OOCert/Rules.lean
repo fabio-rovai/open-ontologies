@@ -41,7 +41,7 @@ wrong order is rejected, which is a false alarm and never a false pass.
 | cls-avf    | `r owl:onProperty p`, `r owl:allValuesFrom c`, `x rdf:type r`, `x p y` | `y rdf:type c` |
 | cls-hv1    | `r owl:onProperty p`, `r owl:hasValue v`, `x rdf:type r`        | `x p v`          |
 | cls-hv2    | `r owl:onProperty p`, `r owl:hasValue v`, `x p v`               | `x rdf:type r`   |
-| cls-int1   | `c owl:intersectionOf l`, the list chain of `l`, `x rdf:type m` for every member `m` | `x rdf:type c` |
+| cls-int1   | `c owl:intersectionOf l`, the list chain of `l` (at least one member), `x rdf:type m` for every member `m` | `x rdf:type c` |
 | cls-int2   | `c owl:intersectionOf l`, the list chain of `l`, `x rdf:type c`  | `x rdf:type m` for one member `m` |
 | cls-uni    | `c owl:unionOf l`, the list chain of `l`, `x rdf:type m` for one member `m` | `x rdf:type c` |
 | cls-oo     | `c owl:oneOf l`, the list chain of `l`                           | `m rdf:type c` for one member `m` |
@@ -64,6 +64,14 @@ The list chain is the sequence `l rdf:first m₁`, `l rdf:rest l₂`,
 `l₂ rdf:first m₂`, `l₂ rdf:rest l₃`, … down to a node whose `rdf:rest` is
 `rdf:nil`. The chain and the constructor triple must be asserted, not derived,
 because `Model` reads lists off the asserted graph.
+
+`cls-int1` rejects a list with no members. Over `rdf:nil` it would cite no
+typing premise, so nothing would constrain its subject, and the step would type
+any term at all, including a literal that occurs nowhere in the graph. OWL 2 RL
+states the rule for a list `c1 ... cn` and the engine never wrote the step: it
+records an intersection class only when its list has a member.
+`checkStep_rejects_clsInt1_over_nil` in `Soundness.lean` states the refusal.
+With that, no arm accepts a step over an empty list.
 
 `cls-int2` and `cls-oo` license one conclusion per list member, so a
 certificate carries one step per member, each repeating the constructor triple
@@ -221,11 +229,12 @@ def checkStep (inG derived : Triple → Bool) (st : Step) : Bool :=
       op = V.onProperty ∧ hv = V.hasValue ∧ r' = r ∧ p1 = p ∧ v' = v ∧
       k ⟨r, op, p⟩ ∧ k ⟨r', hv, v⟩ ∧ k ⟨x, p1, v'⟩ ∧
       st.conclusion = ⟨x, V.type, r⟩
+  -- At least one member: over `rdf:nil` no premise would constrain the subject.
   | .clsInt1, ⟨c, io, l⟩ :: ps =>
       decide (io = V.intersectionOf) && inG ⟨c, io, l⟩ &&
       (match takeChain inG l ps with
        | some (ms, q) =>
-           allTyped st.conclusion.s k ms q &&
+           !ms.isEmpty && allTyped st.conclusion.s k ms q &&
            decide (st.conclusion.p = V.type ∧ st.conclusion.o = c)
        | none => false)
   | .clsInt2, ⟨c, io, l⟩ :: ps =>

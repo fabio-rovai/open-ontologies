@@ -4,6 +4,14 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The `oo-cert` checker now refuses a `cls-int1` step over an empty list
+  (#507).** This step was accepted in the past: from
+  `C owl:intersectionOf rdf:nil` alone it gave `x rdf:type C` for any `x`.
+  OWL 2 RL states the rule for a list with at least one member. The engine
+  never wrote the step because it skips empty lists.
+
 ## [2.2.0] - 2026-12-20
 
 ### Added
