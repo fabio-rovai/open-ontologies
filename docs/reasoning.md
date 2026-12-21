@@ -56,9 +56,9 @@ result as a statement about the whole ontology.
 
 | Profile | What it does |
 | ------- | ------------ |
-| `rdfs` | Subclass closure, domain/range inference. 6 of the 34 rules |
-| `owl-rl` | + transitive/symmetric/inverse, property chains, sameAs, equivalentClass. 22 of the 34 |
-| `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf. All 34 |
+| `rdfs` | Subclass closure, domain/range inference. 6 of the 37 rules |
+| `owl-rl` | + transitive/symmetric/inverse, property chains, sameAs, functional properties, keys, equivalentClass. 24 of the 37 |
+| `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf, a qualified maximum cardinality of one. All 37 |
 | `owl-dl` | SHIQ tableaux: satisfiability, classification, ABox reasoning. Nominals are not implemented and datatype ranges are skipped |
 
 ## Durable derivation tracking
@@ -168,8 +168,8 @@ engine runs the rule for it.
 separately rather than adding them. They are fixed in three different places, so
 one number would be the least useful summary available.
 
-`owl:hasKey` and `owl:FunctionalProperty` are two examples: both
-are Horn, OWL 2 RL has `prp-key` and `prp-fp` for them, and this engine has
+`owl:InverseFunctionalProperty` and `owl:maxCardinality` are two examples: both
+are Horn, OWL 2 RL has `prp-ifp` and `cls-maxc2` for them, and this engine has
 neither. Calling those "outside the fragment" would send someone rewriting an
 ontology that is already fine.
 
@@ -187,9 +187,9 @@ excludes as an axiom form, and it carries `horn_but_outside_owl2_rl` saying so.
 
 ### Where the figures come from
 
-`78`, `34`, `14`, `3` and `27` are derived, not typed. `OWL2_RL_RULES` in
+`78`, `37`, `14`, `3` and `24` are derived, not typed. `OWL2_RL_RULES` in
 `src/dlp.rs` is the profile's 78 inference rules; `reason::RULES_EVALUATED` is
-the 34 the fixpoint runs and `reason::CLASH_RULES_NOT_DETECTED` is the 3 that
+the 37 the fixpoint runs and `reason::CLASH_RULES_NOT_DETECTED` is the 3 that
 conclude `false` and are not looked for, and the rest falls out.
 
 Three tests hold it together. `the_evaluated_rule_list_is_the_rules_this_file_emits`

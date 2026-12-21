@@ -223,7 +223,7 @@ Rocq 9.2, the proof assistant formerly called Coq, is used for the same job Isab
 for a deliberately smaller slice of it: an independent THIRD formalisation of the Horn certificate
 checker, in `rocq/`, covering the Horn layer and nothing else. It builds with no `Admitted`, no
 `Axiom`, and an axiom footprint that comes back EMPTY rather than small: `Print Assumptions` reports
-all fifteen advertised theorems closed under the global context, with none of the three classical
+all twenty-nine advertised theorems closed under the global context, with none of the three classical
 axioms the Lean layer pins. Its checker is extracted to OCaml so it can be run over the same bytes.
 
 The independence is real but weaker than Isabelle's, and `rocq/README.md` says exactly where it stops
@@ -244,7 +244,7 @@ verdict about the file. Nothing in the output said the checker had failed. The o
 looked is that the two checkers differed by one in an exit code. Both halves are fixed: count fields
 are binary, and the driver now exits 70 on any exception so a crash cannot wear a verdict's clothes.
 
-What this does NOT do is cover any of the rest of `lean/`. The five non-Horn rules, the mixed
+What this does NOT do is cover any of the rest of `lean/`. The six non-Horn rules, the mixed
 certificate layer, refutations, the description-logic and first-order model certificates, SHACL and
 the institution material are all outside it, and `rocq/README.md` states the boundary in the negative
 for that reason.
