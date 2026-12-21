@@ -2082,6 +2082,93 @@ impl Reasoner {
         // stays, for membership, which is all a hash set is good for here.
         let mut all: Vec<Fact> = triple_set.iter().copied().collect();
         all.sort_unstable();
+
+        // The list-shaped class axioms (owl-rl-ext only), read ONCE and from
+        // the asserted triples alone (#509): the `owl:intersectionOf`,
+        // `owl:unionOf` and `owl:oneOf` triples and the `rdf:first` and
+        // `rdf:rest` cells under them.
+        //
+        // An RDF list is syntax. The checker takes the axiom triple and every
+        // cell of a list step from `asserted.tsv` and from nowhere else, and
+        // `find_clashes` reads its lists the same way (#454). These three used
+        // to be rebuilt from the closure on every round. There eq-rep-o writes
+        // `cell rdf:first b` beside the asserted `cell rdf:first a` whenever
+        // `a owl:sameAs b`, and eq-rep-s writes `d owl:intersectionOf l` beside
+        // the asserted axiom whenever `c owl:sameAs d`. The index keeps one
+        // member per cell, so the list was read with the alias in it, and a
+        // cls-int1, cls-int2 or cls-uni step cited a triple nobody had
+        // asserted: the checker refused a certificate this engine had just
+        // written. Across an `owl:sameAs` nothing is lost by reading the list
+        // as it was written, because eq-rep-s and eq-rep-o carry each
+        // conclusion to the alias. What is no longer read is an axiom or a
+        // cell that exists only as a conclusion (a property declared equal to
+        // `owl:intersectionOf`, say). The checker has no step that accepts
+        // one, and deriving less is the sound direction.
+        //
+        // A list is read only when it is well formed: every node carries the
+        // rdf:first and rdf:rest the certificate checker will look for, and
+        // the chain reaches rdf:nil. It used to be read leniently and the class
+        // rules fired on whatever came back. The checker has no rule for a list
+        // it cannot walk, so the reasoner no longer derives from one either.
+        // Each entry keeps the head node and the chain triples so a certificate
+        // can cite them. A cell its author gave two `rdf:first` values is
+        // malformed, and the later one in id order wins on every run, because
+        // the triples are sorted before they are indexed.
+        type ListAxiom = (u32, u32, Vec<Fact>, Vec<u32>);
+        let mut intersection_classes: Vec<ListAxiom> = Vec::new();
+        let mut union_classes: Vec<ListAxiom> = Vec::new();
+        let mut oneof_classes: Vec<ListAxiom> = Vec::new();
+        if include_ext {
+            let mut syntax: Vec<Fact> = facts
+                .iter()
+                .copied()
+                .filter(|&(_, p, _)| {
+                    [rdf_first, rdf_rest, owl_intersection, owl_union, owl_oneof].contains(&p)
+                })
+                .collect();
+            syntax.sort_unstable();
+            let first_map: HashMap<u32, u32> = syntax.iter()
+                .filter(|&&(_, p, _)| p == rdf_first)
+                .map(|&(s, _, o)| (s, o)).collect();
+            let rest_map: HashMap<u32, u32> = syntax.iter()
+                .filter(|&&(_, p, _)| p == rdf_rest)
+                .map(|&(s, _, o)| (s, o)).collect();
+            let walk_list = |head: u32| -> Option<(Vec<Fact>, Vec<u32>)> {
+                let mut chain = Vec::new();
+                let mut items = Vec::new();
+                let mut cur = head;
+                // Bounded so that a cyclic rdf:rest cannot spin.
+                for _ in 0..100_000 {
+                    if cur == rdf_nil {
+                        return Some((chain, items));
+                    }
+                    let item = *first_map.get(&cur)?;
+                    let next = *rest_map.get(&cur)?;
+                    chain.push((cur, rdf_first, item));
+                    chain.push((cur, rdf_rest, next));
+                    items.push(item);
+                    cur = next;
+                }
+                None
+            };
+            for &(s, p, o) in &syntax {
+                let into = if p == owl_intersection {
+                    &mut intersection_classes
+                } else if p == owl_union {
+                    &mut union_classes
+                } else if p == owl_oneof {
+                    &mut oneof_classes
+                } else {
+                    continue;
+                };
+                if let Some((chain, items)) = walk_list(o)
+                    && !items.is_empty()
+                {
+                    into.push((s, o, chain, items));
+                }
+            }
+        }
+
         let mut iterations = 0;
         // Which of the two break conditions ended the loop. A run that stopped
         // at the cap has a closure that is a LOWER BOUND, and every consumer
@@ -2168,7 +2255,8 @@ impl Reasoner {
                 .filter(|&&(_, p, _)| p == owl_equiv_prop)
                 .map(|&(s, _, o)| (s, o)).collect();
 
-            // OWL restriction structures and RDF lists (owl-rl-ext only).
+            // OWL restriction structures (owl-rl-ext only). The RDF lists are
+            // read once, above the loop, from the asserted triples.
             //
             // The three maps the rule lists are read OUT of are ordered maps,
             // so the lists come out in restriction order. A restriction with
@@ -2177,9 +2265,6 @@ impl Reasoner {
             let mut restr_prop: HashMap<u32, u32> = HashMap::new();
             let mut restr_svf: BTreeMap<u32, u32> = BTreeMap::new();
             let mut restr_hv: BTreeMap<u32, u32> = BTreeMap::new();
-            let mut intersection_classes: Vec<(u32, u32, Vec<Fact>, Vec<u32>)> = Vec::new();
-            let mut union_classes: Vec<(u32, u32, Vec<Fact>, Vec<u32>)> = Vec::new();
-            let mut oneof_classes: Vec<(u32, u32, Vec<Fact>, Vec<u32>)> = Vec::new();
             let mut svf_rules: Vec<(u32, u32, u32)> = Vec::new();
             let mut hv_rules: Vec<(u32, u32, u32)> = Vec::new();
             let mut avf_rules: Vec<(u32, u32, u32)> = Vec::new();
@@ -2200,59 +2285,6 @@ impl Reasoner {
                 hv_rules = restr_hv.iter()
                     .filter_map(|(&r, &val)| restr_prop.get(&r).map(|&prop| (prop, val, r)))
                     .collect();
-
-                // A list is read only when it is well formed: every node carries
-                // the rdf:first and rdf:rest the certificate checker will look
-                // for, and the chain reaches rdf:nil. It used to be read
-                // leniently and the class rules fired on whatever came back. The
-                // checker has no rule for a list it cannot walk, so the reasoner
-                // no longer derives from one either; deriving less from
-                // malformed input is the sound direction. Each entry keeps the
-                // head node and the chain triples so a certificate can cite them.
-                let first_map: HashMap<u32, u32> = all.iter()
-                    .filter(|&&(_, p, _)| p == rdf_first)
-                    .map(|&(s, _, o)| (s, o)).collect();
-                let rest_map: HashMap<u32, u32> = all.iter()
-                    .filter(|&&(_, p, _)| p == rdf_rest)
-                    .map(|&(s, _, o)| (s, o)).collect();
-                let walk_list = |head: u32| -> Option<(Vec<Fact>, Vec<u32>)> {
-                    let mut chain = Vec::new();
-                    let mut items = Vec::new();
-                    let mut cur = head;
-                    // Bounded so that a cyclic rdf:rest cannot spin.
-                    for _ in 0..100_000 {
-                        if cur == rdf_nil {
-                            return Some((chain, items));
-                        }
-                        let item = *first_map.get(&cur)?;
-                        let next = *rest_map.get(&cur)?;
-                        chain.push((cur, rdf_first, item));
-                        chain.push((cur, rdf_rest, next));
-                        items.push(item);
-                        cur = next;
-                    }
-                    None
-                };
-                for &(s, p, o) in all.iter() {
-                    if p == owl_intersection
-                        && let Some((chain, items)) = walk_list(o)
-                        && !items.is_empty()
-                    {
-                        intersection_classes.push((s, o, chain, items));
-                    }
-                    if p == owl_union
-                        && let Some((chain, items)) = walk_list(o)
-                        && !items.is_empty()
-                    {
-                        union_classes.push((s, o, chain, items));
-                    }
-                    if p == owl_oneof
-                        && let Some((chain, items)) = walk_list(o)
-                        && !items.is_empty()
-                    {
-                        oneof_classes.push((s, o, chain, items));
-                    }
-                }
             }
 
             // Build per-iteration indices

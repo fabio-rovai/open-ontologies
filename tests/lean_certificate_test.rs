@@ -297,6 +297,73 @@ fn a_cls_int1_step_over_the_empty_list_is_rejected() {
     assert!(ok, "cls-int1 over a one-member list is the rule itself:\n{out}");
 }
 
+/// #509. An RDF list is syntax, and the checker reads the axiom triple and the
+/// list cells from the asserted graph. The engine used to read them from the
+/// closure, where eq-rep-o writes `cell rdf:first :A2` beside the asserted
+/// `cell rdf:first :A` and eq-rep-s writes `:C2 owl:intersectionOf l` beside
+/// the asserted axiom. A list rule then cited a triple nobody asserted, and the
+/// checker refused the engine's own certificate.
+///
+/// Each case is an ontology whose certificate was refused before the fix,
+/// with a conclusion the closure must go on holding: reading the list as it
+/// was written loses nothing, because eq-rep-s and eq-rep-o carry a conclusion
+/// across the `owl:sameAs`.
+#[test]
+fn a_list_rule_cites_the_list_as_it_was_asserted() {
+    if skip() {
+        return;
+    }
+    let cases = [
+        (
+            "int1-member",
+            ":C owl:intersectionOf ( :A :B ) . :Sub rdfs:subClassOf :A . :x a :Sub , :B . :A owl:sameAs :A2 .",
+            "C",
+        ),
+        (
+            "int1-class",
+            ":C owl:intersectionOf ( :A :B ) . :C owl:sameAs :C2 . :Sub rdfs:subClassOf :A . :x a :Sub , :B .",
+            "C2",
+        ),
+        (
+            "int2-member",
+            ":C owl:intersectionOf ( :A :B ) . :A owl:sameAs :A2 . :Sub rdfs:subClassOf :C . :x a :Sub .",
+            "A2",
+        ),
+        (
+            "int2-class",
+            ":C owl:intersectionOf ( :A :B ) . :C owl:sameAs :C2 . :Sub rdfs:subClassOf :C2 . :x a :Sub .",
+            "A",
+        ),
+        (
+            "uni-member",
+            ":C owl:unionOf ( :A :B ) . :A owl:sameAs :A2 . :Sub rdfs:subClassOf :A . :x a :Sub .",
+            "C",
+        ),
+        (
+            "uni-class",
+            ":C owl:unionOf ( :A :B ) . :C owl:sameAs :C2 . :Sub rdfs:subClassOf :A . :x a :Sub .",
+            "C2",
+        ),
+    ];
+    for (name, ttl, class) in cases {
+        let dir = scratch(&format!("list-syntax-{name}"));
+        let store = Arc::new(GraphStore::new());
+        store.load_turtle(&format!("{PREFIXES}{ttl}"), None).unwrap();
+        Reasoner::run_full(&store, "owl-rl-ext", true, InferenceTarget::DefaultGraph, Some(&dir)).unwrap();
+        let (ok, out) = check(&dir);
+        assert!(ok, "{name}: the checker refused the engine's own certificate:\n{out}");
+        let wanted = (
+            "<http://ex.org/x>".to_string(),
+            "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>".to_string(),
+            format!("<http://ex.org/{class}>"),
+        );
+        assert!(
+            store.all_triples().unwrap().contains(&wanted),
+            "{name}: the closure no longer holds :x a :{class}"
+        );
+    }
+}
+
 #[test]
 fn owl_dl_refuses_to_pretend_it_has_a_certificate() {
     let store = Arc::new(GraphStore::new());

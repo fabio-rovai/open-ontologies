@@ -11,6 +11,12 @@ All notable changes to Open Ontologies are documented here.
   `C owl:intersectionOf rdf:nil` alone it gave `x rdf:type C` for any `x`.
   OWL 2 RL states the rule for a list with at least one member. The engine
   never wrote the step because it skips empty lists.
+- **`oo-cert` now accepts the engine's certificate when an `owl:sameAs`
+  names a class in an `owl:intersectionOf` or `owl:unionOf` list (#509).** In
+  the past, with `owl-rl-ext`, the engine's certificate was rejected in that
+  case: a step cited a list cell that `eq-rep-o` had concluded. The list
+  rules `cls-int1`, `cls-int2`, `cls-uni` and `cls-oo` were changed to read
+  lists from the asserted triples only. The closure is the same.
 
 ## [2.2.0] - 2026-12-20
 
