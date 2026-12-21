@@ -34,7 +34,7 @@ user-supplied Horn rule in one certificate. Such a certificate is relative to
 those rules, so its entailment relation quantifies over models of `G` that also
 satisfy them, and that is a smaller class. Every per-rule case below reads its
 condition off `Model I G`, which such an interpretation still is, so all
-thirty-four cases are reused with no change to what any of them proves.
+thirty-six cases are reused with no change to what any of them proves.
 
 The `#guard_msgs` at the end pins the axioms the theorem depends on. If a
 `sorry` ever enters this file, or a `native_decide`, the build fails there.
@@ -251,6 +251,15 @@ theorem checkStep_sound {inG derived : Triple → Bool} {st : Step}
         show I.iext (I.ι conclusion.p) (I.ι conclusion.s) (I.ι conclusion.o)
         rw [hp]
         exact hc
+  -- The first of the cases that conclude an `owl:sameAs` triple. `Conditions.fp`
+  -- hands the triple back directly, so nothing here touches `Conditions.same`.
+  case prpFp =>
+    rcases premises with _ | ⟨⟨p, t, fp⟩, _ | ⟨⟨x, p1, y1⟩, _ | ⟨⟨x', p2, y2⟩, _ | _⟩⟩⟩ <;>
+      simp only [decide_eq_true_eq, Bool.false_eq_true] at h
+    obtain ⟨rfl, rfl, rfl, rfl, rfl, h1, h2, h3, rfl⟩ := h
+    intro I hPI
+    have M : Model I G := hP I hPI
+    exact M.conds.fp _ (hk _ h1 I hPI) _ _ _ (hk _ h2 I hPI) (hk _ h3 I hPI)
   case eqSym =>
     rcases premises with _ | ⟨⟨a, sa, b⟩, _ | _⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
@@ -434,6 +443,20 @@ theorem checkStep_sound {inG derived : Triple → Bool} {st : Step}
         show I.iext (I.ι conclusion.p) (I.ι conclusion.s) (I.ι conclusion.o)
         rw [hp, ho]
         exact hc
+  -- Eight premises and one field. The literal has already been compared with
+  -- `V.one` by spelling, so the first premise is the field's first antecedent.
+  case clsMaxqc3 =>
+    rcases premises with
+      _ | ⟨⟨r, mq, n⟩, _ | ⟨⟨ra, op, p⟩, _ | ⟨⟨rb, oc, c⟩, _ | ⟨⟨u, t1, rc⟩,
+        _ | ⟨⟨ua, p1, y1⟩, _ | ⟨⟨y1a, t2, ca⟩, _ | ⟨⟨ub, p2, y2⟩,
+          _ | ⟨⟨y2a, t3, cb⟩, _ | _⟩⟩⟩⟩⟩⟩⟩⟩ <;>
+      simp only [decide_eq_true_eq, Bool.false_eq_true] at h
+    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+      rfl, rfl, h1, h2, h3, h4, h5, h6, h7, h8, rfl⟩ := h
+    intro I hPI
+    have M : Model I G := hP I hPI
+    exact M.conds.maxqc3 _ _ _ (hk _ h1 I hPI) (hk _ h2 I hPI) (hk _ h3 I hPI) _ _ _
+      (hk _ h4 I hPI) (hk _ h5 I hPI) (hk _ h6 I hPI) (hk _ h7 I hPI) (hk _ h8 I hPI)
   case scmSvf1 =>
     rcases premises with
       _ | ⟨⟨c1, sv1, y1⟩, _ | ⟨⟨c1a, op1, p⟩, _ | ⟨⟨c2, sv2, y2⟩,

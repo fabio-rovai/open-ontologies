@@ -339,8 +339,8 @@ the weaker relation.
 `cls-oo` is where the gap is visible. `Witness.lean` proves
 `an_enumerated_member_is_entailed`: the members of an `owl:oneOf` list are typed
 by the enumerated class, on schema alone. The Herbrand interpretation of those
-same premises satisfies every one of the twenty-three `Conditions` fields —
-vacuously, because the graph has no reserved predicate in it at all — and it does
+same premises satisfies every one of the twenty-five `Conditions` fields
+(vacuously, because the graph has no reserved predicate in it at all) and it does
 NOT type `a` as an `E`. So the same premises and the same conclusion come out
 `Entails` and not `Rdf.rl.EntailsL`.
 
@@ -382,6 +382,9 @@ theorem oo_premises_conditions : Conditions (herbrand ooPremises) where
   dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred ooPremises V.domain (by decide) p2 c)
   rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred ooPremises V.range (by decide) p c1)
   rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred ooPremises V.range (by decide) p2 c)
+  fp := fun p hp => absurd hp (not_typed ooPremises V.functionalProperty (by decide) p)
+  maxqc3 := fun r _ _ h =>
+    absurd h (not_mem_pred ooPremises V.maxQualifiedCardinality (by decide) r V.one)
 
 /-- The predicates `ooPremises` and its `cls-oo` conclusion use. -/
 def sigOO : Rdf.Sig := [V.oneOf, V.first, V.rest, V.type]

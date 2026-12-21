@@ -427,7 +427,10 @@ theorem mixH_is_a_model : Model (herbrand mixH) mixG where
       dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred mixH V.domain (by decide) p c1)
       dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred mixH V.domain (by decide) p2 c)
       rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred mixH V.range (by decide) p c1)
-      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred mixH V.range (by decide) p2 c) }
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred mixH V.range (by decide) p2 c)
+      fp := fun p hp => absurd hp (not_typed mixH V.functionalProperty (by decide) p)
+      maxqc3 := fun r _ _ h =>
+        absurd h (not_mem_pred mixH V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun t ht => List.mem_cons_of_mem _ ht
   int := by
     intro c l ms hc hchain x hx
@@ -509,7 +512,10 @@ theorem mixH_is_a_w3c_model : W3CModel (herbrand mixH) (fun _ => False) mixG whe
       restr_IC := fun x h => absurd h (not_typed mixH V.Restriction (by decide) x)
       svf_typ := fun z c h => absurd h (not_mem_pred mixH V.someValuesFrom (by decide) z c)
       avf_typ := fun z c h => absurd h (not_mem_pred mixH V.allValuesFrom (by decide) z c)
-      onp_typ := fun z p h => absurd h (not_mem_pred mixH V.onProperty (by decide) z p) }
+      onp_typ := fun z p h => absurd h (not_mem_pred mixH V.onProperty (by decide) z p)
+      fp_same := fun p h => absurd h (not_typed mixH V.functionalProperty (by decide) p)
+      maxqc3_same := fun r _ _ h =>
+        absurd h (not_mem_pred mixH V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun t ht => List.mem_cons_of_mem _ ht
   int_eq := by
     intro c l ms hc hchain x
@@ -586,7 +592,10 @@ theorem mixH2_is_a_model : Model (herbrand mixH2) mixG where
       dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred mixH2 V.domain (by decide) p c1)
       dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred mixH2 V.domain (by decide) p2 c)
       rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred mixH2 V.range (by decide) p c1)
-      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred mixH2 V.range (by decide) p2 c) }
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred mixH2 V.range (by decide) p2 c)
+      fp := fun p hp => absurd hp (not_typed mixH2 V.functionalProperty (by decide) p)
+      maxqc3 := fun r _ _ h =>
+        absurd h (not_mem_pred mixH2 V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun t ht => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ht)
   int := by
     intro c l ms hc hchain x hx

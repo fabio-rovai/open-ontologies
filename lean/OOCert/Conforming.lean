@@ -30,8 +30,16 @@ graph.
 `Conforming` carries a SUBSET of the specification's conditions. It has to: the
 Recommendation has fifteen condition tables, thirty-one rows in Table 5.2 and
 fifty-five in Table 5.3, a datatype map, facets, and the parts `LV`, `IX`,
-`IDC`, `IODP`, `IOXP` and `IOAP` of Table 5.1, and none of the thirty-four rules
+`IDC`, `IODP`, `IOXP` and `IOAP` of Table 5.1, and none of the thirty-six rules
 consumes any of them. Rows were counted off the raw HTML on 15 September 2026.
+
+Amended 21 December 2026, when the rule count went from thirty-four to
+thirty-six. "None of them" needs one qualification now. `cls-maxqc3` reads the
+literal `"1"^^xsd:nonNegativeInteger`, and what makes its condition true in an
+OWL 2 RDF-Based interpretation is that the datatype map sends that literal to
+the number one. The datatype map is still not modelled here; the condition is
+stated at `IL` of that one term and the step through the value space is argued
+at `maxqc3_same` and not formalised.
 
 A subset is the SAFE direction and that is why it is allowed. Every condition
 below is one the Recommendation imposes, so every conforming interpretation
@@ -148,7 +156,7 @@ about those. The gap is closable and is not closed here: every term of a
 checked step's conclusion occurs in the asserted graph, so in any interpretation
 satisfying the graph every such term denotes, and the partial case reduces to
 the total one. That argument needs a term-occurrence lemma about `checkStep`,
-thirty-four cases, which is not in this repository. Until it is, the residue is
+thirty-six cases, which is not in this repository. Until it is, the residue is
 one sentence long and it is written down here. Taking `IL` partial instead is
 not an option: the domain would then have to be `Option IR`, and `Model.int`
 quantifies over the whole domain, so an empty `owl:intersectionOf` list would
@@ -372,7 +380,7 @@ direction is written, because the converse would exclude conforming
 interpretations and no proof would fail. -/
 
 /-- The semantic conditions of an OWL 2 RDF-Based interpretation that the
-thirty-four rules of this checker reach, together with the five axiomatic
+thirty-six rules of this checker reach, together with the five axiomatic
 triples the bridge needs. A SUBSET of the Recommendation's conditions; see the
 module docstring for why the subset runs in the safe direction. -/
 structure Conforming (I : Interpretation) : Prop where
@@ -478,14 +486,27 @@ structure Conforming (I : Interpretation) : Prop where
   The `iff` cell here carries `rowspan="6"`. Only the forward direction of three
   of those six rows is written: the converses are consumed by nothing, and the
   converse of the `owl:sameAs` row in particular would force `owl:sameAs` to
-  hold reflexively across the entire universe. -/
+  hold reflexively across the entire universe.
+
+  Amended 21 December 2026. "Consumed by nothing" is no longer true of the
+  `owl:sameAs` row: `prp-fp` and `cls-maxqc3` conclude an `owl:sameAs` triple
+  and consume its converse, each at the one pair its own cell proves equal. The
+  converse is still not written as a row. It enters only inside `fp_same` and
+  `maxqc3_same` below, restricted to those pairs, so the sentence about the
+  entire universe still describes something this structure does not ask for. -/
 
   /-- Table 5.9, row 1, forward only.
 
   > `( a1 , a2 ) ∈ IEXT(I(owl:sameAs))` **iff** `a1 = a2`
 
   Cited to Table 5.9 and not to Table 5.10, which is the N-ary disjointness
-  table; an earlier document in this repository got that wrong. -/
+  table; an earlier document in this repository got that wrong.
+
+  Amended 21 December 2026: still forward only, and unchanged. The two rules
+  that need the other half get it at one pair each, in `fp_same` and
+  `maxqc3_same`. `ConformingWitness.lean`'s
+  `conforming_does_not_make_sameAs_reflexive` checks that this structure still
+  has a member whose `owl:sameAs` extension is empty. -/
   same_fwd : ∀ a b, I.IEXT (I.IS V.sameAs) a b → a = b
   /-- Table 5.9, row 3, forward only.
 
@@ -598,6 +619,72 @@ structure Conforming (I : Interpretation) : Prop where
   restriction nothing else supplies it. -/
   onp_typ : ∀ z p, I.IEXT (I.IS V.onProperty) z p →
     I.ICEXT (I.IS V.Restriction) z ∧ I.IP p
+
+  /- ### The `owl:sameAs` composites, added 21 December 2026
+
+  The two fields below are the only ones in this structure that are not one
+  quoted cell. Each is a cell that concludes an IDENTITY, composed with the
+  right-to-left half of Table 5.9's `owl:sameAs` row AT THE PAIR THAT CELL
+  YIELDS, and with Table 5.3's `owl:sameAs` row for the `IP` membership the
+  truth clause demands of the concluded triple's predicate. Every OWL 2
+  RDF-Based interpretation satisfies each of the three cells in full and hence
+  the composite, so the containment argued in the module docstring is
+  unaffected. What is NOT written is the right-to-left half on its own, which
+  would exclude every structure whose `owl:sameAs` extension is not reflexive
+  on the whole of `IR`. -/
+
+  /-- RBS Table 5.13, the `owl:FunctionalProperty` row, left to right, composed
+  with Table 5.9 row 1 right to left at the pair it yields.
+
+  > `p ∈ ICEXT(I(owl:FunctionalProperty))` **iff** `p ∈ IP , ∀ x , y1 , y2 :
+  > ( x , y1 ) ∈ IEXT(p) and ( x , y2 ) ∈ IEXT(p) implies y1 = y2`
+
+  > `( a1 , a2 ) ∈ IEXT(I(owl:sameAs))` **iff** `a1 = a2`
+
+  The first conjunct of the conclusion is RBS Table 5.3's `owl:sameAs` row,
+  second column: `owl:sameAs | ∈ IP | ⊆ IR × IR`. It is KEPT, for the reason the
+  `p ∈ IP` conjunct of `chain_fwd` is: the bridge reads the concluded pair
+  through `Interp.iext`, which carries the `IP` membership of its property, and
+  no premise of `prp-fp` has `owl:sameAs` for its predicate. It is written as a
+  conjunct of this conclusion and not as a field of its own, which is the weaker
+  choice: the membership is asked for only where a functional property has two
+  values to identify.
+
+  Table 5.13's own `p ∈ IP` conjunct is dropped, as at `sym_fwd`. All three
+  cells read out of the raw HTML on 21 December 2026. -/
+  fp_same : ∀ p, I.ICEXT (I.IS V.functionalProperty) p →
+    ∀ x y1 y2, I.IEXT p x y1 → I.IEXT p x y2 →
+    I.IP (I.IS V.sameAs) ∧ I.IEXT (I.IS V.sameAs) y1 y2
+  /-- RBS Table 5.6, the qualified maximum row, the `⊆` half of its equality
+  read at the literal one, composed with Table 5.9 row 1 right to left at the
+  pair it yields.
+
+  > **if** `( z , n ) ∈ IEXT(I(owl:maxQualifiedCardinality)) ,
+  > ( z , p ) ∈ IEXT(I(owl:onProperty)) , ( z , c ) ∈ IEXT(I(owl:onClass))`
+  > **then** `ICEXT(z) = { x | #{ y | ( x , y ) ∈ IEXT(p) and y ∈ ICEXT(c) } ≤ n }`
+
+  The antecedent is stated at `IL` of the term `V.one`, which is
+  `"1"^^xsd:nonNegativeInteger`, because the term is a literal and
+  `Interpretation.den` sends literals through `IL`; `toW3C` checks that the two
+  agree by unfolding.
+
+  **This is the one field whose truth in a conforming interpretation rests on a
+  part of the Recommendation this file does not model.** RBS section 4.2 gives
+  `IL("s"^^u) = L2V(d)(s)` when `d` is a datatype of D with `IS(u) = d` and `s`
+  is in its lexical space, and `xsd:nonNegativeInteger` is a datatype of the
+  OWL 2 RDF-Based datatype map, so `IL` of this term is the number one. With
+  `n` one, `#{ … } ≤ n` says two qualified successors of a member of
+  `ICEXT(z)` are identical. Neither `L2V` nor a cardinality is formalised here;
+  the field is the consequence, stated directly. `Refute.lean`'s three
+  zero-cardinality conditions take the same step the same way.
+
+  The `IP` conjunct of the conclusion is Table 5.3's `owl:sameAs` row, kept for
+  the reason given at `fp_same`. The `⊇` half of the equality is not written:
+  no rule concludes membership in a cardinality restriction. -/
+  maxqc3_same : ∀ r p c, I.IEXT (I.IS V.maxQualifiedCardinality) r (I.IL V.one) →
+    I.IEXT (I.IS V.onProperty) r p → I.IEXT (I.IS V.onClass) r c →
+    ∀ u y1 y2, I.ICEXT r u → I.IEXT p u y1 → I.ICEXT c y1 → I.IEXT p u y2 → I.ICEXT c y2 →
+    I.IP (I.IS V.sameAs) ∧ I.IEXT (I.IS V.sameAs) y1 y2
 
   /- ### RBS Tables 5.4 and 5.5, the list constructors
 
@@ -866,6 +953,11 @@ theorem toW3C (C : Conforming I) : W3C I.toInterp I.IP where
   onp_typ := fun z p h =>
     match C.onp_typ z p h.2 with
     | ⟨h1, h2⟩ => ⟨C.cext_iff.mpr h1, h2⟩
+  fp_same := fun p hp x y1 y2 h1 h2 =>
+    C.fp_same p (C.cext_iff.mp hp) x y1 y2 h1.2 h2.2
+  maxqc3_same := fun r p c h1 h2 h3 u y1 y2 hu hy1 hc1 hy2 hc2 =>
+    C.maxqc3_same r p c h1.2 h2.2 h3.2 u y1 y2 (C.cext_iff.mp hu) hy1.2
+      (C.cext_iff.mp hc1) hy2.2 (C.cext_iff.mp hc2)
 
 /-- **Every conforming interpretation that satisfies the graph is a
 `W3CModel` of it.**
@@ -981,7 +1073,7 @@ The second is new. Everything this file proves rests on `Conditions`, `Interp`,
 written, and a layer added on top is exactly the situation in which one of them
 gets quietly adjusted to make a proof go through. "Unchanged" is not something to
 check by eye. `#check` on a structure's CONSTRUCTOR prints every field's
-statement in order, so the blocks below pin all twenty-three fields of
+statement in order, so the blocks below pin all twenty-five fields of
 `Conditions` and all seven of `Model`, not merely their names. A field weakened,
 strengthened, added, removed or reordered anywhere in the repository breaks this
 file. That is verbose on purpose: the verbosity is the check.
@@ -1058,7 +1150,21 @@ info: @Conditions.mk : ∀ {I : Interp},
                                                 I.iext (I.ι V.range) p c1 → I.sc c1 c2 → I.iext (I.ι V.range) p c2) →
                                               (∀ (p1 p2 c : I.D),
                                                   I.iext (I.ι V.range) p2 c → I.sp p1 p2 → I.iext (I.ι V.range) p1 c) →
-                                                Conditions I
+                                                (∀ (p : I.D),
+                                                    I.cext (I.ι V.functionalProperty) p →
+                                                      ∀ (x y1 y2 : I.D),
+                                                        I.iext p x y1 → I.iext p x y2 → I.iext (I.ι V.sameAs) y1 y2) →
+                                                  (∀ (r p c : I.D),
+                                                      I.iext (I.ι V.maxQualifiedCardinality) r (I.ι V.one) →
+                                                        I.iext (I.ι V.onProperty) r p →
+                                                          I.iext (I.ι V.onClass) r c →
+                                                            ∀ (u y1 y2 : I.D),
+                                                              I.cext r u →
+                                                                I.iext p u y1 →
+                                                                  I.cext c y1 →
+                                                                    I.iext p u y2 →
+                                                                      I.cext c y2 → I.iext (I.ι V.sameAs) y1 y2) →
+                                                    Conditions I
 -/
 #guard_msgs in
 #check @Conditions.mk

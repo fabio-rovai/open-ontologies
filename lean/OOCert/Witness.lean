@@ -16,8 +16,8 @@ by argument.
 2. **If `Entails` held of everything anyway**, soundness would still say nothing.
    `not_everything_is_entailed` exhibits a triple that is not entailed.
 
-Four later sections do the same job for the conditions the restriction-ordering and the list rules
-added, and each is a PAIR: what the rule draws, proved for an arbitrary model, next to something the
+Five later sections do the same job for the conditions the restriction-ordering rules, the list
+rules and the two identity rules added, and each is a PAIR: what the rule draws, proved for an arbitrary model, next to something the
 same premises do not give, refuted by a model of them.
 
 | pair | says |
@@ -30,11 +30,21 @@ same premises do not give, refuted by a model of them.
 | `membership_in_one_member_does_not_give_the_intersection` | and `cls-int1` still needs every member, so the new condition did not swallow the old one |
 | `a_chained_pair_is_entailed` | `prp-spo2` follows a property chain from its first subject to its last object |
 | `one_link_of_the_chain_is_not_the_chain` | and it needs every link: the first one alone does not give a pair of the chained property |
+| `two_values_of_a_functional_property_are_identified` | `prp-fp` identifies two values of a functional property |
+| `without_the_functional_typing_the_values_are_not_identified` | and the identity is owed to the typing: the same two value triples without it give nothing |
+| `two_fillers_of_a_qualified_max_one_restriction_are_identified` | `cls-maxqc3` identifies two fillers of a qualified max-1 restriction that are both in its class |
+| `an_unqualified_filler_is_not_identified` | and a filler outside the class is not counted |
 
 The property-chain section carries two things the other three do not. `the_chain_certificate_is_accepted`
 runs `checkCert` itself on a certificate whose only step is the `prp-spo2` arm, so the arm is known to
 fire and not only to be sound, and `without_the_chain_axiom_the_pair_is_not_entailed` removes the one
 axiom triple and refutes the same conclusion, so what the arm concludes is owed to the axiom it cites.
+
+The last two pairs are about the first rules here that conclude `owl:sameAs` (21 December 2026),
+and their section says why the positive half of each needs a model this file cannot build: the
+premises identify two different terms, and no Herbrand interpretation does that. The model is
+`W3CWitness.lean`'s `mergeI false`. `a_model_need_not_make_sameAs_reflexive` records what those two
+rules did NOT bring with them, which is the universe-wide converse of RBS Table 5.9.
 
 The `scm-avf2` pair is the one that earns its place. Three of the four restriction-ordering rules
 conclude `c1 subClassOf c2` and that one concludes `c2 subClassOf c1`, so copying the pattern gives
@@ -98,7 +108,9 @@ theorem saturated_is_a_model (G : List Triple) : Model saturated G where
       dom_sc := by intros; trivial
       dom_sp := by intros; trivial
       rng_sc := by intros; trivial
-      rng_sp := by intros; trivial }
+      rng_sp := by intros; trivial
+      fp := by intros; trivial
+      maxqc3 := by intros; trivial }
   facts := fun _ _ => trivial
   int := fun _ _ _ _ _ _ _ => trivial
   int2 := by intros; trivial
@@ -171,7 +183,10 @@ theorem empty_herbrand_is_a_model : Model (herbrand []) [] where
       dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred [] V.domain (by simp) p c1)
       dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred [] V.domain (by simp) p2 c)
       rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred [] V.range (by simp) p c1)
-      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred [] V.range (by simp) p2 c) }
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred [] V.range (by simp) p2 c)
+      fp := fun p hp => absurd hp (not_typed [] V.functionalProperty (by simp) p)
+      maxqc3 := fun r _ _ h =>
+        absurd h (not_mem_pred [] V.maxQualifiedCardinality (by simp) r V.one) }
   facts := by intro t ht; simp at ht
   int := by intro c l _ hc; exact absurd hc (not_mem_pred [] V.intersectionOf (by simp) c l)
   int2 := by intro c l _ hc; exact absurd hc (not_mem_pred [] V.intersectionOf (by simp) c l)
@@ -299,7 +314,10 @@ theorem svf_witness_is_a_model : Model (herbrand svfWitness) svfPremises where
       dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred svfWitness V.domain (by decide) p c1)
       dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred svfWitness V.domain (by decide) p2 c)
       rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred svfWitness V.range (by decide) p c1)
-      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred svfWitness V.range (by decide) p2 c) }
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred svfWitness V.range (by decide) p2 c)
+      fp := fun p hp => absurd hp (not_typed svfWitness V.functionalProperty (by decide) p)
+      maxqc3 := fun r _ _ h =>
+        absurd h (not_mem_pred svfWitness V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun t ht => List.mem_cons_of_mem _ ht
   int := by intro c l _ hc; exact absurd hc (not_mem_pred svfPremises V.intersectionOf (by decide) c l)
   int2 := by intro c l _ hc; exact absurd hc (not_mem_pred svfPremises V.intersectionOf (by decide) c l)
@@ -460,7 +478,10 @@ theorem avf_witness_is_a_model : Model (herbrand avfWitness) avfPremises where
       dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred avfWitness V.domain (by decide) p c1)
       dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred avfWitness V.domain (by decide) p2 c)
       rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred avfWitness V.range (by decide) p c1)
-      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred avfWitness V.range (by decide) p2 c) }
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred avfWitness V.range (by decide) p2 c)
+      fp := fun p hp => absurd hp (not_typed avfWitness V.functionalProperty (by decide) p)
+      maxqc3 := fun r _ _ h =>
+        absurd h (not_mem_pred avfWitness V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun t ht => List.mem_cons_of_mem _ ht
   int := by
     intro c l _ hc
@@ -607,7 +628,10 @@ theorem oo_witness_is_a_model : Model (herbrand ooWitness) ooPremises where
       dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred ooWitness V.domain (by decide) p c1)
       dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred ooWitness V.domain (by decide) p2 c)
       rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred ooWitness V.range (by decide) p c1)
-      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred ooWitness V.range (by decide) p2 c) }
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred ooWitness V.range (by decide) p2 c)
+      fp := fun p hp => absurd hp (not_typed ooWitness V.functionalProperty (by decide) p)
+      maxqc3 := fun r _ _ h =>
+        absurd h (not_mem_pred ooWitness V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun t ht => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ht)
   int := by
     intro c l _ hc
@@ -768,7 +792,10 @@ theorem int_witness_is_a_model : Model (herbrand intWitness) intPremises where
       dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred intWitness V.domain (by decide) p c1)
       dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred intWitness V.domain (by decide) p2 c)
       rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred intWitness V.range (by decide) p c1)
-      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred intWitness V.range (by decide) p2 c) }
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred intWitness V.range (by decide) p2 c)
+      fp := fun p hp => absurd hp (not_typed intWitness V.functionalProperty (by decide) p)
+      maxqc3 := fun r _ _ h =>
+        absurd h (not_mem_pred intWitness V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun t ht => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ht)
   int := by
     intro c l ms hc hchain x hx
@@ -977,7 +1004,10 @@ theorem spo_without_axiom_is_a_model : Model (herbrand spoWithoutAxiom) spoWitho
       rng_sc := fun p c1 _ hr =>
         absurd hr (not_mem_pred spoWithoutAxiom V.range (by decide) p c1)
       rng_sp := fun _ p2 c hr =>
-        absurd hr (not_mem_pred spoWithoutAxiom V.range (by decide) p2 c) }
+        absurd hr (not_mem_pred spoWithoutAxiom V.range (by decide) p2 c)
+      fp := fun p hp => absurd hp (not_typed spoWithoutAxiom V.functionalProperty (by decide) p)
+      maxqc3 := fun r _ _ h =>
+        absurd h (not_mem_pred spoWithoutAxiom V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun _ ht => ht
   int := by
     intro c l _ hc
@@ -1098,7 +1128,10 @@ theorem spo_witness_is_a_model : Model (herbrand spoWitness) spoPremises where
       dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred spoWitness V.domain (by decide) p c1)
       dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred spoWitness V.domain (by decide) p2 c)
       rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred spoWitness V.range (by decide) p c1)
-      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred spoWitness V.range (by decide) p2 c) }
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred spoWitness V.range (by decide) p2 c)
+      fp := fun p hp => absurd hp (not_typed spoWitness V.functionalProperty (by decide) p)
+      maxqc3 := fun r _ _ h =>
+        absurd h (not_mem_pred spoWitness V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun t ht => List.mem_cons_of_mem _ ht
   int := by
     intro c l _ hc
@@ -1119,6 +1152,394 @@ theorem one_link_of_the_chain_is_not_the_chain :
     ¬ Entails spoPremises ⟨pcA, pcT, pcB⟩ := fun h =>
   absurd (h (herbrand spoWitness) spo_witness_is_a_model)
     (by decide : (⟨pcA, pcT, pcB⟩ : Triple) ∉ spoWitness)
+
+/-! ### The two rules that conclude `owl:sameAs`, and why their premises have no Herbrand model
+
+`prp-fp` and `cls-maxqc3` are the first rules here whose conclusion is an identity, and that changes
+what a witness has to be. Every section above settles its results on the Herbrand interpretation of
+a finite graph, where a term denotes itself. That cannot serve the POSITIVE half here. The premises
+of either rule, written with two different terms for the two values, entail `y1 owl:sameAs y2`,
+`Conditions.same` then makes the two denotations equal, and in a Herbrand interpretation two
+different spellings are never equal. `no_herbrand_interpretation_models_the_fp_premises` and
+`no_herbrand_interpretation_models_the_maxqc3_premises` are that remark as theorems.
+
+So the question a reader should ask is whether those premises have a model at all, because if they
+had none both rules would be sound for want of anything to check. They have one: `W3CWitness.lean`'s
+`mergeI false`, a finite interpretation in which `y1` and `y2` denote one element (and `w1`, `w2`
+another), is a `W3CModel` of both premise graphs and so a `Model` of them
+(`the_fp_premises_have_a_model` and `the_maxqc3_premises_have_a_model` in that file). It lives there
+and not here because it is a hand-built structure of the same kind as `live`, and because proving it
+against the specification-strength conditions gives the `Model` for nothing.
+
+What is here, per rule, is the rest. `checkCert` accepts the certificate, so the arm fires. The
+conclusion is entailed, proved for an arbitrary model from the condition and not through the
+checker. Take one premise away (the functional typing for `prp-fp`, the typing of the second filler
+for `cls-maxqc3`) and the same conclusion is refuted, on a Herbrand interpretation of what is left.
+And the forged steps are refused, among them the two wrong literals a `cls-maxqc3` step could carry.
+
+The `cls-maxqc3` countermodel shows something the docstring of `Conditions.maxqc3` says in words.
+The weakened premises still type `u` into the restriction with one filler `w1` in the class, so the
+condition applies at `y1 = y2 = w1` and concludes `w1 owl:sameAs w1`. The witness has to carry that
+one reflexive pair, and `the_weakened_maxqc3_premises_force_a_reflexive_pair` proves the bare
+Herbrand interpretation without it is not a model. That is exactly how much of Table 5.9's
+right-to-left half the condition assumes: the pairs the cell has already proved equal, and no
+others. `w2 owl:sameAs w2` is not in the witness and nothing asks for it. -/
+
+def fpF : Term := "<e:f>"
+def fpX : Term := "<e:x>"
+def fpY1 : Term := "<e:y1>"
+def fpY2 : Term := "<e:y2>"
+
+/-- `x f y1` and `x f y2`, and nothing saying `f` is functional. -/
+def fpWithoutTyping : List Triple := [⟨fpX, fpF, fpY1⟩, ⟨fpX, fpF, fpY2⟩]
+
+/-- The same two triples under the one that types `f` as an `owl:FunctionalProperty`. -/
+def fpPremises : List Triple := ⟨fpF, V.type, V.functionalProperty⟩ :: fpWithoutTyping
+
+/-- The step the engine writes, in the premise order `Rules.lean` documents: the typing, then the
+two value triples. -/
+def fpStep : Step :=
+  { rule := .prpFp
+    premises := [⟨fpF, V.type, V.functionalProperty⟩, ⟨fpX, fpF, fpY1⟩, ⟨fpX, fpF, fpY2⟩]
+    conclusion := ⟨fpY1, V.sameAs, fpY2⟩ }
+
+/-- **The `prp-fp` arm fires.** `checkCert`, the function `oo-cert` runs, accepts the certificate. -/
+theorem the_fp_certificate_is_accepted : checkCert fpPremises [fpStep] = true := by
+  rw [checkCert_single]
+  decide
+
+/-- What the accepted certificate is worth: `certificate_sound` applied to it. -/
+theorem the_fp_certificate_entails_its_conclusion : Entails fpPremises ⟨fpY1, V.sameAs, fpY2⟩ :=
+  certificate_sound fpPremises [fpStep] the_fp_certificate_is_accepted fpStep (by simp)
+
+/-- The engine does not write the reflexive conclusion `y1 owl:sameAs y1`, and the checker accepts
+a step that draws it: one value triple cited twice is an instance of the rule like any other. -/
+theorem a_reflexive_fp_conclusion_is_accepted :
+    checkCert fpPremises
+      [{ rule := .prpFp
+         premises := [⟨fpF, V.type, V.functionalProperty⟩, ⟨fpX, fpF, fpY1⟩, ⟨fpX, fpF, fpY1⟩]
+         conclusion := ⟨fpY1, V.sameAs, fpY1⟩ }] = true := by
+  rw [checkCert_single]
+  decide
+
+/-! Three ways to get the `prp-fp` step wrong. In the first two `derived` answers true to every
+triple, so nothing is refused for want of a premise; the third is refused for exactly that. -/
+
+/-- A value triple before the typing. -/
+theorem rejects_fp_premises_in_the_wrong_order :
+    checkStep (fun t => decide (t ∈ fpPremises)) (fun _ => true)
+      { fpStep with premises :=
+          [⟨fpX, fpF, fpY1⟩, ⟨fpF, V.type, V.functionalProperty⟩, ⟨fpX, fpF, fpY2⟩] } = false := by
+  decide
+
+/-- The two values hang off different subjects, which is no evidence that they coincide. -/
+theorem rejects_fp_values_of_two_different_subjects :
+    checkStep (fun t => decide (t ∈ fpPremises)) (fun _ => true)
+      { fpStep with premises :=
+          [⟨fpF, V.type, V.functionalProperty⟩, ⟨fpX, fpF, fpY1⟩, ⟨fpY1, fpF, fpY2⟩] } = false := by
+  decide
+
+/-- The same step over the graph that does not type `f`: the typing is neither asserted nor
+derived, and the certificate is refused. -/
+theorem rejects_fp_without_the_functional_typing :
+    checkCert fpWithoutTyping [fpStep] = false := by
+  rw [checkCert_single]
+  decide
+
+/-- **`prp-fp` earns its conclusion.** Proved for an arbitrary model, from `Conditions.fp` and not
+through the checker. -/
+theorem two_values_of_a_functional_property_are_identified :
+    Entails fpPremises ⟨fpY1, V.sameAs, fpY2⟩ := by
+  intro I M
+  have h1 := M.facts ⟨fpF, V.type, V.functionalProperty⟩ (by simp [fpPremises])
+  have h2 := M.facts ⟨fpX, fpF, fpY1⟩ (by simp [fpPremises, fpWithoutTyping])
+  have h3 := M.facts ⟨fpX, fpF, fpY2⟩ (by simp [fpPremises, fpWithoutTyping])
+  exact M.conds.fp _ h1 _ _ _ h2 h3
+
+/-- **No Herbrand interpretation is a model of these premises**, whatever graph it is read off.
+A model satisfies `y1 owl:sameAs y2` by the theorem above, `Conditions.same` turns that into an
+equation between two denotations, and a Herbrand denotation is the term itself.
+
+This is why the model of `fpPremises` is not in this file. It is `mergeI false` in
+`W3CWitness.lean`, on a domain where the two terms denote one element. -/
+theorem no_herbrand_interpretation_models_the_fp_premises (H : List Triple) :
+    ¬ Model (herbrand H) fpPremises := fun M =>
+  absurd (M.conds.same fpY1 fpY2 (two_values_of_a_functional_property_are_identified _ M))
+    (by decide : fpY1 ≠ fpY2)
+
+/-- The Herbrand interpretation of the two value triples. They use no reserved predicate and type
+nothing, so every condition holds for want of an instance, `Conditions.fp` included. -/
+theorem fp_without_typing_is_a_model : Model (herbrand fpWithoutTyping) fpWithoutTyping where
+  conds :=
+    { sc_sub := fun a b hab =>
+        absurd hab (not_mem_pred fpWithoutTyping V.subClassOf (by decide) a b)
+      sc_trans := fun a b _ hab =>
+        absurd hab (not_mem_pred fpWithoutTyping V.subClassOf (by decide) a b)
+      sp_sub := fun a b hab =>
+        absurd hab (not_mem_pred fpWithoutTyping V.subPropertyOf (by decide) a b)
+      sp_trans := fun a b _ hab =>
+        absurd hab (not_mem_pred fpWithoutTyping V.subPropertyOf (by decide) a b)
+      dom := fun p c hpc => absurd hpc (not_mem_pred fpWithoutTyping V.domain (by decide) p c)
+      rng := fun p c hpc => absurd hpc (not_mem_pred fpWithoutTyping V.range (by decide) p c)
+      trp := fun p hp => absurd hp (not_typed fpWithoutTyping V.transitiveProperty (by decide) p)
+      symp := fun p hp => absurd hp (not_typed fpWithoutTyping V.symmetricProperty (by decide) p)
+      inv := fun p q hpq => absurd hpq (not_mem_pred fpWithoutTyping V.inverseOf (by decide) p q)
+      same := fun a b hab => absurd hab (not_mem_pred fpWithoutTyping V.sameAs (by decide) a b)
+      eqc := fun a b hab =>
+        absurd hab (not_mem_pred fpWithoutTyping V.equivalentClass (by decide) a b)
+      eqp := fun a b hab =>
+        absurd hab (not_mem_pred fpWithoutTyping V.equivalentProperty (by decide) a b)
+      svf := fun r p _ hop => absurd hop (not_mem_pred fpWithoutTyping V.onProperty (by decide) r p)
+      avf := fun r p _ hop => absurd hop (not_mem_pred fpWithoutTyping V.onProperty (by decide) r p)
+      hv := fun r p _ hop => absurd hop (not_mem_pred fpWithoutTyping V.onProperty (by decide) r p)
+      svf_sc := fun c1 _ _ y1 _ hsv =>
+        absurd hsv (not_mem_pred fpWithoutTyping V.someValuesFrom (by decide) c1 y1)
+      svf_sp := fun c1 _ _ _ y hsv =>
+        absurd hsv (not_mem_pred fpWithoutTyping V.someValuesFrom (by decide) c1 y)
+      avf_sc := fun c1 _ _ y1 _ hav =>
+        absurd hav (not_mem_pred fpWithoutTyping V.allValuesFrom (by decide) c1 y1)
+      avf_sp := fun c1 _ _ _ y hav =>
+        absurd hav (not_mem_pred fpWithoutTyping V.allValuesFrom (by decide) c1 y)
+      dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred fpWithoutTyping V.domain (by decide) p c1)
+      dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred fpWithoutTyping V.domain (by decide) p2 c)
+      rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred fpWithoutTyping V.range (by decide) p c1)
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred fpWithoutTyping V.range (by decide) p2 c)
+      fp := fun p hp => absurd hp (not_typed fpWithoutTyping V.functionalProperty (by decide) p)
+      maxqc3 := fun r _ _ h =>
+        absurd h (not_mem_pred fpWithoutTyping V.maxQualifiedCardinality (by decide) r V.one) }
+  facts := fun _ ht => ht
+  int := fun c l _ hc => absurd hc (not_mem_pred fpWithoutTyping V.intersectionOf (by decide) c l)
+  int2 := fun c l _ hc => absurd hc (not_mem_pred fpWithoutTyping V.intersectionOf (by decide) c l)
+  uni := fun c l _ hc => absurd hc (not_mem_pred fpWithoutTyping V.unionOf (by decide) c l)
+  oneOf := fun c l _ hc => absurd hc (not_mem_pred fpWithoutTyping V.oneOf (by decide) c l)
+  spo2 := fun c l _ hc =>
+    absurd hc (not_mem_pred fpWithoutTyping V.propertyChainAxiom (by decide) c l)
+
+/-- **And the identity is owed to the typing.** Both value triples are still there; only
+`f rdf:type owl:FunctionalProperty` is gone, and `y1 owl:sameAs y2` no longer follows. Two values of
+a property that nobody called functional are two values.
+
+This transfers to the `W3CModel` class on a structure whose `owl:sameAs` extension is the whole
+diagonal, as `W3CWitness.lean`'s `without_the_functional_typing_the_values_are_not_w3c_identified`. -/
+theorem without_the_functional_typing_the_values_are_not_identified :
+    ¬ Entails fpWithoutTyping ⟨fpY1, V.sameAs, fpY2⟩ := fun h =>
+  absurd (h (herbrand fpWithoutTyping) fp_without_typing_is_a_model)
+    (by decide : (⟨fpY1, V.sameAs, fpY2⟩ : Triple) ∉ fpWithoutTyping)
+
+def mqR : Term := "<e:R>"
+def mqP : Term := "<e:g>"
+def mqC : Term := "<e:C>"
+def mqU : Term := "<e:u>"
+def mqW1 : Term := "<e:w1>"
+def mqW2 : Term := "<e:w2>"
+
+/-- `R` is the restriction "at most one `g`-successor in `C`", `u` is in it, `u` has the two
+`g`-successors `w1` and `w2`, and ONLY `w1` is typed `C`. -/
+def mqWithoutSecondTyping : List Triple :=
+  [ ⟨mqR, V.maxQualifiedCardinality, V.one⟩, ⟨mqR, V.onProperty, mqP⟩, ⟨mqR, V.onClass, mqC⟩,
+    ⟨mqU, V.type, mqR⟩, ⟨mqU, mqP, mqW1⟩, ⟨mqW1, V.type, mqC⟩, ⟨mqU, mqP, mqW2⟩ ]
+
+/-- The same seven triples under the one that puts the second filler in the class as well. -/
+def mqPremises : List Triple := ⟨mqW2, V.type, mqC⟩ :: mqWithoutSecondTyping
+
+/-- The step the engine writes, in the premise order `Rules.lean` documents: the three triples of
+the restriction, the membership of `u`, then each filler with its typing. -/
+def mqStep : Step :=
+  { rule := .clsMaxqc3
+    premises :=
+      [ ⟨mqR, V.maxQualifiedCardinality, V.one⟩, ⟨mqR, V.onProperty, mqP⟩, ⟨mqR, V.onClass, mqC⟩,
+        ⟨mqU, V.type, mqR⟩, ⟨mqU, mqP, mqW1⟩, ⟨mqW1, V.type, mqC⟩,
+        ⟨mqU, mqP, mqW2⟩, ⟨mqW2, V.type, mqC⟩ ]
+    conclusion := ⟨mqW1, V.sameAs, mqW2⟩ }
+
+/-- **The `cls-maxqc3` arm fires.** -/
+theorem the_maxqc3_certificate_is_accepted : checkCert mqPremises [mqStep] = true := by
+  rw [checkCert_single]
+  decide
+
+/-- What the accepted certificate is worth: `certificate_sound` applied to it. -/
+theorem the_maxqc3_certificate_entails_its_conclusion :
+    Entails mqPremises ⟨mqW1, V.sameAs, mqW2⟩ :=
+  certificate_sound mqPremises [mqStep] the_maxqc3_certificate_is_accepted mqStep (by simp)
+
+/-! Four ways to get the `cls-maxqc3` step wrong. `derived` answers true to every triple there is,
+so the two literal forgeries are refused by the comparison with `V.one` and by nothing else: the
+forged first premise counts as known, and the step is still not an instance of the rule. -/
+
+/-- `owl:onClass` before `owl:onProperty`. -/
+theorem rejects_maxqc3_premises_in_the_wrong_order :
+    checkStep (fun t => decide (t ∈ mqPremises)) (fun _ => true)
+      { mqStep with premises :=
+          [ ⟨mqR, V.maxQualifiedCardinality, V.one⟩, ⟨mqR, V.onClass, mqC⟩, ⟨mqR, V.onProperty, mqP⟩,
+            ⟨mqU, V.type, mqR⟩, ⟨mqU, mqP, mqW1⟩, ⟨mqW1, V.type, mqC⟩,
+            ⟨mqU, mqP, mqW2⟩, ⟨mqW2, V.type, mqC⟩ ] } = false := by decide
+
+/-- The literal `"1"^^xsd:integer`, which is what Turtle makes of a bare `1`. Another spelling and
+so another term: the checker compares strings and has no datatype value space to consult. -/
+theorem rejects_maxqc3_over_an_xsd_integer_one :
+    checkStep (fun t => decide (t ∈ mqPremises)) (fun _ => true)
+      { mqStep with premises :=
+          [ ⟨mqR, V.maxQualifiedCardinality, "\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>"⟩,
+            ⟨mqR, V.onProperty, mqP⟩, ⟨mqR, V.onClass, mqC⟩,
+            ⟨mqU, V.type, mqR⟩, ⟨mqU, mqP, mqW1⟩, ⟨mqW1, V.type, mqC⟩,
+            ⟨mqU, mqP, mqW2⟩, ⟨mqW2, V.type, mqC⟩ ] } = false := by decide
+
+/-- The literal `"0"^^xsd:nonNegativeInteger`. That restriction says no filler at all, which is the
+clash rule `cls-maxqc1` and not an identity between two of them. -/
+theorem rejects_maxqc3_over_a_zero :
+    checkStep (fun t => decide (t ∈ mqPremises)) (fun _ => true)
+      { mqStep with premises :=
+          [ ⟨mqR, V.maxQualifiedCardinality,
+              "\"0\"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>"⟩,
+            ⟨mqR, V.onProperty, mqP⟩, ⟨mqR, V.onClass, mqC⟩,
+            ⟨mqU, V.type, mqR⟩, ⟨mqU, mqP, mqW1⟩, ⟨mqW1, V.type, mqC⟩,
+            ⟨mqU, mqP, mqW2⟩, ⟨mqW2, V.type, mqC⟩ ] } = false := by decide
+
+/-- The second filler typed with the restriction instead of with the class the restriction names. -/
+theorem rejects_maxqc3_when_a_filler_is_typed_with_another_class :
+    checkStep (fun t => decide (t ∈ mqPremises)) (fun _ => true)
+      { mqStep with premises :=
+          [ ⟨mqR, V.maxQualifiedCardinality, V.one⟩, ⟨mqR, V.onProperty, mqP⟩, ⟨mqR, V.onClass, mqC⟩,
+            ⟨mqU, V.type, mqR⟩, ⟨mqU, mqP, mqW1⟩, ⟨mqW1, V.type, mqC⟩,
+            ⟨mqU, mqP, mqW2⟩, ⟨mqW2, V.type, mqR⟩ ] } = false := by decide
+
+/-- **`cls-maxqc3` earns its conclusion.** Proved for an arbitrary model, from `Conditions.maxqc3`
+and not through the checker. -/
+theorem two_fillers_of_a_qualified_max_one_restriction_are_identified :
+    Entails mqPremises ⟨mqW1, V.sameAs, mqW2⟩ := by
+  intro I M
+  have h1 := M.facts ⟨mqR, V.maxQualifiedCardinality, V.one⟩
+    (by simp [mqPremises, mqWithoutSecondTyping])
+  have h2 := M.facts ⟨mqR, V.onProperty, mqP⟩ (by simp [mqPremises, mqWithoutSecondTyping])
+  have h3 := M.facts ⟨mqR, V.onClass, mqC⟩ (by simp [mqPremises, mqWithoutSecondTyping])
+  have h4 := M.facts ⟨mqU, V.type, mqR⟩ (by simp [mqPremises, mqWithoutSecondTyping])
+  have h5 := M.facts ⟨mqU, mqP, mqW1⟩ (by simp [mqPremises, mqWithoutSecondTyping])
+  have h6 := M.facts ⟨mqW1, V.type, mqC⟩ (by simp [mqPremises, mqWithoutSecondTyping])
+  have h7 := M.facts ⟨mqU, mqP, mqW2⟩ (by simp [mqPremises, mqWithoutSecondTyping])
+  have h8 := M.facts ⟨mqW2, V.type, mqC⟩ (by simp [mqPremises])
+  exact M.conds.maxqc3 _ _ _ h1 h2 h3 _ _ _ h4 h5 h6 h7 h8
+
+/-- **No Herbrand interpretation is a model of these premises either**, for the reason given at
+`no_herbrand_interpretation_models_the_fp_premises`. -/
+theorem no_herbrand_interpretation_models_the_maxqc3_premises (H : List Triple) :
+    ¬ Model (herbrand H) mqPremises := fun M =>
+  absurd
+    (M.conds.same mqW1 mqW2
+      (two_fillers_of_a_qualified_max_one_restriction_are_identified _ M))
+    (by decide : mqW1 ≠ mqW2)
+
+/-- The weakened premises and the one reflexive pair they force. -/
+def mqWitness : List Triple := ⟨mqW1, V.sameAs, mqW1⟩ :: mqWithoutSecondTyping
+
+/-! The three facts the model proof reads off the eight-triple list. -/
+
+private theorem mq_sameAs_is_reflexive :
+    ∀ t ∈ mqWitness, t.p = V.sameAs → t.s = t.o := by decide
+
+private theorem mq_onClass_names_C :
+    ∀ t ∈ mqWitness, t.p = V.onClass → t.o = mqC := by decide
+
+private theorem mq_only_w1_is_a_C :
+    ∀ t ∈ mqWitness, t.p = V.type → t.o = mqC → t.s = mqW1 := by decide
+
+/-- The Herbrand interpretation of `mqWitness`. `Conditions.maxqc3` is the one field with an
+instance: the restriction is there, `u` is in it, and the only `g`-successor of `u` typed `C` is
+`w1`, so both fillers the condition quantifies over are `w1` and the pair it concludes is the one
+the witness carries. `w2` is a `g`-successor outside the class and the condition never reaches
+it. -/
+theorem mq_witness_is_a_model : Model (herbrand mqWitness) mqWithoutSecondTyping where
+  conds :=
+    { sc_sub := fun a b hab => absurd hab (not_mem_pred mqWitness V.subClassOf (by decide) a b)
+      sc_trans := fun a b _ hab => absurd hab (not_mem_pred mqWitness V.subClassOf (by decide) a b)
+      sp_sub := fun a b hab => absurd hab (not_mem_pred mqWitness V.subPropertyOf (by decide) a b)
+      sp_trans := fun a b _ hab =>
+        absurd hab (not_mem_pred mqWitness V.subPropertyOf (by decide) a b)
+      dom := fun p c hpc => absurd hpc (not_mem_pred mqWitness V.domain (by decide) p c)
+      rng := fun p c hpc => absurd hpc (not_mem_pred mqWitness V.range (by decide) p c)
+      trp := fun p hp => absurd hp (not_typed mqWitness V.transitiveProperty (by decide) p)
+      symp := fun p hp => absurd hp (not_typed mqWitness V.symmetricProperty (by decide) p)
+      inv := fun p q hpq => absurd hpq (not_mem_pred mqWitness V.inverseOf (by decide) p q)
+      same := fun a b hab => mq_sameAs_is_reflexive ⟨a, V.sameAs, b⟩ hab rfl
+      eqc := fun a b hab => absurd hab (not_mem_pred mqWitness V.equivalentClass (by decide) a b)
+      eqp := fun a b hab => absurd hab (not_mem_pred mqWitness V.equivalentProperty (by decide) a b)
+      svf := fun r _ c _ hsv => absurd hsv (not_mem_pred mqWitness V.someValuesFrom (by decide) r c)
+      avf := fun r _ c _ hav => absurd hav (not_mem_pred mqWitness V.allValuesFrom (by decide) r c)
+      hv := fun r _ v _ hhv => absurd hhv (not_mem_pred mqWitness V.hasValue (by decide) r v)
+      svf_sc := fun c1 _ _ y1 _ hsv =>
+        absurd hsv (not_mem_pred mqWitness V.someValuesFrom (by decide) c1 y1)
+      svf_sp := fun c1 _ _ _ y hsv =>
+        absurd hsv (not_mem_pred mqWitness V.someValuesFrom (by decide) c1 y)
+      avf_sc := fun c1 _ _ y1 _ hav =>
+        absurd hav (not_mem_pred mqWitness V.allValuesFrom (by decide) c1 y1)
+      avf_sp := fun c1 _ _ _ y hav =>
+        absurd hav (not_mem_pred mqWitness V.allValuesFrom (by decide) c1 y)
+      dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred mqWitness V.domain (by decide) p c1)
+      dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred mqWitness V.domain (by decide) p2 c)
+      rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred mqWitness V.range (by decide) p c1)
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred mqWitness V.range (by decide) p2 c)
+      fp := fun p hp => absurd hp (not_typed mqWitness V.functionalProperty (by decide) p)
+      maxqc3 := by
+        intro r p c _ _ hoc u y1 y2 _ _ hc1 _ hc2
+        have hc : c = mqC := mq_onClass_names_C ⟨r, V.onClass, c⟩ hoc rfl
+        subst hc
+        have e1 : y1 = mqW1 := mq_only_w1_is_a_C ⟨y1, V.type, mqC⟩ hc1 rfl rfl
+        have e2 : y2 = mqW1 := mq_only_w1_is_a_C ⟨y2, V.type, mqC⟩ hc2 rfl rfl
+        subst e1
+        subst e2
+        exact List.Mem.head _ }
+  facts := fun _ ht => List.mem_cons_of_mem _ ht
+  int := fun c l _ hc =>
+    absurd hc (not_mem_pred mqWithoutSecondTyping V.intersectionOf (by decide) c l)
+  int2 := fun c l _ hc =>
+    absurd hc (not_mem_pred mqWithoutSecondTyping V.intersectionOf (by decide) c l)
+  uni := fun c l _ hc => absurd hc (not_mem_pred mqWithoutSecondTyping V.unionOf (by decide) c l)
+  oneOf := fun c l _ hc => absurd hc (not_mem_pred mqWithoutSecondTyping V.oneOf (by decide) c l)
+  spo2 := fun c l _ hc =>
+    absurd hc (not_mem_pred mqWithoutSecondTyping V.propertyChainAxiom (by decide) c l)
+
+/-- **And the identity is owed to the typing of the SECOND filler.** The restriction, the
+membership of `u`, both `g`-successors and the typing of `w1` are all still there; only
+`w2 rdf:type C` is gone, and `w1 owl:sameAs w2` no longer follows. A qualified restriction counts
+the fillers in the class, and a successor outside it is not counted.
+
+This transfers to the `W3CModel` class on a structure whose `owl:sameAs` extension is the whole
+diagonal, as `W3CWitness.lean`'s `an_unqualified_filler_is_not_w3c_identified`. -/
+theorem an_unqualified_filler_is_not_identified :
+    ¬ Entails mqWithoutSecondTyping ⟨mqW1, V.sameAs, mqW2⟩ := fun h =>
+  absurd (h (herbrand mqWitness) mq_witness_is_a_model)
+    (by decide : (⟨mqW1, V.sameAs, mqW2⟩ : Triple) ∉ mqWitness)
+
+/-- **The reflexive pair in `mqWitness` is forced, not chosen.** The Herbrand interpretation of the
+weakened premises alone is not a model: `Conditions.maxqc3` applies with both fillers equal to `w1`
+and concludes `w1 owl:sameAs w1`, which that graph does not carry.
+
+So the composite condition does assume something of Table 5.9's right-to-left half, and this is all
+of it: reflexivity at a filler the cell already speaks about. The empty graph's Herbrand
+interpretation, whose `owl:sameAs` extension is empty, is still a model
+(`empty_herbrand_is_a_model`), which is what the universe-wide converse would rule out. -/
+theorem the_weakened_maxqc3_premises_force_a_reflexive_pair :
+    ¬ Model (herbrand mqWithoutSecondTyping) mqWithoutSecondTyping := fun M =>
+  absurd
+    (M.conds.maxqc3 mqR mqP mqC
+      (by decide : (⟨mqR, V.maxQualifiedCardinality, V.one⟩ : Triple) ∈ mqWithoutSecondTyping)
+      (by decide : (⟨mqR, V.onProperty, mqP⟩ : Triple) ∈ mqWithoutSecondTyping)
+      (by decide : (⟨mqR, V.onClass, mqC⟩ : Triple) ∈ mqWithoutSecondTyping)
+      mqU mqW1 mqW1
+      (by decide : (⟨mqU, V.type, mqR⟩ : Triple) ∈ mqWithoutSecondTyping)
+      (by decide : (⟨mqU, mqP, mqW1⟩ : Triple) ∈ mqWithoutSecondTyping)
+      (by decide : (⟨mqW1, V.type, mqC⟩ : Triple) ∈ mqWithoutSecondTyping)
+      (by decide : (⟨mqU, mqP, mqW1⟩ : Triple) ∈ mqWithoutSecondTyping)
+      (by decide : (⟨mqW1, V.type, mqC⟩ : Triple) ∈ mqWithoutSecondTyping))
+    (by decide : (⟨mqW1, V.sameAs, mqW1⟩ : Triple) ∉ mqWithoutSecondTyping)
+
+/-- **`Model` does not make `owl:sameAs` reflexive.** There is a model in which the extension of
+`owl:sameAs` is empty, so no pair `(a, a)` is in it. The two composite conditions added on
+21 December 2026 did not bring the universe-wide converse of Table 5.9 in by the back door, and this
+is the theorem that would fail if a later edit did. -/
+theorem a_model_need_not_make_sameAs_reflexive :
+    ∃ (I : Interp) (G : List Triple), Model I G ∧ ∀ a b : I.D, ¬ I.iext (I.ι V.sameAs) a b :=
+  ⟨herbrand [], [], empty_herbrand_is_a_model,
+    fun a b h => absurd h (not_mem_pred [] V.sameAs (by simp) a b)⟩
 
 /-! Axioms, pinned. A `sorry` here would quietly restore the vacuity objection this file exists to
 close, which is exactly the kind of silent hole the project refuses elsewhere. These lists are
@@ -1209,6 +1630,117 @@ info: 'OOCert.rejects_a_chain_path_that_does_not_end_at_the_conclusion' depends 
 /-- info: 'OOCert.one_link_of_the_chain_is_not_the_chain' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms one_link_of_the_chain_is_not_the_chain
+
+/-! The two rules that conclude `owl:sameAs`. As in the property-chain section, the acceptances run
+the checker over a `HashSet` and carry the full list, and the refusals stated on `checkStep` do
+not. `rejects_fp_without_the_functional_typing` is stated on `checkCert` and carries it too. -/
+/--
+info: 'OOCert.the_fp_certificate_is_accepted' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms the_fp_certificate_is_accepted
+
+/--
+info: 'OOCert.the_fp_certificate_entails_its_conclusion' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms the_fp_certificate_entails_its_conclusion
+
+/--
+info: 'OOCert.a_reflexive_fp_conclusion_is_accepted' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms a_reflexive_fp_conclusion_is_accepted
+
+/-- info: 'OOCert.rejects_fp_premises_in_the_wrong_order' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_fp_premises_in_the_wrong_order
+
+/-- info: 'OOCert.rejects_fp_values_of_two_different_subjects' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_fp_values_of_two_different_subjects
+
+/--
+info: 'OOCert.rejects_fp_without_the_functional_typing' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms rejects_fp_without_the_functional_typing
+
+/--
+info: 'OOCert.two_values_of_a_functional_property_are_identified' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms two_values_of_a_functional_property_are_identified
+
+/--
+info: 'OOCert.no_herbrand_interpretation_models_the_fp_premises' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms no_herbrand_interpretation_models_the_fp_premises
+
+/--
+info: 'OOCert.without_the_functional_typing_the_values_are_not_identified' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms without_the_functional_typing_the_values_are_not_identified
+
+/--
+info: 'OOCert.the_maxqc3_certificate_is_accepted' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms the_maxqc3_certificate_is_accepted
+
+/--
+info: 'OOCert.the_maxqc3_certificate_entails_its_conclusion' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms the_maxqc3_certificate_entails_its_conclusion
+
+/-- info: 'OOCert.rejects_maxqc3_premises_in_the_wrong_order' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_maxqc3_premises_in_the_wrong_order
+
+/-- info: 'OOCert.rejects_maxqc3_over_an_xsd_integer_one' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_maxqc3_over_an_xsd_integer_one
+
+/-- info: 'OOCert.rejects_maxqc3_over_a_zero' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_maxqc3_over_a_zero
+
+/--
+info: 'OOCert.rejects_maxqc3_when_a_filler_is_typed_with_another_class' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms rejects_maxqc3_when_a_filler_is_typed_with_another_class
+
+/--
+info: 'OOCert.two_fillers_of_a_qualified_max_one_restriction_are_identified' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms two_fillers_of_a_qualified_max_one_restriction_are_identified
+
+/--
+info: 'OOCert.no_herbrand_interpretation_models_the_maxqc3_premises' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms no_herbrand_interpretation_models_the_maxqc3_premises
+
+/-- info: 'OOCert.an_unqualified_filler_is_not_identified' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms an_unqualified_filler_is_not_identified
+
+/--
+info: 'OOCert.the_weakened_maxqc3_premises_force_a_reflexive_pair' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms the_weakened_maxqc3_premises_force_a_reflexive_pair
+
+/--
+info: 'OOCert.a_model_need_not_make_sameAs_reflexive' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in
+#print axioms a_model_need_not_make_sameAs_reflexive
 
 
 /-! ### Axiom pins for the hand-written theorems above

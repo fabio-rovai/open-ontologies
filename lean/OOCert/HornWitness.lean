@@ -259,7 +259,10 @@ theorem demoH_is_a_model : Model (herbrand demoH) demoG where
       dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred demoH V.domain (by decide) p c1)
       dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred demoH V.domain (by decide) p2 c)
       rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred demoH V.range (by decide) p c1)
-      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred demoH V.range (by decide) p2 c) }
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred demoH V.range (by decide) p2 c)
+      fp := fun p hp => absurd hp (not_typed demoH V.functionalProperty (by decide) p)
+      maxqc3 := fun r _ _ h =>
+        absurd h (not_mem_pred demoH V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun t ht => List.mem_cons_of_mem _ ht
   int := by
     intro c l _ hc

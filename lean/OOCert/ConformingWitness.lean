@@ -51,6 +51,18 @@ of anything to test. `two_dead_fields` is that list, as a theorem, so it cannot
 drift from the file. Table 5.13's two rows and Table 5.2's `owl:Restriction` row
 DO fire, at `rim`.
 
+Added 21 December 2026, with the two composite rows `fp_same` and
+`maxqc3_same`. Both are dead here in the sense that matters, and that is the
+reason this model is cited by the amendment and not a defect of it.
+`maxqc3_same` has no `owl:maxQualifiedCardinality` pair to start from.
+`fp_same` does have a functional property to read, `rim`, because `rim` is in
+`ICEXT(rim)` and `owl:FunctionalProperty` denotes `rim`; but `IEXT(rim)` is
+empty, so there are never two values to identify and the row concludes nothing.
+The `owl:sameAs` extension is therefore EMPTY, and the model is `Conforming`
+all the same. `conforming_does_not_make_sameAs_reflexive` is that sentence as a
+theorem: the two rows ask for `owl:sameAs` at the pairs a rule concludes and do
+not make it reflexive, which Table 5.9's converse written as a row would.
+
 Bringing the OWL vocabulary to life inside a model that also satisfies the
 axiomatic triples is the obvious next witness and it is not this one. It is not
 a small change: the axiomatic triples force `I(rdf:type)`, `I(rdfs:domain)` and
@@ -218,6 +230,15 @@ theorem two_trp_fwd' : ∀ p : Two, twoIEXT .hub p .rim = true →
 theorem two_restr_IC' : ∀ x : Two, twoIEXT .hub x .rim = true →
     twoIEXT .hub x .hub = true := by decide
 
+/-- The `owl:FunctionalProperty` composite. `rim` is the one element of the class
+it reads, and `IEXT(rim)` is empty, so the two-values antecedent has no instance
+and the `owl:sameAs` pair is never asked for. Checked over the tables and not by
+appeal to `two_rim_empty`, because the first antecedent is NOT vacuous: `rim` is
+a functional property here. -/
+theorem two_fp_same' : ∀ p : Two, twoIEXT .hub p .rim = true →
+    ∀ x y1 y2 : Two, twoIEXT p x y1 = true → twoIEXT p x y2 = true →
+    twoIP .rim = true ∧ twoIEXT .rim y1 y2 = true := by decide
+
 /-- **The conforming interpretation.** -/
 theorem two_conforming : Conforming two where
   IR_nonempty := ⟨.hub⟩
@@ -247,6 +268,8 @@ theorem two_conforming : Conforming two where
   svf_typ := fun z c h => absurd h (two_rim_empty z c)
   avf_typ := fun z c h => absurd h (two_rim_empty z c)
   onp_typ := fun z p h => absurd h (two_rim_empty z p)
+  fp_same := two_fp_same'
+  maxqc3_same := fun r _ _ h => absurd h (two_rim_empty r .rim)
   int_fwd := fun z s _ h => absurd h (two_rim_empty z s)
   uni_fwd := fun z s _ h => absurd h (two_rim_empty z s)
   oneOf_fwd := fun z s _ h => absurd h (two_rim_empty z s)
@@ -324,10 +347,35 @@ theorem two_dead_fields :
     (∀ z s, ¬ two.IEXT (two.IS V.intersectionOf) z s) ∧
     (∀ z s, ¬ two.IEXT (two.IS V.unionOf) z s) ∧
     (∀ z s, ¬ two.IEXT (two.IS V.oneOf) z s) ∧
-    (∀ p s, ¬ two.IEXT (two.IS V.propertyChainAxiom) p s) :=
+    (∀ p s, ¬ two.IEXT (two.IS V.propertyChainAxiom) p s) ∧
+    (∀ z n, ¬ two.IEXT (two.IS V.maxQualifiedCardinality) z n) ∧
+    (∀ z c, ¬ two.IEXT (two.IS V.onClass) z c) ∧
+    (∀ p, two.ICEXT (two.IS V.functionalProperty) p → ∀ x y, ¬ two.IEXT p x y) :=
   ⟨two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty,
    two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty,
-   two_rim_empty, two_rim_empty⟩
+   two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty, by decide⟩
+
+/-- **`Conforming` does not make `owl:sameAs` reflexive.** This model satisfies
+every field of `Conforming`, the two composite rows `fp_same` and `maxqc3_same`
+included, and its `owl:sameAs` extension is EMPTY: no element is `owl:sameAs`
+itself, let alone every one.
+
+That is the check on the amendment of 21 December 2026. The rules `prp-fp` and
+`cls-maxqc3` need the right-to-left half of RBS Table 5.9's `owl:sameAs` row,
+and the cheap way to give it to them is to write that half as a row, which reads
+`a = b → ( a , b ) ∈ IEXT(I(owl:sameAs))` and makes the relation reflexive on
+the whole of `IR`. Had that been done, this theorem would be false and
+`two_conforming` would not compile. It was not done: each rule got the half at
+the one pair its own cell proves equal, and a structure with nothing for those
+rules to fire on is left alone.
+
+It says nothing about the Recommendation, in which `owl:sameAs` IS reflexive.
+`Conforming` is a subset of the Recommendation's conditions, the converse of
+Table 5.9 is one of the conditions it leaves out, and leaving a condition out
+enlarges the class, which is the safe direction for `certificate_conforming_sound`. -/
+theorem conforming_does_not_make_sameAs_reflexive :
+    ∃ I : Interpretation, Conforming I ∧ ∀ a b : I.IR, ¬ I.IEXT (I.IS V.sameAs) a b :=
+  ⟨two, two_conforming, two_rim_empty⟩
 
 /-- **The fields that do fire.** Table 5.13's two rows have `rim` in the class
 extension they read, and Table 5.2's `owl:Restriction` row has `rim` in
@@ -592,6 +640,10 @@ reads to tell an IRI from a literal.
 /-- info: 'OOCert.two_live_fields' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms two_live_fields
+
+/-- info: 'OOCert.conforming_does_not_make_sameAs_reflexive' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms conforming_does_not_make_sameAs_reflexive
 
 /-- info: 'OOCert.two_satisfies_table_52_identity_rows' depends on axioms: [propext] -/
 #guard_msgs in

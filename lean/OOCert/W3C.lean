@@ -15,7 +15,7 @@ without touching `Conditions`, `Interp`, `Entails` or any existing statement.
 `W3C I IP` carries the specification's semantic conditions at FULL strength,
 one field per table row, each with the cell quoted verbatim above it.
 `W3CModel I IP G` adds the asserted graph and the four list rows.
-`W3CModel.toModel` builds a `Model I G` from it, and TWELVE of the twenty-three
+`W3CModel.toModel` builds a `Model I G` from it, and TWELVE of the twenty-five
 condition fields it supplies are DERIVATIONS rather than projections. Those
 twelve fields carry FOURTEEN of the soundness proof's arms, because `eqc` and
 `eqp` each license two conclusions and `Soundness.lean` consumes each of them
@@ -172,6 +172,15 @@ membership; `IP p` comes from Table 5.3's `owl:onProperty` row, quoted above
 `onp_typ`. `avf_eq` needs nothing extra, because there `I.iext p x y` is a
 hypothesis and supplies its own.
 
+Added 21 December 2026. `fp_same` and `maxqc3_same` conclude
+`I.iext (I.ι V.sameAs) y1 y2`, which under the bridge carries
+`I(owl:sameAs) ∈ IP`, and no premise of either rule has `owl:sameAs` for its
+predicate. That membership comes from RBS Table 5.3, whose `owl:sameAs` row
+reads `owl:sameAs | ∈ IP | ⊆ IR × IR`, a cell this file had not quoted before.
+It is not a sixth axiomatic-triple fact and it is not assumed free-standing:
+`Conforming.lean` carries it as a conjunct of the two composite rows that
+consume it, so it is asked for exactly where one of those rules fires.
+
 All five axiomatic triples were checked against the raw HTML of
 <https://www.w3.org/TR/rdf11-mt/> on 15 September 2026, in the tables of sections
 8 and 9. The second formalisation makes three of the same assumptions explicitly,
@@ -193,7 +202,10 @@ file was checked against that second fetch, one by one: Tables 5.2 (`rdfs:Class`
 the three set equalities), 5.8, 5.9, 5.12 and 5.13, plus the sequence-expression
 definition and, from RDF 1.1 Semantics <https://www.w3.org/TR/rdf11-mt/>,
 section 5's truth clause and `IEXT` domain and section 9's transitivity
-conditions. A
+conditions. The `owl:FunctionalProperty` row of Table 5.13, the qualified
+maximum row of Table 5.6 and the `owl:sameAs` row of Table 5.3, which the two
+composite rows added on 21 December 2026 quote, were read out of the raw HTML on
+that day. A
 markdown conversion of these tables loses the `rowspan` attributes and renders
 Table 5.8's `iff` as `if`, which would make the twelve-arm result unprovable
 and the mistake invisible. The single load-bearing fact is Table 5.8's
@@ -252,17 +264,28 @@ One field per table row, at full strength, with the cell quoted above it. Read
 the quotes as the licence for every strengthening in this file: a field with no
 quote above it is a field nobody checked.
 
-`Conditions` has twenty-three fields and they land here in three groups. THREE
-survive unchanged (`same_fwd`, `sym_fwd`, `trp_fwd`). EIGHT are consequences of
+`Conditions` has twenty-five fields and they land here in three groups. FIVE
+survive unchanged (`same_fwd`, `sym_fwd`, `trp_fwd`, and the two composite rows
+`fp_same` and `maxqc3_same`). EIGHT are consequences of
 a strictly stronger field here (`sc_sub`, `sp_sub`, `dom`, `rng` and `inv` of
 the forward conditions that also carry the `IC` and `IP` memberships; `svf`,
 `avf` and `hv` of the Table 5.6 equalities). TWELVE have no counterpart in this
 structure at all, because over it they are theorems rather than assumptions.
-`Conditions` itself is untouched and still carries all twenty-three; `toModel`
-is what supplies them, and for those twelve it supplies a proof. -/
+`Conditions` itself is untouched by this file and carries all twenty-five;
+`toModel` is what supplies them, and for those twelve it supplies a proof.
 
-/-- The OWL 2 RDF-Based Semantics conditions that the thirty-four rules consume,
-at FULL specification strength. -/
+The count was twenty-three until 21 December 2026, when `Conditions` gained `fp`
+and `maxqc3` for `prp-fp` and `cls-maxqc3`. Those two are NOT among the derived
+twelve. Each is a composite of one cell with the right-to-left half of Table
+5.9's `owl:sameAs` row at one pair, this structure does not carry that half at
+full strength (see `same_fwd`), and so the composite is a field here as it is
+there. What replaces the English derivation for them is `fp_of_cells` and
+`maxqc3_of_cells` further down, which take the two halves as hypotheses. -/
+
+/-- The OWL 2 RDF-Based Semantics conditions that the thirty-six rules consume,
+at FULL specification strength, with one exception that is deliberate and is
+recorded at `same_fwd`: Table 5.9's `owl:sameAs` row is carried forward only,
+and its right-to-left half only inside the two composite rows at the end. -/
 structure W3C (I : Interp) (IP : I.D → Prop) : Prop where
   /-- RBS Table 5.8, row 1, forward. The `iff` cell carries `rowspan="4"` and
   governs this row and the three below it.
@@ -335,7 +358,18 @@ structure W3C (I : Interp) (IP : I.D → Prop) : Prop where
   universe, and the five rules that read this condition (`eq-sym`, `eq-trans`,
   `eq-rep-s`, `eq-rep-p`, `eq-rep-o`) use only this direction; `eq-ref`, the
   rule that would need the converse, is not in the checker. Weakest
-  conditions: the converse is not written. -/
+  conditions: the converse is not written.
+
+  **Amended 21 December 2026.** "The five rules that read this condition" is
+  still right and "the rule that would need the converse" is no longer the only
+  one. `prp-fp` and `cls-maxqc3` conclude an `owl:sameAs` triple from cells that
+  conclude an identity, so each needs the right-to-left half of this row at the
+  one pair its cell proves equal. They get exactly that, as the composite rows
+  `fp_same` and `maxqc3_same` at the end of this structure, and this field is
+  unchanged: the converse is still not written as a row of its own, `owl:sameAs`
+  is still not forced to be reflexive, and `eq-ref` is still not in the checker.
+  `W3CWitness.lean`'s `the_w3c_conditions_do_not_make_sameAs_reflexive` is the
+  check that the amendment stopped there. -/
   same_fwd : ∀ a b, I.iext (I.ι V.sameAs) a b → a = b
   /-- RBS Table 5.12, forward direction only.
 
@@ -426,6 +460,69 @@ structure W3C (I : Interp) (IP : I.D → Prop) : Prop where
   `IEXT(I(owl:onProperty)) ⊆ ICEXT(I(owl:Restriction)) × IP`. -/
   onp_typ : ∀ z p, I.iext (I.ι V.onProperty) z p →
     I.cext (I.ι V.Restriction) z ∧ IP p
+  /-- **A COMPOSITE of two cells, and the first field of this structure that is
+  not one row.** Added 21 December 2026 for `prp-fp`.
+
+  RBS Table 5.13, the `owl:FunctionalProperty` row, under that table's `iff`
+  (the connective cell carries `rowspan="7"`):
+
+  > `p ∈ ICEXT(I(owl:FunctionalProperty))` **iff** `p ∈ IP , ∀ x , y₁ , y₂ :
+  > ( x , y₁ ) ∈ IEXT(p) and ( x , y₂ ) ∈ IEXT(p) implies y₁ = y₂`
+
+  RBS Table 5.9, the `owl:sameAs` row, quoted at `same_fwd`:
+
+  > `( a₁ , a₂ ) ∈ IEXT(I(owl:sameAs))` **iff** `a₁ = a₂`
+
+  The first cell, left to right, concludes the identity `y₁ = y₂`. The rule
+  concludes the triple `y1 owl:sameAs y2`, and the step from one to the other
+  is the second cell right to left. This field is the two composed, with the
+  second applied AT THAT PAIR and nowhere else.
+
+  Why a composite and not the two halves as rows. The first half alone is
+  available here as a theorem, `W3C.fp_identity`, from this field and
+  `same_fwd`. The second half as a row of its own would be the universe-wide
+  converse `same_fwd` declines to write: it would make `owl:sameAs` reflexive
+  on every element, which no rule consumes, and it would stop every
+  interpretation with an empty `owl:sameAs` extension from being a `W3CModel`,
+  the Herbrand witnesses of `W3CWitness.lean` among them. The composite asks for
+  the pair the rule concludes and for nothing else, so it is the weakest row
+  under which `prp-fp` is sound. `fp_iff_cell_and_values_reflexive` below says
+  exactly how much of the converse that is.
+
+  The `p ∈ IP` conjunct is dropped, as at `sym_fwd`: the head predicate is
+  `owl:sameAs` and nothing consumes the membership. -/
+  fp_same : ∀ p, I.cext (I.ι V.functionalProperty) p →
+    ∀ x y1 y2, I.iext p x y1 → I.iext p x y2 → I.iext (I.ι V.sameAs) y1 y2
+  /-- **The second composite.** Added 21 December 2026 for `cls-maxqc3`.
+
+  RBS Table 5.6, the qualified maximum row, under that table's `if` / `then`
+  header:
+
+  > **if** `( z , n ) ∈ IEXT(I(owl:maxQualifiedCardinality)) ,
+  > ( z , p ) ∈ IEXT(I(owl:onProperty)) , ( z , c ) ∈ IEXT(I(owl:onClass))`
+  > **then** `ICEXT(z) = { x | #{ y | ( x , y ) ∈ IEXT(p) and y ∈ ICEXT(c) } ≤ n }`
+
+  composed with Table 5.9's `owl:sameAs` row right to left, as at `fp_same`.
+
+  With `n` the number one, the `⊆` half of that equality says a member of
+  `ICEXT(z)` has at most one `p`-successor in `ICEXT(c)`, so two of them are
+  identical, and Table 5.9 right to left AT THAT PAIR is the triple
+  `cls-maxqc3` concludes. Only that is written. The `⊇` half of the equality is
+  not, because no rule concludes membership in a cardinality restriction, and
+  neither is any other value of `n`, because no rule reads one.
+
+  **`n` is a term here and not a number.** The antecedent is stated at
+  `I.ι V.one`, the denotation of one spelling of one literal, and this
+  structure has no datatype map to say what that denotes. In an OWL 2 RDF-Based
+  interpretation it denotes the number one; that step is argued at
+  `Conditions.maxqc3` in `Semantics.lean` and is not formalised, exactly as for
+  the three zero-cardinality clash conditions of `Refute.lean`. So this field,
+  unlike every row above it, is a cell read at a value the structure cannot
+  name, and the docstring says so here and not only there. -/
+  maxqc3_same : ∀ r p c, I.iext (I.ι V.maxQualifiedCardinality) r (I.ι V.one) →
+    I.iext (I.ι V.onProperty) r p → I.iext (I.ι V.onClass) r c →
+    ∀ u y1 y2, I.cext r u → I.iext p u y1 → I.cext c y1 → I.iext p u y2 → I.cext c y2 →
+    I.iext (I.ι V.sameAs) y1 y2
 
 /-! ## The fourteen derivations
 
@@ -624,7 +721,153 @@ theorem avf_sp (W : W3C I IP) (c1 c2 p1 p2 y : I.D)
       (W.avf_eq c1 y p1 h1 h2 x).mpr
         (fun v hv => (W.avf_eq c2 y p2 h3 h4 x).mp hx v ((W.sp_fwd p1 p2 h5).2.2 x v hv)))
 
+/-! ### What the two composite rows give back
+
+`fp_same` and `maxqc3_same` are each a cell composed with half of Table 5.9.
+Composing once more with the other half, `same_fwd`, returns the cell's own
+conclusion, so the structure does carry the left-to-right halves of Table 5.13's
+`owl:FunctionalProperty` row and of Table 5.6's qualified maximum row at one,
+as theorems. -/
+
+/-- RBS Table 5.13's `owl:FunctionalProperty` row, left to right, without its
+`p ∈ IP` conjunct: two values of a functional property are identical. -/
+theorem fp_identity (W : W3C I IP) (p : I.D) (hp : I.cext (I.ι V.functionalProperty) p)
+    (x y1 y2 : I.D) (h1 : I.iext p x y1) (h2 : I.iext p x y2) : y1 = y2 :=
+  W.same_fwd y1 y2 (W.fp_same p hp x y1 y2 h1 h2)
+
+/-- The `⊆` half of RBS Table 5.6's qualified maximum row at `V.one`: a member
+of the restriction has at most one qualified successor. -/
+theorem maxqc3_identity (W : W3C I IP) (r p c : I.D)
+    (h1 : I.iext (I.ι V.maxQualifiedCardinality) r (I.ι V.one))
+    (h2 : I.iext (I.ι V.onProperty) r p) (h3 : I.iext (I.ι V.onClass) r c)
+    (u y1 y2 : I.D) (hu : I.cext r u) (hy1 : I.iext p u y1) (hc1 : I.cext c y1)
+    (hy2 : I.iext p u y2) (hc2 : I.cext c y2) : y1 = y2 :=
+  W.same_fwd y1 y2 (W.maxqc3_same r p c h1 h2 h3 u y1 y2 hu hy1 hc1 hy2 hc2)
+
 end W3C
+
+/-! ## The `owl:sameAs` composites, derived from the cells they compose
+
+`Conditions.fp` and `Conditions.maxqc3` are argued in English, at their fields
+in `Semantics.lean`, to follow from two table cells each. This section is that
+argument as theorems. Each cell's identity-concluding consequence is a
+HYPOTHESIS, Table 5.9's right-to-left half is a HYPOTHESIS, and the composite is
+the conclusion.
+
+**Nothing here is an assumption of any structure.** `FunctionalCell`,
+`MaxQualifiedOneCell` and `SameAsBackward` are definitions that occur only to
+the left of an arrow. In particular `SameAsBackward` is the universe-wide
+converse that `Conditions.same`, `W3C.same_fwd` and `Conforming.same_fwd`
+decline to assume; it is named here so that the theorems can say "IF an
+interpretation has it", which every OWL 2 RDF-Based interpretation does, and so
+that the three `_iff_` theorems can say how much less than it the composites
+carry. -/
+
+/-- RBS Table 5.9's `owl:sameAs` row, right to left, at EVERY pair:
+
+> `( a₁ , a₂ ) ∈ IEXT(I(owl:sameAs))` **iff** `a₁ = a₂`
+
+A hypothesis of the theorems below and a field of nothing. An interpretation
+has it exactly when `owl:sameAs` is reflexive on the whole universe. -/
+def SameAsBackward (I : Interp) : Prop :=
+  ∀ a b : I.D, a = b → I.iext (I.ι V.sameAs) a b
+
+/-- RBS Table 5.13's `owl:FunctionalProperty` row, left to right, the
+universally quantified part, as the specification has it:
+
+> `p ∈ ICEXT(I(owl:FunctionalProperty))` **iff** `p ∈ IP , ∀ x , y₁ , y₂ :
+> ( x , y₁ ) ∈ IEXT(p) and ( x , y₂ ) ∈ IEXT(p) implies y₁ = y₂`
+
+The conclusion is an IDENTITY, which is the whole reason `prp-fp` needs half of
+Table 5.9 as well. -/
+def FunctionalCell (I : Interp) : Prop :=
+  ∀ p, I.cext (I.ι V.functionalProperty) p →
+    ∀ x y1 y2, I.iext p x y1 → I.iext p x y2 → y1 = y2
+
+/-- The `⊆` half of RBS Table 5.6's qualified maximum row, read at `n` the
+number one:
+
+> **if** `( z , n ) ∈ IEXT(I(owl:maxQualifiedCardinality)) ,
+> ( z , p ) ∈ IEXT(I(owl:onProperty)) , ( z , c ) ∈ IEXT(I(owl:onClass))`
+> **then** `ICEXT(z) = { x | #{ y | ( x , y ) ∈ IEXT(p) and y ∈ ICEXT(c) } ≤ n }`
+
+"`#{ … } ≤ 1`" is written out as "any two members of the set are identical",
+which is what at most one means and needs no cardinality function. The reading
+of the term `V.one` as the number one is the step that is NOT formalised; see
+`Conditions.maxqc3`. -/
+def MaxQualifiedOneCell (I : Interp) : Prop :=
+  ∀ r p c, I.iext (I.ι V.maxQualifiedCardinality) r (I.ι V.one) →
+    I.iext (I.ι V.onProperty) r p → I.iext (I.ι V.onClass) r c →
+    ∀ u y1 y2, I.cext r u → I.iext p u y1 → I.cext c y1 → I.iext p u y2 → I.cext c y2 →
+    y1 = y2
+
+/-- **`Conditions.fp` from its two cells.** Table 5.13 left to right gives the
+identity; Table 5.9 right to left, applied to that identity, gives the pair.
+The statement after the colon is `Conditions.fp` and `W3C.fp_same` word for
+word. -/
+theorem fp_of_cells {I : Interp} (hcell : FunctionalCell I) (hsame : SameAsBackward I) :
+    ∀ p, I.cext (I.ι V.functionalProperty) p →
+      ∀ x y1 y2, I.iext p x y1 → I.iext p x y2 → I.iext (I.ι V.sameAs) y1 y2 :=
+  fun p hp x y1 y2 h1 h2 => hsame y1 y2 (hcell p hp x y1 y2 h1 h2)
+
+/-- **`Conditions.maxqc3` from its two cells**, the same way. -/
+theorem maxqc3_of_cells {I : Interp} (hcell : MaxQualifiedOneCell I)
+    (hsame : SameAsBackward I) :
+    ∀ r p c, I.iext (I.ι V.maxQualifiedCardinality) r (I.ι V.one) →
+      I.iext (I.ι V.onProperty) r p → I.iext (I.ι V.onClass) r c →
+      ∀ u y1 y2, I.cext r u → I.iext p u y1 → I.cext c y1 → I.iext p u y2 → I.cext c y2 →
+      I.iext (I.ι V.sameAs) y1 y2 :=
+  fun r p c h1 h2 h3 u y1 y2 hu hy1 hc1 hy2 hc2 =>
+    hsame y1 y2 (hcell r p c h1 h2 h3 u y1 y2 hu hy1 hc1 hy2 hc2)
+
+/-- **How much of Table 5.9's converse `fp` carries, exactly.** Over an
+interpretation with the forward half, the composite is equivalent to the cell
+together with reflexivity of `owl:sameAs` AT THE VALUES OF FUNCTIONAL
+PROPERTIES, and at no other element.
+
+So the field is strictly between the cell and the cell with the full converse:
+it is the cell with the converse restricted to the elements the rule can
+mention. An element that is the value of no functional property is not touched,
+which is why a model with an empty `owl:sameAs` extension survives wherever no
+functional property has a value. -/
+theorem fp_iff_cell_and_values_reflexive {I : Interp}
+    (hfwd : ∀ a b : I.D, I.iext (I.ι V.sameAs) a b → a = b) :
+    (∀ p, I.cext (I.ι V.functionalProperty) p →
+      ∀ x y1 y2, I.iext p x y1 → I.iext p x y2 → I.iext (I.ι V.sameAs) y1 y2) ↔
+    (FunctionalCell I ∧
+      ∀ p, I.cext (I.ι V.functionalProperty) p →
+        ∀ x y, I.iext p x y → I.iext (I.ι V.sameAs) y y) := by
+  constructor
+  · intro h
+    exact ⟨fun p hp x y1 y2 h1 h2 => hfwd y1 y2 (h p hp x y1 y2 h1 h2),
+           fun p hp x y hxy => h p hp x y y hxy hxy⟩
+  · intro ⟨hcell, hrefl⟩ p hp x y1 y2 h1 h2
+    have e : y1 = y2 := hcell p hp x y1 y2 h1 h2
+    subst e
+    exact hrefl p hp x y1 h1
+
+/-- **And how much `maxqc3` carries.** The cell together with reflexivity of
+`owl:sameAs` at the qualified fillers of members of a maximum-one restriction,
+and at no other element. -/
+theorem maxqc3_iff_cell_and_fillers_reflexive {I : Interp}
+    (hfwd : ∀ a b : I.D, I.iext (I.ι V.sameAs) a b → a = b) :
+    (∀ r p c, I.iext (I.ι V.maxQualifiedCardinality) r (I.ι V.one) →
+      I.iext (I.ι V.onProperty) r p → I.iext (I.ι V.onClass) r c →
+      ∀ u y1 y2, I.cext r u → I.iext p u y1 → I.cext c y1 → I.iext p u y2 → I.cext c y2 →
+      I.iext (I.ι V.sameAs) y1 y2) ↔
+    (MaxQualifiedOneCell I ∧
+      ∀ r p c, I.iext (I.ι V.maxQualifiedCardinality) r (I.ι V.one) →
+        I.iext (I.ι V.onProperty) r p → I.iext (I.ι V.onClass) r c →
+        ∀ u y, I.cext r u → I.iext p u y → I.cext c y → I.iext (I.ι V.sameAs) y y) := by
+  constructor
+  · intro h
+    exact ⟨fun r p c h1 h2 h3 u y1 y2 hu hy1 hc1 hy2 hc2 =>
+             hfwd y1 y2 (h r p c h1 h2 h3 u y1 y2 hu hy1 hc1 hy2 hc2),
+           fun r p c h1 h2 h3 u y hu hy hc => h r p c h1 h2 h3 u y y hu hy hc hy hc⟩
+  · intro ⟨hcell, hrefl⟩ r p c h1 h2 h3 u y1 y2 hu hy1 hc1 hy2 hc2
+    have e : y1 = y2 := hcell r p c h1 h2 h3 u y1 y2 hu hy1 hc1 hy2 hc2
+    subst e
+    exact hrefl r p c h1 h2 h3 u y1 hu hy1 hc1
 
 /-! ## A `W3CModel` of a graph, and the adequacy theorem
 
@@ -717,13 +960,15 @@ over `W3CModel`, which is a Lean structure. That sentence is
 and discharges the five axiomatic-triple facts the module docstring above
 assumes.
 
-Twelve of the twenty-three `Conditions` fields below are derivations rather than
+Twelve of the twenty-five `Conditions` fields below are derivations rather than
 projections: `sc_trans`, `sp_trans`, `eqc`, `eqp`, `svf_sc`, `svf_sp`,
 `avf_sc`, `avf_sp`, `dom_sc`, `dom_sp`, `rng_sc`, `rng_sp`. They are exactly the
 fields `Semantics.lean` posits, and they carry fourteen of the soundness proof's
 arms, because `Soundness.lean` consumes `eqc` and `eqp` twice each. The other
-eleven fields and the five list fields are projections out of the corresponding
-quoted table cell, which is what they were meant to be all along. -/
+thirteen fields and the five list fields are projections out of the
+corresponding quoted table cell, which is what they were meant to be all along;
+`fp` and `maxqc3`, the two added on 21 December 2026, are projections out of a
+composite of two cells and are the only two that are. -/
 theorem W3CModel.toModel {I : Interp} {IP : I.D → Prop} {G : List Triple}
     (W : W3CModel I IP G) : Model I G where
   conds :=
@@ -751,7 +996,9 @@ theorem W3CModel.toModel {I : Interp} {IP : I.D → Prop} {G : List Triple}
       dom_sc := W.conds.dom_sc
       dom_sp := W.conds.dom_sp
       rng_sc := W.conds.rng_sc
-      rng_sp := W.conds.rng_sp }
+      rng_sp := W.conds.rng_sp
+      fp := W.conds.fp_same
+      maxqc3 := W.conds.maxqc3_same }
   facts := W.facts
   int := fun c l ms hin hch x hall => (W.int_eq c l ms hin hch x).mpr hall
   int2 := fun c l ms hin hch x hx m hm => (W.int_eq c l ms hin hch x).mp hx m hm
@@ -837,5 +1084,23 @@ than merely discouraged. -/
 /-- info: 'OOCert.certificate_w3c_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms certificate_w3c_sound
+
+/-- info: 'OOCert.fp_of_cells' does not depend on any axioms -/
+#guard_msgs in
+#print axioms fp_of_cells
+
+/-- info: 'OOCert.maxqc3_of_cells' does not depend on any axioms -/
+#guard_msgs in
+#print axioms maxqc3_of_cells
+
+/-- info: 'OOCert.fp_iff_cell_and_values_reflexive' does not depend on any axioms -/
+#guard_msgs in
+#print axioms fp_iff_cell_and_values_reflexive
+
+/--
+info: 'OOCert.maxqc3_iff_cell_and_fillers_reflexive' does not depend on any axioms
+-/
+#guard_msgs in
+#print axioms maxqc3_iff_cell_and_fillers_reflexive
 
 end OOCert

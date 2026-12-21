@@ -74,15 +74,24 @@ morphisms that nothing here needs constrained.
 
 `Reserved` is a disjunction of equations rather than membership in a list on
 purpose. Every proof below is `Or.inl rfl` or a chain of `Or.inr`, which the
-kernel checks in no time, where `t ∈ reservedList` would put fifteen
-fifty-character IRIs through `String.decEq` at every use site. -/
+kernel checks in no time, where `t ∈ reservedList` would put nineteen
+fifty-character terms through `String.decEq` at every use site.
+
+Four terms were added on 21 December 2026, with `Conditions.fp` and
+`Conditions.maxqc3`: `owl:FunctionalProperty`, `owl:maxQualifiedCardinality`,
+`owl:onClass` and the literal `"1"^^xsd:nonNegativeInteger`. The last is the
+first reserved term that is not an IRI. `Conditions.maxqc3` is stated at the
+denotation of that one spelling, so a renaming that moved it would take a model
+of the conditions to something that is not one, exactly as for `rdf:type`.
+`owl:hasKey` is NOT here, for the reason `owl:intersectionOf` is not. -/
 
 /-- A term whose denotation `OOCert.Conditions` constrains. -/
 def Reserved (t : Term) : Prop :=
   t = V.type ∨ t = V.subClassOf ∨ t = V.subPropertyOf ∨ t = V.domain ∨ t = V.range ∨
   t = V.transitiveProperty ∨ t = V.symmetricProperty ∨ t = V.inverseOf ∨ t = V.sameAs ∨
   t = V.equivalentClass ∨ t = V.equivalentProperty ∨ t = V.onProperty ∨
-  t = V.someValuesFrom ∨ t = V.allValuesFrom ∨ t = V.hasValue
+  t = V.someValuesFrom ∨ t = V.allValuesFrom ∨ t = V.hasValue ∨
+  t = V.functionalProperty ∨ t = V.maxQualifiedCardinality ∨ t = V.onClass ∨ t = V.one
 
 namespace Reserved
 theorem type : Reserved V.type := Or.inl rfl
@@ -114,7 +123,21 @@ theorem allValuesFrom : Reserved V.allValuesFrom :=
     (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))))))))))
 theorem hasValue : Reserved V.hasValue :=
   Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))))))))))
+    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))))))))))
+theorem functionalProperty : Reserved V.functionalProperty :=
+  Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))))))))))))
+theorem maxQualifiedCardinality : Reserved V.maxQualifiedCardinality :=
+  Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))))))))))))
+theorem onClass : Reserved V.onClass :=
+  Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inl rfl)))))))))))))))))
+theorem one : Reserved V.one :=
+  Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr rfl)))))))))))))))))
 end Reserved
 
 /-! ## Renaming, and the reduct it induces -/
@@ -173,7 +196,7 @@ theorem reduct_sp {r : Term → Term} (hr : ∀ t, Reserved t → r t = t) (I : 
   reduct_iext_res hr I Reserved.subPropertyOf a b
 
 /-- **The OWL 2 RL semantic conditions survive a renaming that fixes the
-reserved vocabulary.** Twenty-three fields, each one a rewrite at the terms the
+reserved vocabulary.** Twenty-five fields, each one a rewrite at the terms the
 condition names, and nothing else changes: the domain and the property
 extensions are the same objects.
 
@@ -278,6 +301,22 @@ theorem conditions_reduct {r : Term → Term} (hr : ∀ t, Reserved t → r t = 
     (reduct_iext_res hr I Reserved.range p1 c).mpr
       (h.rng_sp p1 p2 c ((reduct_iext_res hr I Reserved.range p2 c).mp hp)
         ((reduct_sp hr I p1 p2).mp hsp))
+  fp := fun p hp x y1 y2 h1 h2 =>
+    (reduct_iext_res hr I Reserved.sameAs y1 y2).mpr
+      (h.fp p (by
+        have := (reduct_cext hr I ((reduct r I).ι V.functionalProperty) p).mp hp
+        rwa [reduct_ι_res hr I Reserved.functionalProperty] at this) x y1 y2 h1 h2)
+  maxqc3 := fun rr p c h1 h2 h3 u y1 y2 hu hy1 hc1 hy2 hc2 =>
+    (reduct_iext_res hr I Reserved.sameAs y1 y2).mpr
+      (h.maxqc3 rr p c
+        (by
+          have := (reduct_iext_res hr I Reserved.maxQualifiedCardinality rr
+            ((reduct r I).ι V.one)).mp h1
+          rwa [reduct_ι_res hr I Reserved.one] at this)
+        ((reduct_iext_res hr I Reserved.onProperty rr p).mp h2)
+        ((reduct_iext_res hr I Reserved.onClass rr c).mp h3)
+        u y1 y2 ((reduct_cext hr I rr u).mp hu) hy1 ((reduct_cext hr I c y1).mp hc1) hy2
+        ((reduct_cext hr I c y2).mp hc2))
 
 end Transport
 

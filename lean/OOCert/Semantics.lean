@@ -204,6 +204,24 @@ consumer must not read `Entails` as datatype-aware. `owl:sameAs` is read as
 identity of denotation, which is the standard condition; only its forward
 direction is used, by `eq-sym`, `eq-trans`, `eq-rep-s`, `eq-rep-p` and
 `eq-rep-o`. `eq-ref` would need the converse and is not a rule here.
+
+**Amended 21 December 2026.** The last two sentences were true of the rules
+they list and are no longer true of the rule set. `prp-fp` and `cls-maxqc3`
+conclude an `owl:sameAs` TRIPLE, and the cells of the RDF-Based Semantics behind
+them (Table 5.13's `owl:FunctionalProperty` row, Table 5.6's qualified maximum
+row) conclude an IDENTITY, `y₁ = y₂`. Turning that identity into the triple is
+the right-to-left half of Table 5.9's `owl:sameAs` row, so each of those rules
+needs the converse, at exactly one pair: the pair its own cell has just proved
+equal.
+
+What changed is therefore this and nothing wider. `Conditions` gains `fp` and
+`maxqc3`, each a composite of one cell with Table 5.9's right-to-left half
+applied at the pair that cell yields. The universe-wide converse is still NOT
+assumed, here or in `W3C.lean` or in `Conforming.lean`, so `owl:sameAs` need not
+be reflexive: an interpretation whose `owl:sameAs` extension is empty is still a
+model wherever no functional property and no qualified maximum-one restriction
+applies, and the Herbrand witnesses of `Witness.lean` are exactly that. `eq-ref`
+is still not a rule here. `same` is unchanged and is still the forward half.
 -/
 namespace OOCert
 
@@ -218,6 +236,30 @@ def oneOf : Term := "<http://www.w3.org/2002/07/owl#oneOf>"
 `oneOf` is: one rule mentions it and that rule's condition is a field of
 `Model` below. -/
 def propertyChainAxiom : Term := "<http://www.w3.org/2002/07/owl#propertyChainAxiom>"
+
+/-- `owl:FunctionalProperty`, the class `prp-fp` reads. RBS Table 5.2 gives it
+the row `owl:FunctionalProperty | ∈ IC | ⊆ IP`. -/
+def functionalProperty : Term := "<http://www.w3.org/2002/07/owl#FunctionalProperty>"
+
+/-- `owl:maxQualifiedCardinality`, which `cls-maxqc3` reads. `Refute.lean`'s
+`RV.maxQualifiedCardinality` is this definition under its older name and not a
+second spelling of the IRI. -/
+def maxQualifiedCardinality : Term :=
+  "<http://www.w3.org/2002/07/owl#maxQualifiedCardinality>"
+
+/-- `owl:onClass`, the filler of a qualified cardinality restriction. As above,
+`RV.onClass` is this definition. -/
+def onClass : Term := "<http://www.w3.org/2002/07/owl#onClass>"
+
+/-- The literal `"1"^^xsd:nonNegativeInteger` in its canonical lexical form,
+which is the only spelling `cls-maxqc3` matches.
+
+A literal is a term like any other here (see "What is not here" above), so this
+is one opaque string compared by spelling: `"1"^^xsd:integer`, and `"01"` or
+`"+1"` under the same datatype, are three other terms, and a step citing any of
+them is rejected. Nothing in this development has a datatype value space. The
+same treatment as `RV.zero` in `Refute.lean`. -/
+def one : Term := "\"1\"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>"
 end V
 
 structure Interp where
@@ -274,7 +316,12 @@ structure Conditions (I : Interp) : Prop where
   /-- prp-inv1, prp-inv2. -/
   inv : ∀ p q, I.iext (I.ι V.inverseOf) p q → ∀ x y, (I.iext p x y ↔ I.iext q y x)
   /-- eq-sym, eq-trans, eq-rep-s, eq-rep-p, eq-rep-o. owl:sameAs is identity
-  of denotation. -/
+  of denotation.
+
+  Amended 21 December 2026: this is the forward half of RBS Table 5.9's
+  `owl:sameAs` row and it stays the only half assumed of the row as a whole. The
+  right-to-left half enters at `fp` and `maxqc3` below, restricted in each to
+  the one pair the rule's own cell proves equal. -/
   same : ∀ a b, I.iext (I.ι V.sameAs) a b → a = b
   /-- scm-eqc1, scm-eqc2. -/
   eqc : ∀ a b, I.iext (I.ι V.equivalentClass) a b → I.sc a b ∧ I.sc b a
@@ -413,6 +460,79 @@ structure Conditions (I : Interp) : Prop where
   `T(?p1, rdfs:subPropertyOf, ?p2)` then `T(?p1, rdfs:range, ?c)`. -/
   rng_sp : ∀ p1 p2 c, I.iext (I.ι V.range) p2 c → I.sp p1 p2 →
     I.iext (I.ι V.range) p1 c
+  /-- **prp-fp.** Two values of a functional property are the same thing, and
+  the rule says so with an `owl:sameAs` triple.
+
+  OWL 2 Profiles, Table 5, verbatim: if `T(?p, rdf:type, owl:FunctionalProperty)`,
+  `T(?x, ?p, ?y1)`, `T(?x, ?p, ?y2)` then `T(?y1, owl:sameAs, ?y2)`.
+
+  RDF-Based Semantics Table 5.13, the `owl:FunctionalProperty` row, verbatim and
+  under that table's `iff`: "p ∈ ICEXT(I(owl:FunctionalProperty)) iff p ∈ IP ,
+  ∀ x , y₁ , y₂ : ( x , y₁ ) ∈ IEXT(p) and ( x , y₂ ) ∈ IEXT(p) implies
+  y₁ = y₂". Table 5.9, the `owl:sameAs` row, verbatim and under that table's
+  `iff`: "( a₁ , a₂ ) ∈ IEXT(I(owl:sameAs)) iff a₁ = a₂". Both read out of the
+  raw HTML of <https://www.w3.org/TR/owl2-rdf-based-semantics/> on 21 December
+  2026.
+
+  What is assumed, precisely. The left-to-right half of the first cell
+  concludes the IDENTITY `y₁ = y₂`; the right-to-left half of the second, AT
+  THAT PAIR, turns the identity into the triple the rule concludes. This field
+  is those two composed and nothing wider. It is weaker than either cell: the
+  `p ∈ IP` conjunct is not asked for, the right-to-left half of Table 5.13 is
+  not assumed (it would type every property whose extension happens to be
+  functional, the empty one included), and Table 5.9's right-to-left half is not
+  assumed at any other pair, so `owl:sameAs` need not be reflexive and an
+  interpretation with no functional property is not constrained by this field
+  at all.
+
+  Every OWL 2 RDF-Based interpretation satisfies both cells in full and hence
+  this composite, so the model class still contains every one of them.
+  `W3C.lean`'s `fp_of_cells` is that composition as a theorem, with the two
+  halves as hypotheses, and `fp_iff_cell_and_values_reflexive` says exactly how
+  much of Table 5.9's converse the field carries: reflexivity of `owl:sameAs`
+  at the values of functional properties. -/
+  fp : ∀ p, I.cext (I.ι V.functionalProperty) p →
+    ∀ x y1 y2, I.iext p x y1 → I.iext p x y2 → I.iext (I.ι V.sameAs) y1 y2
+  /-- **cls-maxqc3.** Two fillers of a qualified maximum-one restriction are the
+  same thing.
+
+  OWL 2 Profiles, Table 6, verbatim: if
+  `T(?x, owl:maxQualifiedCardinality, "1"^^xsd:nonNegativeInteger)`,
+  `T(?x, owl:onProperty, ?p)`, `T(?x, owl:onClass, ?c)`, `T(?u, rdf:type, ?x)`,
+  `T(?u, ?p, ?y1)`, `T(?y1, rdf:type, ?c)`, `T(?u, ?p, ?y2)`,
+  `T(?y2, rdf:type, ?c)` then `T(?y1, owl:sameAs, ?y2)`.
+
+  RDF-Based Semantics Table 5.6, the qualified maximum row, verbatim and under
+  that table's `if` / `then` header: "( z , n ) ∈ IEXT(I(
+  owl:maxQualifiedCardinality)) , ( z , p ) ∈ IEXT(I(owl:onProperty)) ,
+  ( z , c ) ∈ IEXT(I(owl:onClass))" then "ICEXT(z) = { x | #{ y | ( x , y ) ∈
+  IEXT(p) and y ∈ ICEXT(c) } ≤ n }". Table 5.9's `owl:sameAs` row is quoted at
+  `fp` above. Read out of the raw HTML on 21 December 2026.
+
+  What is assumed, precisely. Take `n` to be the number one. The `⊆` half of
+  the cell's set equality then says that a member `u` of `ICEXT(z)` has at most
+  one `p`-successor in `ICEXT(c)`, so two of them are IDENTICAL, `y₁ = y₂`;
+  Table 5.9's right-to-left half AT THAT PAIR gives the triple. This field is
+  those two composed and nothing wider: the `⊇` half of the equality is not
+  assumed, no other cardinality is read, and `owl:sameAs` is made to hold at no
+  pair but the one the restriction identifies.
+
+  **One step of that argument is not formalised, and it is the same step the
+  three zero-cardinality clash conditions of `Refute.lean` leave to a comment.**
+  The condition is stated at the denotation of the term `V.one`, which is one
+  opaque spelling; nothing here has a datatype value space, so nothing here can
+  say that the term denotes the number one. In an OWL 2 RDF-Based
+  interpretation it does: `xsd:nonNegativeInteger` is a datatype of the OWL 2
+  datatype map, `"1"` is in its lexical space, and `IL` sends the literal to
+  its value. That is what makes `#{ … } ≤ n` give `y₁ = y₂`, and it is why the
+  field is true in every such interpretation. An interpretation in which the
+  term denotes something else is constrained by this field all the same; that
+  can shrink the class only outside the conforming interpretations and never
+  inside them. -/
+  maxqc3 : ∀ r p c, I.iext (I.ι V.maxQualifiedCardinality) r (I.ι V.one) →
+    I.iext (I.ι V.onProperty) r p → I.iext (I.ι V.onClass) r c →
+    ∀ u y1 y2, I.cext r u → I.iext p u y1 → I.cext c y1 → I.iext p u y2 → I.cext c y2 →
+    I.iext (I.ι V.sameAs) y1 y2
 
 /-- `Chain G l ms`: the RDF list whose head node is `l` in graph `G` has the
 members `ms`, read through `rdf:first` / `rdf:rest` down to `rdf:nil`. A node
@@ -457,6 +577,10 @@ structure Model (I : Interp) (G : List Triple) : Prop where
   AT LEAST the listed members. The ⊆ half, that it holds no others, is what a
   rule concluding `owl:sameAs` or a clash would need, and no rule here
   concludes either, so assuming it would shrink the model class for nothing.
+
+  Amended 21 December 2026: two rules here now conclude `owl:sameAs`, `prp-fp`
+  and `cls-maxqc3`, and neither reads an enumeration. The `⊆` half is still
+  consumed by nothing and is still not assumed.
 
   **The claim that `Witness.lean`'s `an_unlisted_individual_is_not_entailed` is
   "the check that it really was left out" is FALSE and is withdrawn here.** That
