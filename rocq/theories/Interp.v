@@ -42,7 +42,7 @@
     R-INT-5. THE BACKWARD CONDITIONS ARE A MODELLING DECISION AND THEY ARE THE
     WEAKEST POINT OF THE ABSOLUTE CLAIM. RDFS alone states its conditions as
     implications: "if <x, y> is in IEXT(I(rdfs:subClassOf)) then ...". Fourteen
-    of the thirty-one built-in rows CONCLUDE a [subClassOf], [subPropertyOf],
+    of the thirty-three built-in rows CONCLUDE a [subClassOf], [subPropertyOf],
     [domain] or [range] triple, and no implication in that direction licenses
     them. The OWL 2 RDF-Based Semantics states the corresponding conditions as
     biconditionals, which is what makes those rows derivable, and a
@@ -85,6 +85,27 @@ Definition owl_onProperty         := "<http://www.w3.org/2002/07/owl#onProperty>
 Definition owl_someValuesFrom     := "<http://www.w3.org/2002/07/owl#someValuesFrom>".
 Definition owl_allValuesFrom      := "<http://www.w3.org/2002/07/owl#allValuesFrom>".
 Definition owl_hasValue           := "<http://www.w3.org/2002/07/owl#hasValue>".
+Definition owl_FunctionalProperty := "<http://www.w3.org/2002/07/owl#FunctionalProperty>".
+Definition owl_maxQualifiedCardinality :=
+  "<http://www.w3.org/2002/07/owl#maxQualifiedCardinality>".
+Definition owl_onClass            := "<http://www.w3.org/2002/07/owl#onClass>".
+
+(** R-INT-6. THE ONE LITERAL A ROW FIXES IS A TERM LIKE ANY OTHER. [cls-maxqc3]
+    names the object ["1"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>]
+    and it is the first literal a row of the table has ever fixed. A term is the
+    field's bytes ([Syntax.v], R-TERM-1), so the constant below is those bytes:
+    the two double quotes, the two carets and the angle brackets are part of the
+    term, and ["1"^^<http://www.w3.org/2001/XMLSchema#integer>] is a different
+    term because its bytes differ. Nothing here has a datatype value space and
+    nothing parses the lexical form. [C_maxqc3] is stated on the DENOTATION of
+    exactly this term, whatever an interpretation makes that denotation, which
+    R-INT-2 guarantees exists.
+
+    A Rocq string literal writes one double quote as two, so the definition
+    below reads oddly. [Fixtures.v] proves, byte by byte and without going
+    through a string literal for the quotes, that it is the spelling above. *)
+Definition lit_one : term :=
+  """1""^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>".
 
 (** ** Interpretations *)
 
@@ -199,6 +220,130 @@ Definition C_hv (I : interp) : Prop :=
   forall r p v, rel I owl_onProperty r p -> rel I owl_hasValue r v ->
     ic r /\ (forall x, icext I r x <-> iext p x v).
 
+(** ** Two conditions that conclude an [owl:sameAs] pair
+
+    AMENDMENT, 21 December 2026, for rows 32 and 33 of the table, [prp-fp] and
+    [cls-maxqc3].
+
+    WHAT CHANGED. Until this date every row that concluded an [owl:sameAs]
+    triple took one as a premise, and [C_sameAs] above was the only condition
+    that mentioned the property. These two rows conclude an [owl:sameAs] triple
+    from premises that contain none. The cell behind each of them, in the OWL 2
+    RDF-Based Semantics, concludes an IDENTITY of two elements, and a row
+    concludes a TRIPLE, so each row needs the right-to-left half of Table 5.9
+    (Equivalence and Disjointness), whose [owl:sameAs] row reads, under the
+    table's "iff",
+
+        ( a₁ , a₂ ) ∈ IEXT(I(owl:sameAs))   iff   a₁ = a₂
+
+    and needs it at exactly one pair: the pair its own cell has just proved
+    equal.
+
+    R-INT-7. EACH ROW GETS ONE CONDITION, AND IT IS A COMPOSITE: the row's own
+    cell, followed by Table 5.9 read right to left AT THE PAIR THAT CELL YIELDS.
+    No condition is added that puts a pair into IEXT(I(owl:sameAs)) on any other
+    ground. In particular nothing is added that says an element is [owl:sameAs]
+    itself.
+
+    WHAT IS ASSUMED: [C_fp] and [C_maxqc3], and nothing else that is new.
+
+    WHAT IT IS WEAKER THAN: the two cells taken together with the whole of
+    Table 5.9. Every OWL 2 RDF-based interpretation satisfies the full "iff" of
+    Table 5.9 and both cells, hence both composites. So the model class still
+    contains every conforming interpretation, and a row proved sound over it is
+    sound under the specification. Neither composite is one of the backward
+    conditions R-INT-5 warns about: each runs in the direction its cell is
+    stated in, and the half of Table 5.9 it uses is a half the specification
+    states.
+
+    WHAT EACH ONE LOOKS LIKE. Each has the shape of the row it discharges, read
+    over the domain, as [C_trp] and [C_symp] have the shape of theirs. What
+    makes it a condition and not the rule is where it comes from: it is a
+    consequence of two cells of the specification, both quoted below, and it is
+    stated about elements and never about terms or the graph. R-INT-4 still
+    applies, and the two arms carry these two names in their own statements.
+
+    WHAT THIS FILE ASSUMED ALREADY, AND STILL DOES. [C_sameAs] is the WHOLE
+    biconditional of Table 5.9 and has been since this file was first
+    committed, on 18 September 2026. Its right-to-left half, on its own, makes
+    [owl:sameAs] reflexive over the entire domain of every model here, which is
+    more than these two rows consume: they consume it at one pair each. The two
+    composites are stated so that they do not lean on that half. [arm_prp_fp]
+    and [arm_cls_maxqc3] in [Builtin.v] take [C_fp] and [C_maxqc3] and do NOT
+    take [C_sameAs], and [Witness.v] exhibits an interpretation meeting every
+    condition of this file except the right-to-left half of [C_sameAs], in
+    which both rows fire and some element is still not [owl:sameAs] itself.
+    That is the machine-checked form of "at one pair each, and that is all
+    these two rows assume". The same file proves that the bundle [RL] below is
+    exactly those conditions together with reflexivity of [owl:sameAs], so what
+    [C_sameAs] adds beyond its left-to-right half is a theorem there and not a
+    remark here.
+
+    NO IP CONJUNCT IS NEEDED. Truth of a triple, [itrue] above, is membership
+    of a pair in IEXT of the predicate's denotation and asks nothing else of
+    that denotation, so a composite that delivers the pair has delivered the
+    triple. Table 5.3 (Vocabulary Properties), whose columns are "IRI E",
+    "I(E)" and "IEXT(I(E))", has the row
+
+        owl:sameAs      ∈ IP      ⊆ IR × IR
+
+    which is what a truth definition carrying such a conjunct would have to be
+    given. This one carries none, so nothing about IP is assumed for these two
+    rows.
+
+    WHAT WAS READ. The four cells quoted in this section were checked against
+    the HTML of the Recommendation (Second Edition) on 21 December 2026, with
+    the connective each table carries: Table 5.9 and Table 5.13 are "iff"
+    tables, and Table 5.6 is an "if ... then" table. That is these four cells
+    and no others; R-INT-5's warning about the rest of this file stands as it
+    was written. *)
+
+(* RBS Table 5.13 (Property Characteristics), the owl:FunctionalProperty row,
+   under the table's "iff":
+
+     p ∈ ICEXT(I(owl:FunctionalProperty))   iff   p ∈ IP ,
+     ∀ x , y₁ , y₂ : ( x , y₁ ) ∈ IEXT(p) and ( x , y₂ ) ∈ IEXT(p) implies y₁ = y₂
+
+   read left to right, and then Table 5.9 read right to left at ( y₁ , y₂ ).
+   The "p ∈ IP" conjunct is not carried: the row does not conclude it and no
+   arm needs it. *)
+Definition C_fp (I : interp) : Prop :=
+  forall p, icext I (iden I owl_FunctionalProperty) p ->
+    forall x y1 y2, iext p x y1 -> iext p x y2 -> rel I owl_sameAs y1 y2.
+
+(* RBS Table 5.6 (Property Restrictions), the qualified maximum row, which is
+   an if-then row:
+
+     ( z , n ) ∈ IEXT(I(owl:maxQualifiedCardinality)) ,
+     ( z , p ) ∈ IEXT(I(owl:onProperty)) ,
+     ( z , c ) ∈ IEXT(I(owl:onClass))
+     then  ICEXT(z) = { x | #{ y | ( x , y ) ∈ IEXT(p) and y ∈ ICEXT(c) } ≤ n }
+
+   taken at n = I("1"^^xsd:nonNegativeInteger) and read from membership of the
+   class extension to the bound, and then Table 5.9 read right to left at the
+   two fillers.
+
+   THE STEP THAT IS ARGUED AND NOT FORMALISED. In a conforming interpretation
+   the term [lit_one] denotes the number one: Definition 4.1 puts
+   xsd:nonNegativeInteger in every OWL 2 RDF-Based datatype map with its
+   lexical-to-value mapping, and Section 4.2 gives IL("s"^^u) = L2V(d)(s). A
+   member u of ICEXT(z) then has at most one y with ( u , y ) ∈ IEXT(p) and
+   y ∈ ICEXT(c), so two such fillers are one element. Nothing in this
+   development has a value space for a datatype or a cardinality for a set
+   (R-INT-6), so that step is this comment and the condition below is its
+   conclusion, stated on the denotation of exactly that term. The eight
+   hypotheses are the row's eight body atoms in the row's order. *)
+Definition C_maxqc3 (I : interp) : Prop :=
+  forall r p c,
+    rel I owl_maxQualifiedCardinality r (iden I lit_one) ->
+    rel I owl_onProperty r p ->
+    rel I owl_onClass r c ->
+    forall u y1 y2,
+      icext I r u ->
+      iext p u y1 -> icext I c y1 ->
+      iext p u y2 -> icext I c y2 ->
+      rel I owl_sameAs y1 y2.
+
 (** ** The bundle
 
     A record, so that the top-level theorem has one hypothesis. Every field is
@@ -221,7 +366,9 @@ Record RL (I : interp) : Prop := MkRL {
   rl_eqp     : C_eqp I ;
   rl_svf     : C_svf I ;
   rl_avf     : C_avf I ;
-  rl_hv      : C_hv I
+  rl_hv      : C_hv I ;
+  rl_fp      : C_fp I ;
+  rl_maxqc3  : C_maxqc3 I
 }.
 
 (** ** THE ABSOLUTE ENTAILMENT RELATION

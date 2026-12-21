@@ -70,9 +70,9 @@ disagree, that is a finding and it belongs in a report before it belongs in a pa
   conclusion of the parsed certificate is true in every world that satisfies the parsed
   graph and every parsed rule.
 * **The absolute theorem for the built-in table.** `entails_of_builtin_horn` in
-  `Builtin.v`: a certificate over exactly the built-in thirty-one rows has conclusions
+  `Builtin.v`: a certificate over exactly the built-in thirty-three rows has conclusions
   true in every model of the asserted graph, with no rule assumed. Each of the
-  thirty-one arms is derived from the semantic conditions of `Interp.v` and each takes
+  thirty-three arms is derived from the semantic conditions of `Interp.v` and each takes
   exactly the conditions it uses as explicit hypotheses.
 * **What the two well-formedness conjuncts buy, and what they do not.**
   `horn_certificate_sound_without_wellformedness` proves the soundness theorem with both
@@ -141,8 +141,8 @@ disagree, that is a finding and it belongs in a report before it belongs in a pa
 | `theories/Checker.v` | the executable checker. No semantics. |
 | `theories/Determinacy.v` | what distinct keys and coverage buy, and refutations without each. |
 | `theories/Sound.v` | `horn_certificate_sound`, and the same theorem with both conjuncts deleted. |
-| `theories/Interp.v` | RDF-based interpretations and the seventeen semantic conditions. |
-| `theories/Builtin.v` | the table as data, the thirty-one arms, `entails_of_builtin_horn`. |
+| `theories/Interp.v` | RDF-based interpretations and the nineteen semantic conditions. |
+| `theories/Builtin.v` | the table as data, the thirty-three arms, `entails_of_builtin_horn`. |
 | `theories/Parse.v` | TSV bytes to datatypes, and the rule-table comparison. |
 | `theories/Run.v` | the outcome type and `run_is_sound`, the end-to-end statement. |
 | `theories/Witness.v` | non-vacuity, and the gap between the two verdicts. |
@@ -150,6 +150,7 @@ disagree, that is a finding and it belongs in a report before it belongs in a pa
 | `theories/Audit.v` | `Print Assumptions` on every advertised theorem. |
 | `theories/Extract.v` | extraction to OCaml, with no mapping of any inductive. |
 | `theories/FixtureData.v` | GENERATED and gitignored. `gen_fixture_data.sh` writes it. |
+| `fixtures/` | accept and reject certificates for `prp-fp` and `cls-maxqc3`. |
 | `driver/main.ml` | the untrusted driver. |
 | `build.sh` | build, audit, link, and the mutation that proves the audit can fail. |
 
