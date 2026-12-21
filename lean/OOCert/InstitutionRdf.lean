@@ -48,8 +48,8 @@ Read these against the weakest-conditions section of `Institution.lean`.
 
 `rl_entails_gives_entails` connects the institution to `Soundness.lean`: an
 entailment in `Rdf.rl` is an `OOCert.Entails`. **The converse is FALSE, and it is
-refuted rather than merely unclaimed.** `OOCert.Model` carries four conditions
-(`int`, `int2`, `uni`, `oneOf`) stated over `Chain G`, the RDF list read off the
+refuted rather than merely unclaimed.** `OOCert.Model` carries five conditions
+(`int`, `int2`, `uni`, `oneOf`, `spo2`) stated over `Chain G`, the RDF list read off the
 ASSERTED GRAPH. They are relative to a graph, not to a signature, so they are not
 sentences of this institution and there is nowhere in an institution to put them.
 `OOCert.Entails` therefore quantifies over a SMALLER class of interpretations and
@@ -66,7 +66,8 @@ namespace Rdf
 /-! ## The reserved vocabulary
 
 Exactly the terms `OOCert.Conditions` mentions. `owl:intersectionOf`,
-`owl:unionOf`, `owl:oneOf`, `rdf:first`, `rdf:rest` and `rdf:nil` are NOT here:
+`owl:unionOf`, `owl:oneOf`, `owl:propertyChainAxiom`, `rdf:first`, `rdf:rest`
+and `rdf:nil` are NOT here:
 they occur in `OOCert.Model`'s list fields and in no field of `Conditions`, and
 this institution's models are `Conditions` only. Adding them would constrain
 morphisms that nothing here needs constrained.
@@ -342,7 +343,7 @@ def rl : Institution where
 
 `Soundness.lean` is stated over `OOCert.Entails`, which quantifies over
 `OOCert.Model I G`. That is a `Conditions` interpretation which additionally
-satisfies `G` and the four list-constructor conditions. So an `Rdf.rl`
+satisfies `G` and the five list conditions. So an `Rdf.rl`
 entailment, which quantifies over MORE interpretations, is the stronger
 statement and gives an `OOCert.Entails`. -/
 

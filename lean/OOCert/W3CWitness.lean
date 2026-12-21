@@ -752,10 +752,10 @@ theorem live_w3c : W3C live liveIP where
   avf_typ := live_avf_typ
   onp_typ := live_onp_typ
 
-/-- **A `W3CModel` of `avfPremises`.** The three list fields are vacuous
-because `avfPremises` carries no `owl:intersectionOf`, `owl:unionOf` or
-`owl:oneOf` triple; the model says nothing about those rows and does not pretend
-to. -/
+/-- **A `W3CModel` of `avfPremises`.** The four list fields are vacuous
+because `avfPremises` carries no `owl:intersectionOf`, `owl:unionOf`,
+`owl:oneOf` or `owl:propertyChainAxiom` triple; the model says nothing about
+those rows and does not pretend to. -/
 theorem live_is_a_w3c_model : W3CModel live liveIP avfPremises where
   conds := live_w3c
   facts := live_facts
@@ -763,6 +763,8 @@ theorem live_is_a_w3c_model : W3CModel live liveIP avfPremises where
     absurd hc (not_mem_pred avfPremises V.intersectionOf (by decide) c l)
   uni_eq := fun c l _ hc => absurd hc (not_mem_pred avfPremises V.unionOf (by decide) c l)
   oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred avfPremises V.oneOf (by decide) c l)
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred avfPremises V.propertyChainAxiom (by decide) p l)
 
 /-! ## Non-vacuity, compiled into the build
 
@@ -1278,6 +1280,9 @@ theorem empty_herbrand_is_a_w3c_model : W3CModel (herbrand []) (fun _ => False) 
   int_eq := by intro c l _ hc; exact absurd hc (not_mem_pred [] V.intersectionOf (by simp) c l)
   uni_eq := by intro c l _ hc; exact absurd hc (not_mem_pred [] V.unionOf (by simp) c l)
   oneOf_eq := by intro c l _ hc; exact absurd hc (not_mem_pred [] V.oneOf (by simp) c l)
+  chain_fwd := by
+    intro p l _ hc
+    exact absurd hc (not_mem_pred [] V.propertyChainAxiom (by simp) p l)
 
 /-- **`W3CEntails` is not trivial**, so `certificate_w3c_sound` is not a theorem
 about a relation that holds of everything. This is obligation (2) of
@@ -1404,6 +1409,8 @@ theorem oo_witness_is_a_w3c_model :
         · show (⟨tB, V.type, tE⟩ : Triple) ∈ ooWitness
           decide
         · cases hm
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred ooPremises V.propertyChainAxiom (by decide) p l)
 
 /-- **`cls-oo` stops at the members, over the `W3CModel` class.** The same
 statement as `an_unlisted_individual_is_not_entailed` with `W3CEntails` for
@@ -1471,6 +1478,8 @@ theorem int_witness_is_a_w3c_model :
         ⟨x, V.type, tM2⟩ (hall tM2 (by simp)) ⟨rfl, rfl, rfl, rfl, rfl⟩
   uni_eq := fun c l _ hc => absurd hc (not_mem_pred intPremises V.unionOf (by decide) c l)
   oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred intPremises V.oneOf (by decide) c l)
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred intPremises V.propertyChainAxiom (by decide) p l)
 
 /-- **`cls-int1` still needs every member, over the `W3CModel` class.**
 The same statement as `membership_in_one_member_does_not_give_the_intersection`
@@ -1479,6 +1488,126 @@ theorem membership_in_one_member_is_not_w3c_enough :
     ¬ W3CEntails intPremises ⟨tv, V.type, tK⟩ := fun h =>
   absurd (h (herbrand intWitness) (fun _ => False) int_witness_is_a_w3c_model)
     (by decide : (⟨tv, V.type, tK⟩ : Triple) ∉ intWitness)
+
+/-! ### The two property-chain non-entailments, on the graphs they already had
+
+`without_the_chain_axiom_the_pair_is_not_entailed` and
+`one_link_of_the_chain_is_not_the_chain` are the two negatives `Witness.lean`
+states about `prp-spo2`. Both transfer the way the two above do. Neither witness
+graph types anything as an `rdfs:Class`, so `sc_bwd` is vacuous; `IP` is empty,
+so the other three backward fields are vacuous too; and no triple of either
+graph has a predicate any forward field of `W3C` reads.
+
+`chain_fwd` is the one field that is not vacuous, and only in the second graph.
+`spoWitness` is closed under its one chain, which is `spo_witness_chain`, and
+that lemma is stated over `Chain spoPremises`, the same list reading
+`W3CModel.chain_fwd` quantifies over. -/
+
+/-- **The chain graph without its axiom is a `W3CModel` of itself.** Every field
+is vacuous: the list is still there, and nothing says what it is a chain of. -/
+theorem spo_without_axiom_is_a_w3c_model :
+    W3CModel (herbrand spoWithoutAxiom) (fun _ => False) spoWithoutAxiom where
+  conds :=
+    { sc_fwd := fun a b h => absurd h (not_mem_pred spoWithoutAxiom V.subClassOf (by decide) a b)
+      sc_bwd := fun a _ ha => absurd ha (not_typed spoWithoutAxiom V.Class (by decide) a)
+      sp_fwd := fun a b h =>
+        absurd h (not_mem_pred spoWithoutAxiom V.subPropertyOf (by decide) a b)
+      sp_bwd := fun _ _ h => absurd h (fun x => x)
+      dom_fwd := fun p c h => absurd h (not_mem_pred spoWithoutAxiom V.domain (by decide) p c)
+      dom_bwd := fun _ _ h => absurd h (fun x => x)
+      rng_fwd := fun p c h => absurd h (not_mem_pred spoWithoutAxiom V.range (by decide) p c)
+      rng_bwd := fun _ _ h => absurd h (fun x => x)
+      eqc_fwd := fun a b h =>
+        absurd h (not_mem_pred spoWithoutAxiom V.equivalentClass (by decide) a b)
+      eqp_fwd := fun a b h =>
+        absurd h (not_mem_pred spoWithoutAxiom V.equivalentProperty (by decide) a b)
+      same_fwd := fun a b h => absurd h (not_mem_pred spoWithoutAxiom V.sameAs (by decide) a b)
+      inv_fwd := fun p q h => absurd h (not_mem_pred spoWithoutAxiom V.inverseOf (by decide) p q)
+      sym_fwd := fun p h =>
+        absurd h (not_typed spoWithoutAxiom V.symmetricProperty (by decide) p)
+      trp_fwd := fun p h =>
+        absurd h (not_typed spoWithoutAxiom V.transitiveProperty (by decide) p)
+      svf_eq := fun z c _ h =>
+        absurd h (not_mem_pred spoWithoutAxiom V.someValuesFrom (by decide) z c)
+      avf_eq := fun z c _ h =>
+        absurd h (not_mem_pred spoWithoutAxiom V.allValuesFrom (by decide) z c)
+      hv_eq := fun z a _ h => absurd h (not_mem_pred spoWithoutAxiom V.hasValue (by decide) z a)
+      restr_IC := fun x h => absurd h (not_typed spoWithoutAxiom V.Restriction (by decide) x)
+      svf_typ := fun z c h =>
+        absurd h (not_mem_pred spoWithoutAxiom V.someValuesFrom (by decide) z c)
+      avf_typ := fun z c h =>
+        absurd h (not_mem_pred spoWithoutAxiom V.allValuesFrom (by decide) z c)
+      onp_typ := fun z p h =>
+        absurd h (not_mem_pred spoWithoutAxiom V.onProperty (by decide) z p) }
+  facts := fun _ ht => ht
+  int_eq := fun c l _ hc =>
+    absurd hc (not_mem_pred spoWithoutAxiom V.intersectionOf (by decide) c l)
+  uni_eq := fun c l _ hc =>
+    absurd hc (not_mem_pred spoWithoutAxiom V.unionOf (by decide) c l)
+  oneOf_eq := fun c l _ hc =>
+    absurd hc (not_mem_pred spoWithoutAxiom V.oneOf (by decide) c l)
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred spoWithoutAxiom V.propertyChainAxiom (by decide) p l)
+
+/-- **The conclusion of `prp-spo2` is owed to the axiom, over the `W3CModel`
+class.** The same statement as `without_the_chain_axiom_the_pair_is_not_entailed`
+with `W3CEntails` for `Entails`, and the same interpretation discharges it. -/
+theorem without_the_chain_axiom_the_pair_is_not_w3c_entailed :
+    ¬ W3CEntails spoWithoutAxiom ⟨pcA, pcT, pcC⟩ := fun h =>
+  absurd (h (herbrand spoWithoutAxiom) (fun _ => False) spo_without_axiom_is_a_w3c_model)
+    (by decide : (⟨pcA, pcT, pcC⟩ : Triple) ∉ spoWithoutAxiom)
+
+/-- **The chain witness is a `W3CModel`.** `chain_fwd` is earned here rather
+than dodged: the graph has a chain axiom, both links of one path, and the pair
+the path forces. -/
+theorem spo_witness_is_a_w3c_model :
+    W3CModel (herbrand spoWitness) (fun _ => False) spoPremises where
+  conds :=
+    { sc_fwd := fun a b h => absurd h (not_mem_pred spoWitness V.subClassOf (by decide) a b)
+      sc_bwd := fun a _ ha => absurd ha (not_typed spoWitness V.Class (by decide) a)
+      sp_fwd := fun a b h =>
+        absurd h (not_mem_pred spoWitness V.subPropertyOf (by decide) a b)
+      sp_bwd := fun _ _ h => absurd h (fun x => x)
+      dom_fwd := fun p c h => absurd h (not_mem_pred spoWitness V.domain (by decide) p c)
+      dom_bwd := fun _ _ h => absurd h (fun x => x)
+      rng_fwd := fun p c h => absurd h (not_mem_pred spoWitness V.range (by decide) p c)
+      rng_bwd := fun _ _ h => absurd h (fun x => x)
+      eqc_fwd := fun a b h =>
+        absurd h (not_mem_pred spoWitness V.equivalentClass (by decide) a b)
+      eqp_fwd := fun a b h =>
+        absurd h (not_mem_pred spoWitness V.equivalentProperty (by decide) a b)
+      same_fwd := fun a b h => absurd h (not_mem_pred spoWitness V.sameAs (by decide) a b)
+      inv_fwd := fun p q h => absurd h (not_mem_pred spoWitness V.inverseOf (by decide) p q)
+      sym_fwd := fun p h =>
+        absurd h (not_typed spoWitness V.symmetricProperty (by decide) p)
+      trp_fwd := fun p h =>
+        absurd h (not_typed spoWitness V.transitiveProperty (by decide) p)
+      svf_eq := fun z c _ h =>
+        absurd h (not_mem_pred spoWitness V.someValuesFrom (by decide) z c)
+      avf_eq := fun z c _ h =>
+        absurd h (not_mem_pred spoWitness V.allValuesFrom (by decide) z c)
+      hv_eq := fun z a _ h => absurd h (not_mem_pred spoWitness V.hasValue (by decide) z a)
+      restr_IC := fun x h => absurd h (not_typed spoWitness V.Restriction (by decide) x)
+      svf_typ := fun z c h =>
+        absurd h (not_mem_pred spoWitness V.someValuesFrom (by decide) z c)
+      avf_typ := fun z c h =>
+        absurd h (not_mem_pred spoWitness V.allValuesFrom (by decide) z c)
+      onp_typ := fun z p h =>
+        absurd h (not_mem_pred spoWitness V.onProperty (by decide) z p) }
+  facts := fun t ht => List.mem_cons_of_mem _ ht
+  int_eq := fun c l _ hc =>
+    absurd hc (not_mem_pred spoPremises V.intersectionOf (by decide) c l)
+  uni_eq := fun c l _ hc => absurd hc (not_mem_pred spoPremises V.unionOf (by decide) c l)
+  oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred spoPremises V.oneOf (by decide) c l)
+  chain_fwd := spo_witness_chain
+
+/-- **`prp-spo2` still needs every link, over the `W3CModel` class.** The same
+statement as `one_link_of_the_chain_is_not_the_chain` with `W3CEntails` for
+`Entails`. -/
+theorem one_link_of_the_chain_is_not_the_w3c_chain :
+    ¬ W3CEntails spoPremises ⟨pcA, pcT, pcB⟩ := fun h =>
+  absurd (h (herbrand spoWitness) (fun _ => False) spo_witness_is_a_w3c_model)
+    (by decide : (⟨pcA, pcT, pcB⟩ : Triple) ∉ spoWitness)
 
 /-! ### And the last of the seven transfers, on a countermodel built for it
 
@@ -1601,7 +1730,8 @@ end SvfD
 
 /-- The denotations. `owl:allValuesFrom`, `owl:hasValue`, `owl:inverseOf`,
 `owl:equivalentClass`, `owl:equivalentProperty`, `owl:SymmetricProperty`,
-`owl:TransitiveProperty` and the three list constructors all fall to `other`,
+`owl:TransitiveProperty`, the three list constructors and
+`owl:propertyChainAxiom` all fall to `other`,
 whose extensions are empty; `svfPremises` mentions none of them and no rule
 consumes their rows here. `live` is the model that exercises them. -/
 def svfTable : List (Term × SvfD) :=
@@ -1787,9 +1917,9 @@ theorem svf_meets_the_w3c_conditions : W3C svfI svfIP where
   avf_typ := svf_avf_typ
   onp_typ := svf_onp_typ
 
-/-- **A `W3CModel` of `svfPremises`.** The three list fields are vacuous because
-`svfPremises` carries no `owl:intersectionOf`, `owl:unionOf` or `owl:oneOf`
-triple. -/
+/-- **A `W3CModel` of `svfPremises`.** The four list fields are vacuous because
+`svfPremises` carries no `owl:intersectionOf`, `owl:unionOf`, `owl:oneOf` or
+`owl:propertyChainAxiom` triple. -/
 theorem svfI_is_a_w3c_model : W3CModel svfI svfIP svfPremises where
   conds := svf_meets_the_w3c_conditions
   facts := svf_facts
@@ -1797,6 +1927,8 @@ theorem svfI_is_a_w3c_model : W3CModel svfI svfIP svfPremises where
     absurd hc (not_mem_pred svfPremises V.intersectionOf (by decide) c l)
   uni_eq := fun c l _ hc => absurd hc (not_mem_pred svfPremises V.unionOf (by decide) c l)
   oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred svfPremises V.oneOf (by decide) c l)
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred svfPremises V.propertyChainAxiom (by decide) p l)
 
 theorem svfI_is_live_raw :
     (svfIext .ty .ex_x .cR = true ∧ svfIext .ty .ex_y .cD = true) ∧
@@ -1915,6 +2047,16 @@ Quot.sound]
 /-- info: 'OOCert.membership_in_one_member_is_not_w3c_enough' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms membership_in_one_member_is_not_w3c_enough
+
+/--
+info: 'OOCert.without_the_chain_axiom_the_pair_is_not_w3c_entailed' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms without_the_chain_axiom_the_pair_is_not_w3c_entailed
+
+/-- info: 'OOCert.one_link_of_the_chain_is_not_the_w3c_chain' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms one_link_of_the_chain_is_not_the_w3c_chain
 
 /-- info: 'OOCert.svfI_is_a_w3c_model' depends on axioms: [propext] -/
 #guard_msgs in

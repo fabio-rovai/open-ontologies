@@ -186,7 +186,7 @@ tab inside a literal, this engine would stop writing certificates instead of wri
   because the single `emit` closure is the only path that pushes a candidate, and it records the
   first derivation of anything not already in the closure, but nothing outside that reading enforces
   it. The reading is shorter than it was: `emit` now computes the conclusion from the rule table for
-  thirty-one of the thirty-five sites, so a site cannot push a triple its rule does not license,
+  thirty-one of the thirty-six sites, so a site cannot push a triple its rule does not license,
   and a site that passed a conclusion and premises that did not correspond is no longer expressible.
   It is still a reading of a loop plus a property test comparing conclusions against the store's
   before and after.
@@ -204,13 +204,13 @@ tab inside a literal, this engine would stop writing certificates instead of wri
   rule renamed on one side and not the other silently stops the corpus test from covering it.
 - **TCB-14 (the premise order matches the rule's arm).** `OOCert.checkStep` pattern-matches the
   premises positionally per rule. **The emitter no longer chooses the order.** Thirty-one of the
-  thirty-five call sites now fire as `Fired::Bound(rule, binding)`: the site supplies the terms and
+  thirty-six call sites now fire as `Fired::Bound(rule, binding)`: the site supplies the terms and
   the premise list AND the conclusion are computed from that rule's row in `BUILTIN_RULES`
   (`src/reason.rs`), which is one table. A site has no order to get wrong.
-  The remaining four are the list rules `cls-int1`, `cls-int2`, `cls-uni` and `cls-oo`, whose
-  premises are a constructor triple plus an RDF list chain as long as the list; the checker matches
-  those with `takeChain` rather than positionally, so they are not a fixed pattern on either side
-  and they keep an explicit premise vector.
+  The remaining five are the list rules `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo` and `prp-spo2`,
+  whose premises are a constructor triple plus an RDF list chain as long as the list; the checker
+  matches those with `takeChain` rather than positionally, so they are not a fixed pattern on either
+  side and they keep an explicit premise vector.
   That leaves one question: is `BUILTIN_RULES` the checker's table? `tests/premise_order_test.rs`
   answers it by parsing the `checkStep` ARMS out of `lean/OOCert/Rules.lean` (the code, not the
   prose table in its docstring), rebuilding each arm's pattern from its premise list, its `x = y` and

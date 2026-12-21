@@ -4,6 +4,58 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **The reasoner now evaluates `prp-spo2` (#504).** The OWL 2 RL rule for
+  `owl:propertyChainAxiom` is now evaluated at `owl-rl` and `owl-rl-ext`.
+  Before this change, the reasoner did not evaluate `prp-spo2`: from
+  `:t owl:propertyChainAxiom ( :r :s )`, `:a :r :b` and `:b :s :c` it
+  concluded nothing, and now it concludes `:a :t :c`. The rule table is now
+  34 of OWL 2 RL's 78 rules.
+
+  In the case of `prp-spo2`, the certificate cites the axiom triple, the list
+  cells and the path, and `oo-cert` checks them. The axiom and its list are
+  read from the asserted triples only. If the chain is empty, then it
+  concludes nothing. If the chain has an inverse property as a member, then
+  it also concludes nothing (see #512). `onto_reason_incremental` hands a
+  store that states a chain to the full reasoner.
+- **The first community skill in `skills/community` is `evidence-receipts`
+  (#500).** This skill was contributed by bayfitt. The purpose of this skill
+  is to verify whether the verification receipts support an outcome for a
+  task and an artifact version. The skill checks whether the receipt's
+  structure is correct according to SHACL. Additionally, it uses a SPARQL
+  query to find the receipts that match the task and version. The results
+  are then classified as verified, failed, conflict, or unverified. The
+  source IDs of the receipts are also reported.
+
+### Security
+
+- **Studio and its agent sidecar now install a vite past
+  GHSA-p4f5-76q4-ffq7** (CVE-2026-140097, rated critical): a vite dev server
+  exposed to the network ran code sent to it in a request.
+  `studio/package-lock.json` moves vite from 7.3.7 to 7.3.8, and
+  `studio/src-tauri/sidecars/agent/package-lock.json` moves vite from 8.3.5
+  to 8.3.8 and rolldown from 1.2.16 to 1.2.18, which holds the vite 8 fix.
+
+### Fixed
+
+- **The `oo-cert` checker now refuses a `cls-int1` step over an empty list
+  (#507).** This step was accepted in the past: from
+  `C owl:intersectionOf rdf:nil` alone it gave `x rdf:type C` for any `x`.
+  OWL 2 RL states the rule for a list with at least one member. The engine
+  never wrote the step because it skips empty lists.
+- **`oo-cert` now accepts the engine's certificate when an `owl:sameAs`
+  names a class in an `owl:intersectionOf` or `owl:unionOf` list (#509).** In
+  the past, with `owl-rl-ext`, the engine's certificate was rejected in that
+  case: a step cited a list cell that `eq-rep-o` had concluded. The list
+  rules `cls-int1`, `cls-int2`, `cls-uni` and `cls-oo` were changed to read
+  lists from the asserted triples only. The closure is the same.
+- **The daemon liveness check now refuses a pid that is not a positive
+  `pid_t` (#510).** This is because the daemon liveness check read a pid
+  greater than `i32::MAX` as a process group, and the cast to `pid_t` gave a
+  negative number. This could result in a pid that cannot exist being read as
+  a live daemon.
+
 ## [2.2.0] - 2026-12-20
 
 ### Added

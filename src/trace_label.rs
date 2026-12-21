@@ -86,7 +86,7 @@
 //!
 //! # What a label does NOT say
 //!
-//! `not_entailed` is bounded by the rule table. The engine evaluates 33 of OWL
+//! `not_entailed` is bounded by the rule table. The engine evaluates 34 of OWL
 //! 2 RL's 78 rules (`reason::RULES_EVALUATED`, counted by
 //! `tests/dlp_boundary_test.rs`), and RDF entailment is open-world, so
 //! `not_entailed` means "not derivable under this table" and never "false".
@@ -103,6 +103,11 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+/// The chained rules whose head fixes no term: `prp-spo2` concludes
+/// `u1 p un+1`, and `p` is whatever property the chain axiom names. Every other
+/// name in `reason::CHAINED_RULES` concludes an `rdf:type` triple.
+const CHAINED_RULES_WITH_A_FREE_HEAD: &[&str] = &["prp-spo2"];
 
 /// `rdf:rest`, in the N-Triples spelling the store uses. The marker that a
 /// step's premises carry the RDF list a chained rule reads: a one-element list
@@ -511,9 +516,9 @@ pub enum RuleClaim {
     /// handed to the checker at all: it is labelled on its conclusion by the
     /// store-level question, and the bad citation is reported here.
     RuleNotInTable,
-    /// A chained rule (`cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`) whose cited
-    /// premises carry no `rdf:rest`, so the RDF list the rule reads is not in
-    /// them. Those rules read their list off the ASSERTED graph, so a one-step
+    /// A chained rule (`cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `prp-spo2`)
+    /// whose cited premises carry no `rdf:rest`, so the RDF list the rule reads
+    /// is not in them. Those rules read their list off the ASSERTED graph, so a one-step
     /// certificate over incomplete premises would be rejected for a reason
     /// that is about the citation and not about the inference. Reported here
     /// rather than as a rejection.
@@ -579,18 +584,23 @@ pub fn rules_whose_head_can_conclude(t: &Spelled, supplied: &[RulePattern]) -> V
                 out.push(r.name.to_string());
             }
         }
-        // The four list rules are not rows of BUILTIN_RULES because their
+        // The five list rules are not rows of BUILTIN_RULES because their
         // premise count is the length of an RDF list, which is data rather than
-        // something the rule fixes. Every one of their heads concludes
-        // an `rdf:type` triple. Read off the rule table in
-        // `lean/OOCert/Rules.lean`, which `OOCert.checkStep` implements:
-        // cls-int1 concludes `x rdf:type c`, cls-int2 `x rdf:type m`, cls-uni
-        // `x rdf:type c`, cls-oo `m rdf:type c`. Four heads, one predicate.
-        // `the_four_chained_rules_all_conclude_a_type_triple` pins this against
-        // CHAINED_RULES so a fifth chained rule cannot be added without either
-        // matching that shape or failing the suite.
-        if t.1 == Kw::Type.iri() {
-            out.extend(CHAINED_RULES.iter().map(|r| r.to_string()));
+        // something the rule fixes. Four of their heads conclude an `rdf:type`
+        // triple. Read off the rule table in `lean/OOCert/Rules.lean`, which
+        // `OOCert.checkStep` implements: cls-int1 concludes `x rdf:type c`,
+        // cls-int2 `x rdf:type m`, cls-uni `x rdf:type c`, cls-oo
+        // `m rdf:type c`. Four heads, one predicate. The fifth, prp-spo2,
+        // concludes `u1 p un+1` for whatever property `p` a chain axiom names,
+        // so like rdfs7 its head can conclude a triple of any shape.
+        // `four_chained_rules_conclude_a_type_triple_and_prp_spo2_any_triple`
+        // pins this against CHAINED_RULES so a sixth chained rule cannot be
+        // added without either matching one of those shapes or failing the
+        // suite.
+        for r in CHAINED_RULES {
+            if CHAINED_RULES_WITH_A_FREE_HEAD.contains(r) || t.1 == Kw::Type.iri() {
+                out.push(r.to_string());
+            }
         }
     } else {
         for r in supplied {
@@ -1249,7 +1259,7 @@ const FAMILIES_MEAN: &str =
      src/reason.rs";
 
 const BOUNDED_BY: &str =
-    "this engine evaluates 33 of OWL 2 RL's 78 rules and RDF entailment is open-world, so \
+    "this engine evaluates 34 of OWL 2 RL's 78 rules and RDF entailment is open-world, so \
      not_entailed means NOT DERIVABLE UNDER THIS TABLE and never false";
 
 fn build_report(

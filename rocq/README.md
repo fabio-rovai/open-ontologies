@@ -91,7 +91,7 @@ disagree, that is a finding and it belongs in a report before it belongs in a pa
 
 ## Scope: what is NOT covered
 
-* **The four non-Horn rules.** `cls-int1`, `cls-int2`, `cls-uni` and `cls-oo` read an RDF
+* **The five non-Horn rules.** `cls-int1`, `cls-int2`, `cls-uni`, `cls-oo` and `prp-spo2` read an RDF
   list off the graph, so their premise count is data rather than fixed by the rule. They
   are outside the Horn family and outside this directory, as they are outside the Lean's
   Horn layer.

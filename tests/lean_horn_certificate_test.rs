@@ -209,10 +209,10 @@ fn the_built_in_rules_are_emitted_as_data() {
     assert_eq!(
         lines.len(),
         31,
-        "thirty-one rows: twenty-nine of the engine's thirty-three rules are Horn rules, and \
+        "thirty-one rows: twenty-nine of the engine's thirty-four rules are Horn rules, and \
          scm-eqc1 and scm-eqp1 each take two rows (eq-trans, eq-rep-s, eq-rep-p and eq-rep-o \
-         joined in #454). Four are not Horn rules and stay as hardcoded arms: cls-int1, \
-         cls-int2, cls-uni and cls-oo all read an RDF list off the graph, so the LIST is a \
+         joined in #454). Five are not Horn rules and stay as hardcoded arms: cls-int1, \
+         cls-int2, cls-uni, cls-oo and prp-spo2 all read an RDF list off the graph, so the LIST is a \
          premise and the premise count is data rather than fixed by the rule. That is the \
          boundary of the Horn family, not a gap in it. If this number changed, say which rule \
          moved and why."

@@ -1,4 +1,4 @@
-import OOCert.Semantics
+import OOCert.Soundness
 
 /-!
 # Witnesses: the semantics has models, and it does not prove everything
@@ -16,7 +16,7 @@ by argument.
 2. **If `Entails` held of everything anyway**, soundness would still say nothing.
    `not_everything_is_entailed` exhibits a triple that is not entailed.
 
-Three later sections do the same job for the conditions the restriction-ordering and the list rules
+Four later sections do the same job for the conditions the restriction-ordering and the list rules
 added, and each is a PAIR: what the rule draws, proved for an arbitrary model, next to something the
 same premises do not give, refuted by a model of them.
 
@@ -28,6 +28,13 @@ same premises do not give, refuted by a model of them.
 | `an_unlisted_individual_is_not_entailed` | and nothing else, because the condition is the "at least" half only |
 | `a_member_of_the_intersection_is_entailed` | `cls-int2` takes an intersection apart |
 | `membership_in_one_member_does_not_give_the_intersection` | and `cls-int1` still needs every member, so the new condition did not swallow the old one |
+| `a_chained_pair_is_entailed` | `prp-spo2` follows a property chain from its first subject to its last object |
+| `one_link_of_the_chain_is_not_the_chain` | and it needs every link: the first one alone does not give a pair of the chained property |
+
+The property-chain section carries two things the other three do not. `the_chain_certificate_is_accepted`
+runs `checkCert` itself on a certificate whose only step is the `prp-spo2` arm, so the arm is known to
+fire and not only to be sound, and `without_the_chain_axiom_the_pair_is_not_entailed` removes the one
+axiom triple and refutes the same conclusion, so what the arm concludes is owed to the axiom it cites.
 
 The `scm-avf2` pair is the one that earns its place. Three of the four restriction-ordering rules
 conclude `c1 subClassOf c2` and that one concludes `c2 subClassOf c1`, so copying the pattern gives
@@ -97,6 +104,7 @@ theorem saturated_is_a_model (G : List Triple) : Model saturated G where
   int2 := by intros; trivial
   uni := fun _ _ _ _ _ _ _ _ _ => trivial
   oneOf := by intros; trivial
+  spo2 := by intros; trivial
 
 /-! ## Herbrand interpretations -/
 
@@ -169,6 +177,9 @@ theorem empty_herbrand_is_a_model : Model (herbrand []) [] where
   int2 := by intro c l _ hc; exact absurd hc (not_mem_pred [] V.intersectionOf (by simp) c l)
   uni := by intro c l _ hc; exact absurd hc (not_mem_pred [] V.unionOf (by simp) c l)
   oneOf := by intro c l _ hc; exact absurd hc (not_mem_pred [] V.oneOf (by simp) c l)
+  spo2 := by
+    intro p l _ hp
+    exact absurd hp (not_mem_pred [] V.propertyChainAxiom (by simp) p l)
 
 /-- Entailment is not trivial.
 
@@ -294,6 +305,9 @@ theorem svf_witness_is_a_model : Model (herbrand svfWitness) svfPremises where
   int2 := by intro c l _ hc; exact absurd hc (not_mem_pred svfPremises V.intersectionOf (by decide) c l)
   uni := by intro c l _ hc; exact absurd hc (not_mem_pred svfPremises V.unionOf (by decide) c l)
   oneOf := by intro c l _ hc; exact absurd hc (not_mem_pred svfPremises V.oneOf (by decide) c l)
+  spo2 := by
+    intro p l _ hp
+    exact absurd hp (not_mem_pred svfPremises V.propertyChainAxiom (by decide) p l)
 
 /-- **The old rule was unsound.** `C ⊑ ∃p.D` together with `x p y` and `y ∈ D` does not entail
 `x ∈ C`. The reasoner derived exactly this until 13 September 2026.
@@ -456,6 +470,9 @@ theorem avf_witness_is_a_model : Model (herbrand avfWitness) avfPremises where
     exact absurd hc (not_mem_pred avfPremises V.intersectionOf (by decide) c l)
   uni := by intro c l _ hc; exact absurd hc (not_mem_pred avfPremises V.unionOf (by decide) c l)
   oneOf := by intro c l _ hc; exact absurd hc (not_mem_pred avfPremises V.oneOf (by decide) c l)
+  spo2 := by
+    intro p l _ hp
+    exact absurd hp (not_mem_pred avfPremises V.propertyChainAxiom (by decide) p l)
 
 /-- **The direction the W3C table gives.** Proved for an arbitrary model, not
 just the witness, so it is the rule and not an accident of this graph. -/
@@ -609,6 +626,9 @@ theorem oo_witness_is_a_model : Model (herbrand ooWitness) ooPremises where
     · rw [List.mem_singleton] at hm
       subst hm
       decide
+  spo2 := by
+    intro p l _ hp
+    exact absurd hp (not_mem_pred ooPremises V.propertyChainAxiom (by decide) p l)
 
 /-- **`cls-oo` earns its conclusion.** Proved for an arbitrary model. -/
 theorem an_enumerated_member_is_entailed : Entails ooPremises ⟨tA, V.type, tE⟩ := by
@@ -769,6 +789,9 @@ theorem int_witness_is_a_model : Model (herbrand intWitness) intPremises where
       exact h2
   uni := by intro c l _ hc; exact absurd hc (not_mem_pred intPremises V.unionOf (by decide) c l)
   oneOf := by intro c l _ hc; exact absurd hc (not_mem_pred intPremises V.oneOf (by decide) c l)
+  spo2 := by
+    intro p l _ hp
+    exact absurd hp (not_mem_pred intPremises V.propertyChainAxiom (by decide) p l)
 
 /-- **`cls-int2` earns its conclusion.** Being a `K` makes `w` an `M1`. -/
 theorem a_member_of_the_intersection_is_entailed : Entails intPremises ⟨tw, V.type, tM1⟩ := by
@@ -797,6 +820,305 @@ theorem membership_in_one_member_does_not_give_the_intersection :
     ¬ Entails intPremises ⟨tv, V.type, tK⟩ := fun h =>
   absurd (h (herbrand intWitness) int_witness_is_a_model)
     (by decide : (⟨tv, V.type, tK⟩ : Triple) ∉ intWitness)
+
+/-! ### `prp-spo2` follows a chain to its end, with the axiom and with every link
+
+`spoPremises` is the ontology of issue #504: `t` has the property chain `r`, `s` as an RDF list, and
+`a r b`, `b s c` are asserted. The engine inferred nothing from it.
+
+Four statements, where the other list sections have two. The certificate the engine now writes for
+this graph is accepted by `checkCert`, so the arm fires. Its conclusion `a t c` is entailed, proved
+for an arbitrary model. Take the one `owl:propertyChainAxiom` triple away and the same conclusion is
+refuted, so the arm is not concluding something the two assertions give anyway. And with the axiom
+in place the first link alone does not give `a t b`, so the condition asks for the whole path. -/
+
+def pcT : Term := "<e:t>"
+def pcR : Term := "<e:r>"
+def pcS : Term := "<e:s>"
+def pcA : Term := "<e:a>"
+def pcB : Term := "<e:b>"
+def pcC : Term := "<e:c>"
+def pcL0 : Term := "_:p0"
+def pcL1 : Term := "_:p1"
+
+/-- The list `(r s)`, `a r b` and `b s c`, and no chain axiom. -/
+def spoWithoutAxiom : List Triple :=
+  [ ⟨pcL0, V.first, pcR⟩, ⟨pcL0, V.rest, pcL1⟩,
+    ⟨pcL1, V.first, pcS⟩, ⟨pcL1, V.rest, V.nil⟩,
+    ⟨pcA, pcR, pcB⟩, ⟨pcB, pcS, pcC⟩ ]
+
+/-- The same six triples under the one that makes the list a chain axiom of `t`. -/
+def spoPremises : List Triple := ⟨pcT, V.propertyChainAxiom, pcL0⟩ :: spoWithoutAxiom
+
+/-- The step the engine writes, in the premise order `Rules.lean` documents: the axiom triple, the
+list chain, then the path. -/
+def spoStep : Step :=
+  { rule := .prpSpo2
+    premises :=
+      [ ⟨pcT, V.propertyChainAxiom, pcL0⟩,
+        ⟨pcL0, V.first, pcR⟩, ⟨pcL0, V.rest, pcL1⟩,
+        ⟨pcL1, V.first, pcS⟩, ⟨pcL1, V.rest, V.nil⟩,
+        ⟨pcA, pcR, pcB⟩, ⟨pcB, pcS, pcC⟩ ]
+    conclusion := ⟨pcA, pcT, pcC⟩ }
+
+/-- `checkCert` on a one-step certificate is `checkStep` with list membership for "asserted" and
+nothing derived. `checkCert` keeps both sets in a `Std.HashSet`, whose hash the kernel cannot
+evaluate, so `decide` cannot run it; this rewrites the two lookups into forms it can. -/
+theorem checkCert_single (G : List Triple) (st : Step) :
+    checkCert G [st] = checkStep (fun t => decide (t ∈ G)) (fun _ => false) st := by
+  have hin : (fun t => (Std.HashSet.ofList G).contains t) = fun t => decide (t ∈ G) := by
+    funext t
+    simp
+  have hd : (fun t => (∅ : Std.HashSet Triple).contains t) = fun _ => false := by
+    funext t
+    simp
+  simp only [checkCert, checkAll, hin, hd, Bool.and_true]
+
+/-- **The arm fires.** `checkCert`, the function `oo-cert` runs, accepts the certificate. -/
+theorem the_chain_certificate_is_accepted : checkCert spoPremises [spoStep] = true := by
+  rw [checkCert_single]
+  decide
+
+/-- What the accepted certificate is worth: `certificate_sound` applied to it. The next theorem
+reaches the same conclusion from the condition directly. -/
+theorem the_chain_certificate_entails_its_conclusion : Entails spoPremises ⟨pcA, pcT, pcC⟩ :=
+  certificate_sound spoPremises [spoStep] the_chain_certificate_is_accepted spoStep (by simp)
+
+/-! Four ways to get the step wrong, each refused. "Asserted" is membership in `spoPremises`, and
+`derived` answers true to every triple there is, so nothing is refused for want of a premise. -/
+
+/-- The two path triples the other way round. -/
+theorem rejects_a_chain_path_in_the_wrong_order :
+    checkStep (fun t => decide (t ∈ spoPremises)) (fun _ => true)
+      { spoStep with premises :=
+          [ ⟨pcT, V.propertyChainAxiom, pcL0⟩,
+            ⟨pcL0, V.first, pcR⟩, ⟨pcL0, V.rest, pcL1⟩,
+            ⟨pcL1, V.first, pcS⟩, ⟨pcL1, V.rest, V.nil⟩,
+            ⟨pcB, pcS, pcC⟩, ⟨pcA, pcR, pcB⟩ ] } = false := by decide
+
+/-- One link short: the path stops after `a r b`. -/
+theorem rejects_a_chain_path_with_a_missing_link :
+    checkStep (fun t => decide (t ∈ spoPremises)) (fun _ => true)
+      { spoStep with premises :=
+          [ ⟨pcT, V.propertyChainAxiom, pcL0⟩,
+            ⟨pcL0, V.first, pcR⟩, ⟨pcL0, V.rest, pcL1⟩,
+            ⟨pcL1, V.first, pcS⟩, ⟨pcL1, V.rest, V.nil⟩,
+            ⟨pcA, pcR, pcB⟩ ] } = false := by decide
+
+/-- The path is the right one and the conclusion names a different end. -/
+theorem rejects_a_chain_path_that_does_not_end_at_the_conclusion :
+    checkStep (fun t => decide (t ∈ spoPremises)) (fun _ => true)
+      { spoStep with conclusion := ⟨pcA, pcT, pcB⟩ } = false := by decide
+
+/-- A one-member list `(s)` that nobody asserted, under which `b s c` alone would be a `t` pair. -/
+theorem rejects_a_chain_that_was_not_asserted :
+    checkStep (fun t => decide (t ∈ spoPremises)) (fun _ => true)
+      { rule := .prpSpo2
+        premises :=
+          [ ⟨pcT, V.propertyChainAxiom, pcL0⟩,
+            ⟨pcL0, V.first, pcS⟩, ⟨pcL0, V.rest, V.nil⟩,
+            ⟨pcB, pcS, pcC⟩ ]
+        conclusion := ⟨pcB, pcT, pcC⟩ } = false := by decide
+
+/-- **`prp-spo2` earns its conclusion.** Proved for an arbitrary model, from the condition and not
+through the checker. -/
+theorem a_chained_pair_is_entailed : Entails spoPremises ⟨pcA, pcT, pcC⟩ := by
+  intro I M
+  have hchain : Chain spoPremises pcL0 [pcR, pcS] := by
+    refine Chain.cons (l' := pcL1) (by simp [spoPremises, spoWithoutAxiom])
+      (by simp [spoPremises, spoWithoutAxiom]) ?_
+    exact Chain.cons (l' := V.nil) (by simp [spoPremises, spoWithoutAxiom])
+      (by simp [spoPremises, spoWithoutAxiom]) Chain.nil
+  have h1 := M.facts ⟨pcA, pcR, pcB⟩ (by simp [spoPremises, spoWithoutAxiom])
+  have h2 := M.facts ⟨pcB, pcS, pcC⟩ (by simp [spoPremises, spoWithoutAxiom])
+  exact M.spo2 pcT pcL0 [pcR, pcS] (by simp [spoPremises]) hchain (by simp) _ _
+    ⟨I.ι pcB, h1, I.ι pcC, h2, rfl⟩
+
+/-- The Herbrand interpretation of the six triples. They use no reserved predicate at all, so every
+condition holds for want of an instance, the chain condition included. -/
+theorem spo_without_axiom_is_a_model : Model (herbrand spoWithoutAxiom) spoWithoutAxiom where
+  conds :=
+    { sc_sub := fun a b hab =>
+        absurd hab (not_mem_pred spoWithoutAxiom V.subClassOf (by decide) a b)
+      sc_trans := fun a b _ hab =>
+        absurd hab (not_mem_pred spoWithoutAxiom V.subClassOf (by decide) a b)
+      sp_sub := fun a b hab =>
+        absurd hab (not_mem_pred spoWithoutAxiom V.subPropertyOf (by decide) a b)
+      sp_trans := fun a b _ hab =>
+        absurd hab (not_mem_pred spoWithoutAxiom V.subPropertyOf (by decide) a b)
+      dom := fun p c hpc => absurd hpc (not_mem_pred spoWithoutAxiom V.domain (by decide) p c)
+      rng := fun p c hpc => absurd hpc (not_mem_pred spoWithoutAxiom V.range (by decide) p c)
+      trp := fun p hp => absurd hp (not_typed spoWithoutAxiom V.transitiveProperty (by decide) p)
+      symp := fun p hp => absurd hp (not_typed spoWithoutAxiom V.symmetricProperty (by decide) p)
+      inv := fun p q hpq => absurd hpq (not_mem_pred spoWithoutAxiom V.inverseOf (by decide) p q)
+      same := fun a b hab => absurd hab (not_mem_pred spoWithoutAxiom V.sameAs (by decide) a b)
+      eqc := fun a b hab =>
+        absurd hab (not_mem_pred spoWithoutAxiom V.equivalentClass (by decide) a b)
+      eqp := fun a b hab =>
+        absurd hab (not_mem_pred spoWithoutAxiom V.equivalentProperty (by decide) a b)
+      svf := fun r p _ hop =>
+        absurd hop (not_mem_pred spoWithoutAxiom V.onProperty (by decide) r p)
+      avf := fun r p _ hop =>
+        absurd hop (not_mem_pred spoWithoutAxiom V.onProperty (by decide) r p)
+      hv := fun r p _ hop =>
+        absurd hop (not_mem_pred spoWithoutAxiom V.onProperty (by decide) r p)
+      svf_sc := fun c1 _ _ y1 _ hsv =>
+        absurd hsv (not_mem_pred spoWithoutAxiom V.someValuesFrom (by decide) c1 y1)
+      svf_sp := fun c1 _ _ _ y hsv =>
+        absurd hsv (not_mem_pred spoWithoutAxiom V.someValuesFrom (by decide) c1 y)
+      avf_sc := fun c1 _ _ y1 _ hav =>
+        absurd hav (not_mem_pred spoWithoutAxiom V.allValuesFrom (by decide) c1 y1)
+      avf_sp := fun c1 _ _ _ y hav =>
+        absurd hav (not_mem_pred spoWithoutAxiom V.allValuesFrom (by decide) c1 y)
+      dom_sc := fun p c1 _ hd =>
+        absurd hd (not_mem_pred spoWithoutAxiom V.domain (by decide) p c1)
+      dom_sp := fun _ p2 c hd =>
+        absurd hd (not_mem_pred spoWithoutAxiom V.domain (by decide) p2 c)
+      rng_sc := fun p c1 _ hr =>
+        absurd hr (not_mem_pred spoWithoutAxiom V.range (by decide) p c1)
+      rng_sp := fun _ p2 c hr =>
+        absurd hr (not_mem_pred spoWithoutAxiom V.range (by decide) p2 c) }
+  facts := fun _ ht => ht
+  int := by
+    intro c l _ hc
+    exact absurd hc (not_mem_pred spoWithoutAxiom V.intersectionOf (by decide) c l)
+  int2 := by
+    intro c l _ hc
+    exact absurd hc (not_mem_pred spoWithoutAxiom V.intersectionOf (by decide) c l)
+  uni := by
+    intro c l _ hc
+    exact absurd hc (not_mem_pred spoWithoutAxiom V.unionOf (by decide) c l)
+  oneOf := by
+    intro c l _ hc
+    exact absurd hc (not_mem_pred spoWithoutAxiom V.oneOf (by decide) c l)
+  spo2 := by
+    intro p l _ hp
+    exact absurd hp (not_mem_pred spoWithoutAxiom V.propertyChainAxiom (by decide) p l)
+
+/-- **And the conclusion is owed to the axiom.** The list, `a r b` and `b s c` are all still there;
+only `t owl:propertyChainAxiom l` is gone, and `a t c` no longer follows. So the step
+`the_chain_certificate_is_accepted` accepts is not one the two assertions would license alone.
+
+This transfers to the `W3CModel` class with the same interpretation, as
+`W3CWitness.lean`'s `without_the_chain_axiom_the_pair_is_not_w3c_entailed`. -/
+theorem without_the_chain_axiom_the_pair_is_not_entailed :
+    ¬ Entails spoWithoutAxiom ⟨pcA, pcT, pcC⟩ := fun h =>
+  absurd (h (herbrand spoWithoutAxiom) spo_without_axiom_is_a_model)
+    (by decide : (⟨pcA, pcT, pcC⟩ : Triple) ∉ spoWithoutAxiom)
+
+/-- The premises plus the one pair `prp-spo2` draws, and nothing else. In particular no `a t b`. -/
+def spoWitness : List Triple := ⟨pcA, pcT, pcC⟩ :: spoPremises
+
+private theorem spo_l0_first : ∀ t ∈ spoPremises, t.s = pcL0 → t.p = V.first → t.o = pcR := by
+  decide
+private theorem spo_l0_rest : ∀ t ∈ spoPremises, t.s = pcL0 → t.p = V.rest → t.o = pcL1 := by
+  decide
+private theorem spo_l1_first : ∀ t ∈ spoPremises, t.s = pcL1 → t.p = V.first → t.o = pcS := by
+  decide
+private theorem spo_l1_rest : ∀ t ∈ spoPremises, t.s = pcL1 → t.p = V.rest → t.o = V.nil := by
+  decide
+private theorem spo_no_nil_subject : ∀ t ∈ spoPremises, t.s ≠ V.nil := by decide
+/-- Not `private`: `W3CWitness.lean` reads it to transfer `one_link_of_the_chain_is_not_the_chain`
+to the `W3CModel` class. -/
+theorem spo_only_axiom :
+    ∀ t ∈ spoPremises, t.p = V.propertyChainAxiom → t.s = pcT ∧ t.o = pcL0 := by decide
+
+private theorem spo_chain_nil : ∀ ms, Chain spoPremises V.nil ms → ms = [] := by
+  intro ms h
+  rcases chain_inv h with ⟨_, rfl⟩ | ⟨_, _, _, _, h1, _, _⟩
+  · rfl
+  · exact absurd rfl (spo_no_nil_subject _ h1)
+
+private theorem spo_chain_l1 : ∀ ms, Chain spoPremises pcL1 ms → ms = [pcS] := by
+  intro ms h
+  rcases chain_inv h with ⟨hn, _⟩ | ⟨m, l', ms', rfl, h1, h2, hr⟩
+  · exact absurd hn (by decide)
+  · have hm : m = pcS := spo_l1_first _ h1 rfl rfl
+    have hl : l' = V.nil := spo_l1_rest _ h2 rfl rfl
+    subst hm; subst hl
+    rw [spo_chain_nil _ hr]
+
+/-- Not `private`, for the same reason as `spo_only_axiom`. -/
+theorem spo_chain_l0 : ∀ ms, Chain spoPremises pcL0 ms → ms = [pcR, pcS] := by
+  intro ms h
+  rcases chain_inv h with ⟨hn, _⟩ | ⟨m, l', ms', rfl, h1, h2, hr⟩
+  · exact absurd hn (by decide)
+  · have hm : m = pcR := spo_l0_first _ h1 rfl rfl
+    have hl : l' = pcL1 := spo_l0_rest _ h2 rfl rfl
+    subst hm; subst hl
+    rw [spo_chain_l1 _ hr]
+
+/-- Every `r` step followed by an `s` step in this graph already has its `t` pair, so the chain
+condition holds, and it holds at a real instance. Not `private`, for the same reason as
+`spo_only_axiom`. -/
+theorem spo_path_closed : ∀ t ∈ spoWitness, ∀ u ∈ spoWitness,
+    (t.p = pcR ∧ u.p = pcS ∧ u.s = t.o) → (⟨t.s, pcT, u.o⟩ : Triple) ∈ spoWitness := by decide
+
+/-- The chain condition for `herbrand spoWitness`, stated once because the `Model` here and the
+`W3CModel` in `W3CWitness.lean` both read it. -/
+theorem spo_witness_chain : ∀ p l ps, (⟨p, V.propertyChainAxiom, l⟩ : Triple) ∈ spoPremises →
+    Chain spoPremises l ps → ps ≠ [] →
+    ∀ x y, (herbrand spoWitness).path ps x y →
+      (herbrand spoWitness).iext ((herbrand spoWitness).ι p) x y := by
+  intro p l ps hp hchain _ x y hpath
+  obtain ⟨rfl, rfl⟩ := spo_only_axiom _ hp rfl
+  have hps := spo_chain_l0 ps hchain
+  subst hps
+  obtain ⟨z, h1, z', h2, rfl⟩ := hpath
+  exact spo_path_closed ⟨x, pcR, z⟩ h1 ⟨z, pcS, z'⟩ h2 ⟨rfl, rfl, rfl⟩
+
+theorem spo_witness_is_a_model : Model (herbrand spoWitness) spoPremises where
+  conds :=
+    { sc_sub := fun a b hab => absurd hab (not_mem_pred spoWitness V.subClassOf (by decide) a b)
+      sc_trans := fun a b _ hab =>
+        absurd hab (not_mem_pred spoWitness V.subClassOf (by decide) a b)
+      sp_sub := fun a b hab => absurd hab (not_mem_pred spoWitness V.subPropertyOf (by decide) a b)
+      sp_trans := fun a b _ hab =>
+        absurd hab (not_mem_pred spoWitness V.subPropertyOf (by decide) a b)
+      dom := fun p c hpc => absurd hpc (not_mem_pred spoWitness V.domain (by decide) p c)
+      rng := fun p c hpc => absurd hpc (not_mem_pred spoWitness V.range (by decide) p c)
+      trp := fun p hp => absurd hp (not_typed spoWitness V.transitiveProperty (by decide) p)
+      symp := fun p hp => absurd hp (not_typed spoWitness V.symmetricProperty (by decide) p)
+      inv := fun p q hpq => absurd hpq (not_mem_pred spoWitness V.inverseOf (by decide) p q)
+      same := fun a b hab => absurd hab (not_mem_pred spoWitness V.sameAs (by decide) a b)
+      eqc := fun a b hab => absurd hab (not_mem_pred spoWitness V.equivalentClass (by decide) a b)
+      eqp := fun a b hab =>
+        absurd hab (not_mem_pred spoWitness V.equivalentProperty (by decide) a b)
+      svf := fun r p _ hop => absurd hop (not_mem_pred spoWitness V.onProperty (by decide) r p)
+      avf := fun r p _ hop => absurd hop (not_mem_pred spoWitness V.onProperty (by decide) r p)
+      hv := fun r p _ hop => absurd hop (not_mem_pred spoWitness V.onProperty (by decide) r p)
+      svf_sc := fun c1 _ _ y1 _ hsv =>
+        absurd hsv (not_mem_pred spoWitness V.someValuesFrom (by decide) c1 y1)
+      svf_sp := fun c1 _ _ _ y hsv =>
+        absurd hsv (not_mem_pred spoWitness V.someValuesFrom (by decide) c1 y)
+      avf_sc := fun c1 _ _ y1 _ hav =>
+        absurd hav (not_mem_pred spoWitness V.allValuesFrom (by decide) c1 y1)
+      avf_sp := fun c1 _ _ _ y hav =>
+        absurd hav (not_mem_pred spoWitness V.allValuesFrom (by decide) c1 y)
+      dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred spoWitness V.domain (by decide) p c1)
+      dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred spoWitness V.domain (by decide) p2 c)
+      rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred spoWitness V.range (by decide) p c1)
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred spoWitness V.range (by decide) p2 c) }
+  facts := fun t ht => List.mem_cons_of_mem _ ht
+  int := by
+    intro c l _ hc
+    exact absurd hc (not_mem_pred spoPremises V.intersectionOf (by decide) c l)
+  int2 := by
+    intro c l _ hc
+    exact absurd hc (not_mem_pred spoPremises V.intersectionOf (by decide) c l)
+  uni := by intro c l _ hc; exact absurd hc (not_mem_pred spoPremises V.unionOf (by decide) c l)
+  oneOf := by intro c l _ hc; exact absurd hc (not_mem_pred spoPremises V.oneOf (by decide) c l)
+  spo2 := spo_witness_chain
+
+/-- **And it needs every link.** `a r b` is the first step of the chain and no model has to make it
+a `t` pair, so the condition asks for the whole path and not for a prefix of it.
+
+This transfers to the `W3CModel` class with `spoWitness` unchanged, as
+`one_link_of_the_chain_is_not_the_w3c_chain`. -/
+theorem one_link_of_the_chain_is_not_the_chain :
+    ¬ Entails spoPremises ⟨pcA, pcT, pcB⟩ := fun h =>
+  absurd (h (herbrand spoWitness) spo_witness_is_a_model)
+    (by decide : (⟨pcA, pcT, pcB⟩ : Triple) ∉ spoWitness)
 
 /-! Axioms, pinned. A `sorry` here would quietly restore the vacuity objection this file exists to
 close, which is exactly the kind of silent hole the project refuses elsewhere. These lists are
@@ -843,6 +1165,50 @@ info: 'OOCert.membership_in_one_member_does_not_give_the_intersection' depends o
 -/
 #guard_msgs in
 #print axioms membership_in_one_member_does_not_give_the_intersection
+
+/-! The property-chain section. The acceptance runs the checker over a `HashSet`, whose lemmas
+carry the full list; the four refusals and the three statements about entailment do not. -/
+/--
+info: 'OOCert.the_chain_certificate_is_accepted' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms the_chain_certificate_is_accepted
+
+/--
+info: 'OOCert.the_chain_certificate_entails_its_conclusion' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms the_chain_certificate_entails_its_conclusion
+
+/-- info: 'OOCert.rejects_a_chain_path_in_the_wrong_order' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_chain_path_in_the_wrong_order
+
+/-- info: 'OOCert.rejects_a_chain_path_with_a_missing_link' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_chain_path_with_a_missing_link
+
+/--
+info: 'OOCert.rejects_a_chain_path_that_does_not_end_at_the_conclusion' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms rejects_a_chain_path_that_does_not_end_at_the_conclusion
+
+/-- info: 'OOCert.rejects_a_chain_that_was_not_asserted' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_chain_that_was_not_asserted
+
+/-- info: 'OOCert.a_chained_pair_is_entailed' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms a_chained_pair_is_entailed
+
+/-- info: 'OOCert.without_the_chain_axiom_the_pair_is_not_entailed' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms without_the_chain_axiom_the_pair_is_not_entailed
+
+/-- info: 'OOCert.one_link_of_the_chain_is_not_the_chain' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms one_link_of_the_chain_is_not_the_chain
 
 
 /-! ### Axiom pins for the hand-written theorems above

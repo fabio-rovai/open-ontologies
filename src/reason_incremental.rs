@@ -47,6 +47,14 @@ const IDENTITY_IS_NOT_INCREMENTAL: &str =
     "owl:sameAs carries every statement about one name across to the other (eq-rep-s, \
      eq-rep-p, eq-rep-o), which this incremental path does not evaluate, so the closure \
      must be recomputed with onto_reason";
+const OWL_PROPERTY_CHAIN_AXIOM: &str = "<http://www.w3.org/2002/07/owl#propertyChainAxiom>";
+
+/// Why a property chain is not incremental here (#504). The full reasoner
+/// evaluates prp-spo2; this path does not, so it hands both cases over rather
+/// than computing a different closure from the full one.
+const CHAIN_IS_NOT_INCREMENTAL: &str =
+    "owl:propertyChainAxiom joins a path of several links into one pair (prp-spo2), which \
+     this incremental path does not evaluate, so the closure must be recomputed with onto_reason";
 const OWL_INVERSE_FUNCTIONAL: &str = "<http://www.w3.org/2002/07/owl#InverseFunctionalProperty>";
 const OWL_INVERSE: &str = "<http://www.w3.org/2002/07/owl#inverseOf>";
 
@@ -299,6 +307,9 @@ impl IncrementalReasoner {
             if p == OWL_SAME_AS_IRI {
                 return Err(format!("the delta states an identity: {IDENTITY_IS_NOT_INCREMENTAL}"));
             }
+            if p == OWL_PROPERTY_CHAIN_AXIOM {
+                return Err(format!("the delta states a property chain: {CHAIN_IS_NOT_INCREMENTAL}"));
+            }
             if SCHEMA_PREDICATES.contains(&p.as_str()) {
                 return Err(format!(
                     "{p} is a schema axiom: it changes what the existing store entails, \
@@ -395,11 +406,20 @@ impl IncrementalReasoner {
                 .sparql_select_union(&format!("ASK {{ ?s {OWL_SAME_AS_IRI} ?o }}"))?
                 .contains("true"))
         };
+        let chain_in_store = || -> anyhow::Result<bool> {
+            Ok(graph
+                .sparql_select_union(&format!("ASK {{ ?s {OWL_PROPERTY_CHAIN_AXIOM} ?o }}"))?
+                .contains("true"))
+        };
         let refusal = match Self::applies_to(delta) {
             Err(reason) => Some(reason),
             Ok(()) if identity_in_store()? => Some(format!(
                 "the store states an identity, so a new statement about either name holds of \
                  the other: {IDENTITY_IS_NOT_INCREMENTAL}"
+            )),
+            Ok(()) if chain_in_store()? => Some(format!(
+                "the store states a property chain, so a new link can complete a path it \
+                 follows: {CHAIN_IS_NOT_INCREMENTAL}"
             )),
             Ok(()) => None,
         };

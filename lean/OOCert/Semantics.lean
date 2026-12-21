@@ -44,8 +44,9 @@ Direct Semantics has no `rdfs:subClassOf` triples at all. Do not reinstate it
 without a formalisation of that translation.
 
 The list constructors are the exception to "conditions on the interpretation
-alone". `owl:intersectionOf`, `owl:unionOf` and `owl:oneOf` point at an RDF
-list, and `Model` reads that list off the ASSERTED GRAPH, through `Chain`.
+alone". `owl:intersectionOf`, `owl:unionOf`, `owl:oneOf` and
+`owl:propertyChainAxiom` point at an RDF list, and `Model` reads that list off
+the ASSERTED GRAPH, through `Chain`.
 
 **The reason once given for that is false and is replaced here.** The W3C tables
 do NOT read the list off the graph. RDF-Based Semantics defines "`s` sequence of
@@ -60,8 +61,8 @@ The real justification is that the error runs in the safe direction. Any model
 of `G` satisfies `G`'s own `rdf:first` and `rdf:rest` triples, so every `Chain G`
 list is a semantic sequence, while a semantic sequence assembled from pairs the
 graph never asserts is not a `Chain G` list. `Chain` therefore fires on strictly
-fewer lists, the conditions stated over it are WEAKER than Tables 5.4 and 5.5,
-the model class is larger, and entailment still transfers outward. What does not
+fewer lists, the conditions stated over it are WEAKER than Tables 5.4, 5.5 and
+5.11, the model class is larger, and entailment still transfers outward. What does not
 follow is the converse, and `W3CModel` records that gap at its list fields
 rather than closing it: no rule in this checker consumes `rdf:first` or
 `rdf:rest` semantically, so nothing here needs a sequence relation.
@@ -127,8 +128,8 @@ restates it over `W3CModel`. The state of each is recorded at the theorem itself
 as well as here, because a summary that lives in one file is a summary that goes
 stale, and this one did.
 
-Nine statements in this repository are a `¬ Entails` or a `¬ Unsat`. ALL NINE are
-now restated over `W3CModel`. Four of them transferred with their existing
+Eleven statements in this repository are a `¬ Entails` or a `¬ Unsat`. ALL ELEVEN
+are now restated over `W3CModel`. Six of them transferred with their existing
 witness graph unchanged; four needed a finite structure built for them; one is a
 lemma and follows by unfolding.
 
@@ -138,6 +139,8 @@ lemma and follows by unfolding.
 | `the_natural_avf2_direction_is_not_entailed` | yes | `the_natural_avf2_direction_is_not_w3c_entailed`, on `live` |
 | `an_unlisted_individual_is_not_entailed` | yes | `an_unlisted_individual_is_not_w3c_entailed`, same witness graph |
 | `membership_in_one_member_does_not_give_the_intersection` | yes | `membership_in_one_member_is_not_w3c_enough`, same witness graph |
+| `without_the_chain_axiom_the_pair_is_not_entailed` | yes | `without_the_chain_axiom_the_pair_is_not_w3c_entailed`, same witness graph |
+| `one_link_of_the_chain_is_not_the_chain` | yes | `one_link_of_the_chain_is_not_the_w3c_chain`, same witness graph |
 | `mix_not_absolutely_entailed` | yes | `mix_not_absolutely_w3c_entailed`, in `Mixed.lean`, same witness graph |
 | `the_old_svf_derivation_is_not_entailed` | yes | `the_old_svf_derivation_is_not_w3c_entailed`, on `svfI` |
 | `feed_is_not_refuted` | yes | `feed_is_not_w3c_refuted`, on `refI false`, and it is `¬ W3CUnsat`, which is STRONGER than `¬ Unsat` rather than weaker |
@@ -210,6 +213,11 @@ vocabulary is in `Triple.lean` and this belongs beside it; it is here because
 `cls-oo` is the only rule that mentions it and the condition for that rule is
 three lines below. -/
 def oneOf : Term := "<http://www.w3.org/2002/07/owl#oneOf>"
+
+/-- `owl:propertyChainAxiom`, which `prp-spo2` reads. Here for the reason
+`oneOf` is: one rule mentions it and that rule's condition is a field of
+`Model` below. -/
+def propertyChainAxiom : Term := "<http://www.w3.org/2002/07/owl#propertyChainAxiom>"
 end V
 
 structure Interp where
@@ -228,6 +236,19 @@ def sc (a b : I.D) : Prop := I.iext (I.ι V.subClassOf) a b
 def sp (a b : I.D) : Prop := I.iext (I.ι V.subPropertyOf) a b
 /-- A triple holds when its predicate's extension contains the pair. -/
 def sat (t : Triple) : Prop := I.iext (I.ι t.p) (I.ι t.s) (I.ι t.o)
+
+/-- A path from `x` to `y` along the properties the terms `ps` denote, one step
+per term and in their order. Along no property the two ends are the same
+element; along `q :: qs` some `z` is reached from `x` by `q`, and a path along
+`qs` leads from `z` to `y`.
+
+This is the antecedent of RBS Table 5.11's condition for a property chain,
+"( y₀ , y₁ ) ∈ IEXT(p₁) and … and ( yₙ₋₁ , yₙ ) ∈ IEXT(pₙ)", with `x` for `y₀`,
+`y` for `yₙ` and the `yᵢ` between them as the existential witnesses. `prp-spo2`
+is the only rule that reads it. -/
+def path : List Term → I.D → I.D → Prop
+  | [], x, y => x = y
+  | q :: qs, x, y => ∃ z, I.iext (I.ι q) x z ∧ path qs z y
 
 end Interp
 
@@ -453,6 +474,31 @@ structure Model (I : Interp) (G : List Triple) : Prop where
   it either. -/
   oneOf : ∀ c l ms, (⟨c, V.oneOf, l⟩ : Triple) ∈ G → Chain G l ms →
     ∀ m ∈ ms, I.cext (I.ι c) (I.ι m)
+  /-- **prp-spo2.** A path along the members of a property chain is a pair of
+  the property the chain is an axiom of.
+
+  OWL 2 Profiles, Table 5, verbatim: if `T(?p, owl:propertyChainAxiom, ?x)`,
+  `LIST[?x, ?p1, ..., ?pn]`, `T(?u1, ?p1, ?u2)`, `T(?u2, ?p2, ?u3)`, `...`,
+  `T(?un, ?pn, ?un+1)` then `T(?u1, ?p, ?un+1)`.
+
+  RDF-Based Semantics Table 5.11, verbatim: "if s sequence of p₁ , … , pₙ ∈ IR
+  then ( p , s ) ∈ IEXT(I(owl:propertyChainAxiom)) iff p ∈ IP ,
+  p₁ , … , pₙ ∈ IP , ∀ y₀ , … , yₙ : ( y₀ , y₁ ) ∈ IEXT(p₁) and … and
+  ( yₙ₋₁ , yₙ ) ∈ IEXT(pₙ) implies ( y₀ , yₙ ) ∈ IEXT(p)". This field is the
+  left-to-right half of that `iff` and less than all of it: the two `IP`
+  conjuncts are not asked for, the list is a `Chain G` list, and the list has a
+  member. The right-to-left half would put an `owl:propertyChainAxiom` triple
+  into every model in which the inclusion happens to hold, and no rule here
+  concludes one.
+
+  The `ps ≠ []` guard is deliberate. At `n = 0` the cell reads
+  "∀ y₀ : ( y₀ , y₀ ) ∈ IEXT(p)", which makes `p` reflexive on the whole
+  universe. No rule consumes that: `prp-spo2` over `rdf:nil` has no premise to
+  name its subject, the engine concludes nothing from an empty chain, and
+  `checkStep` refuses the step. Leaving the case out is the weaker assumption,
+  so more interpretations are models, which is the safe direction. -/
+  spo2 : ∀ p l ps, (⟨p, V.propertyChainAxiom, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
+    ∀ x y, I.path ps x y → I.iext (I.ι p) x y
 
 /-- Entailment relative to an arbitrary class of interpretations. The soundness
 proof never needs more than "every interpretation in this class models `G`", so

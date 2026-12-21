@@ -250,6 +250,7 @@ theorem two_conforming : Conforming two where
   int_fwd := fun z s _ h => absurd h (two_rim_empty z s)
   uni_fwd := fun z s _ h => absurd h (two_rim_empty z s)
   oneOf_fwd := fun z s _ h => absurd h (two_rim_empty z s)
+  chain_fwd := fun p s _ h => absurd h (two_rim_empty p s)
 
 /-! ## How much of it is alive
 
@@ -322,10 +323,11 @@ theorem two_dead_fields :
     (∀ z p, ¬ two.IEXT (two.IS V.onProperty) z p) ∧
     (∀ z s, ¬ two.IEXT (two.IS V.intersectionOf) z s) ∧
     (∀ z s, ¬ two.IEXT (two.IS V.unionOf) z s) ∧
-    (∀ z s, ¬ two.IEXT (two.IS V.oneOf) z s) :=
+    (∀ z s, ¬ two.IEXT (two.IS V.oneOf) z s) ∧
+    (∀ p s, ¬ two.IEXT (two.IS V.propertyChainAxiom) p s) :=
   ⟨two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty,
    two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty,
-   two_rim_empty⟩
+   two_rim_empty, two_rim_empty⟩
 
 /-- **The fields that do fire.** Table 5.13's two rows have `rim` in the class
 extension they read, and Table 5.2's `owl:Restriction` row has `rim` in

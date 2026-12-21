@@ -59,6 +59,53 @@ The pair matters. Without `Der_sound` the predicate could be everything, which
 would make `no_violation_means_a_joint_model` vacuous because no graph would
 satisfy its hypothesis. Without `closure_is_a_model` it could be nothing, and the
 theorem would be about an interpretation that is not a model. -/
+
+/-- The triples of one path along a list of properties, written out:
+`IsPath [q₁, q₂] x y ts` holds exactly when `ts` is `[⟨x, q₁, z⟩, ⟨z, q₂, y⟩]` for
+some `z`, and `IsPath [] x y ts` when `ts` is empty and `x` is `y`.
+
+It relates plain lists and does not mention the closure, so that `Der.spo2` can
+take the links of a chain as `∀ t ∈ ts, Der G t`. That is the shape `Der.int`
+already has, and it keeps `Der` an ordinary inductive predicate with the
+induction principle `Der_sound` uses. -/
+inductive IsPath : List Term → Term → Term → List Triple → Prop
+  | nil {x : Term} : IsPath [] x x []
+  | cons {q x z y : Term} {qs : List Term} {ts : List Triple} :
+      IsPath qs z y ts → IsPath (q :: qs) x y (⟨x, q, z⟩ :: ts)
+
+/-- A path whose triples all hold in an interpretation is a path of that
+interpretation, between the denotations of its two ends. -/
+theorem path_of_isPath {I : Interp} {ps : List Term} {x y : Term} {ts : List Triple}
+    (h : IsPath ps x y ts) (hall : ∀ t ∈ ts, I.sat t) : I.path ps (I.ι x) (I.ι y) := by
+  induction h with
+  | nil => exact rfl
+  | @cons q x z y qs ts _ ih =>
+      exact ⟨I.ι z, hall _ (List.Mem.head _), ih (fun t ht => hall t (List.Mem.tail _ ht))⟩
+
+/-- And back, over a Herbrand interpretation: a path of `herbrandP P` is a list
+of triples of `P`, which is what `closure_is_a_model` hands to `Der.spo2`. -/
+theorem isPath_of_herbrandP {P : Triple → Prop} :
+    ∀ {ps : List Term} {x y : Term},
+      (herbrandP P).path ps x y → ∃ ts, IsPath ps x y ts ∧ ∀ t ∈ ts, P t := by
+  intro ps
+  induction ps with
+  | nil =>
+      intro x y h
+      have hxy : x = y := h
+      subst hxy
+      exact ⟨[], IsPath.nil, fun _ ht => nomatch ht⟩
+  | cons q qs ih =>
+      intro x y h
+      match h with
+      | ⟨z, hxz, hrest⟩ =>
+          match ih hrest with
+          | ⟨ts, hp, hall⟩ =>
+              refine ⟨⟨x, q, z⟩ :: ts, IsPath.cons hp, ?_⟩
+              intro t ht
+              cases ht with
+              | head => exact hxz
+              | tail _ ht => exact hall t ht
+
 inductive Der (G : List Triple) : Triple → Prop
   | base {t : Triple} : t ∈ G → Der G t
   | sc_sub {a b x : Term} :
@@ -131,6 +178,11 @@ inductive Der (G : List Triple) : Triple → Prop
       m ∈ ms → Der G ⟨x, V.type, m⟩ → Der G ⟨x, V.type, c⟩
   | oneOf {c l m : Term} {ms : List Term} :
       (⟨c, V.oneOf, l⟩ : Triple) ∈ G → Chain G l ms → m ∈ ms → Der G ⟨m, V.type, c⟩
+  /-- `Model.spo2`. The links are the triples `ts` of one path along the chain,
+  each of them in the closure. -/
+  | spo2 {p l x y : Term} {ps : List Term} {ts : List Triple} :
+      (⟨p, V.propertyChainAxiom, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
+      IsPath ps x y ts → (∀ t ∈ ts, Der G t) → Der G ⟨x, p, y⟩
 
 /-- **The closure derives only what the semantics forces.** Every case is a
 one-line appeal to the matching field of `Model`, which is what it means for the
@@ -174,6 +226,8 @@ theorem Der_sound {G : List Triple} {I : Interp} (M : Model I G) :
   | @int2 c l x m ms hin hch _ hm ih => exact M.int2 _ _ _ hin hch _ ih _ hm
   | @uni c l x m ms hin hch hm _ ih => exact M.uni _ _ _ hin hch _ _ hm ih
   | @oneOf c l m ms hin hch hm => exact M.oneOf _ _ _ hin hch _ hm
+  | @spo2 p l x y ps ts hin hch hne hpath _ ih =>
+      exact M.spo2 _ _ _ hin hch hne _ _ (path_of_isPath hpath ih)
 
 /-- The closure is contained in every model, in particular in every finite
 Herbrand model, which is how the concrete graphs below settle negatives. -/
@@ -216,6 +270,9 @@ theorem closure_is_a_model (G : List Triple)
   int2 := fun _ _ _ hin hch _ hx _ hm => Der.int2 hin hch hx hm
   uni := fun _ _ _ hin hch _ _ hm hx => Der.uni hin hch hm hx
   oneOf := fun _ _ _ hin hch _ hm => Der.oneOf hin hch hm
+  spo2 := fun _ _ _ hin hch hne _ _ hpath =>
+    match isPath_of_herbrandP hpath with
+    | ⟨_, hp, hall⟩ => Der.spo2 hin hch hne hp hall
 
 /-- **The replacement for `saturated_is_a_model`.** A graph whose closure has no
 disjointness violation has a model that satisfies `Model` AND `RefuteConditions`,
@@ -434,6 +491,9 @@ theorem model {H G : List Triple} (hP : Plain H) (hGH : ∀ t ∈ G, t ∈ H) :
     absurd (hGH _ hin) (hP.absent V.unionOf (by decide) (by decide) (by decide) c l)
   oneOf := fun c l _ hin =>
     absurd (hGH _ hin) (hP.absent V.oneOf (by decide) (by decide) (by decide) c l)
+  spo2 := fun p l _ hin =>
+    absurd (hGH _ hin)
+      (hP.absent V.propertyChainAxiom (by decide) (by decide) (by decide) p l)
 
 /-- The closure of `G` is inside `H`, which is what turns a `decide` over the
 list into a fact about the inductive predicate. -/
@@ -1039,6 +1099,8 @@ theorem feedI_is_a_w3c_model : W3CModel (refI false) refIP feed where
   int_eq := fun c l _ hc => absurd hc (not_mem_pred feed V.intersectionOf (by decide) c l)
   uni_eq := fun c l _ hc => absurd hc (not_mem_pred feed V.unionOf (by decide) c l)
   oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred feed V.oneOf (by decide) c l)
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred feed V.propertyChainAxiom (by decide) p l)
 
 /-- **A `W3CModel` of `graze`.** `graze` is refuted, and that does not stop it
 having models: `Model` and `W3CModel` both ignore disjointness, which is the
@@ -1049,6 +1111,8 @@ theorem grazeI_is_a_w3c_model : W3CModel (refI true) refIP graze where
   int_eq := fun c l _ hc => absurd hc (not_mem_pred graze V.intersectionOf (by decide) c l)
   uni_eq := fun c l _ hc => absurd hc (not_mem_pred graze V.unionOf (by decide) c l)
   oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred graze V.oneOf (by decide) c l)
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred graze V.propertyChainAxiom (by decide) p l)
 
 /-- The eleven further negative conditions, over the same concrete model.
 
@@ -1287,6 +1351,14 @@ theorem the_old_verdict_does_not_notice_over_w3c : ¬ W3CEntails graze rJunk := 
 /-- info: 'OOCert.Der_entails' does not depend on any axioms -/
 #guard_msgs in
 #print axioms Der_entails
+
+/-- info: 'OOCert.path_of_isPath' does not depend on any axioms -/
+#guard_msgs in
+#print axioms path_of_isPath
+
+/-- info: 'OOCert.isPath_of_herbrandP' does not depend on any axioms -/
+#guard_msgs in
+#print axioms isPath_of_herbrandP
 
 /-- info: 'OOCert.rejects_an_unasserted_axiom' depends on axioms: [propext] -/
 #guard_msgs in

@@ -30,7 +30,7 @@ graph.
 `Conforming` carries a SUBSET of the specification's conditions. It has to: the
 Recommendation has fifteen condition tables, thirty-one rows in Table 5.2 and
 fifty-five in Table 5.3, a datatype map, facets, and the parts `LV`, `IX`,
-`IDC`, `IODP`, `IOXP` and `IOAP` of Table 5.1, and none of the thirty-three rules
+`IDC`, `IODP`, `IOXP` and `IOAP` of Table 5.1, and none of the thirty-four rules
 consumes any of them. Rows were counted off the raw HTML on 15 September 2026.
 
 A subset is the SAFE direction and that is why it is allowed. Every condition
@@ -148,7 +148,7 @@ about those. The gap is closable and is not closed here: every term of a
 checked step's conclusion occurs in the asserted graph, so in any interpretation
 satisfying the graph every such term denotes, and the partial case reduces to
 the total one. That argument needs a term-occurrence lemma about `checkStep`,
-thirty-three cases, which is not in this repository. Until it is, the residue is
+thirty-four cases, which is not in this repository. Until it is, the residue is
 one sentence long and it is written down here. Taking `IL` partial instead is
 not an option: the domain would then have to be `Option IR`, and `Model.int`
 quantifies over the whole domain, so an empty `owl:intersectionOf` list would
@@ -334,6 +334,18 @@ inductive Seq : I.IR → List I.IR → Prop
       I.IEXT (I.IS V.first) z a → I.IEXT (I.IS V.rest) z z' →
       Seq z' as → Seq z (a :: as)
 
+/-- A path from `x` to `y` along the properties `ps`, one step per property and
+in their order: RBS Table 5.11's "( y₀ , y₁ ) ∈ IEXT(p₁) and … and
+( yₙ₋₁ , yₙ ) ∈ IEXT(pₙ)" with `x` for `y₀` and `y` for `yₙ`. Along no property
+the two ends are the same element.
+
+Stated over `IEXT` and over elements of `IR`, as the cell is, where
+`Semantics.lean`'s `Interp.path` is stated over terms and the bridged relation.
+`Conforming.path_of_bridged` is the comparison. -/
+def Path : List I.IR → I.IR → I.IR → Prop
+  | [], x, y => x = y
+  | q :: qs, x, y => ∃ z, I.IEXT q x z ∧ Path qs z y
+
 /-- The `Interp` of `Semantics.lean` that this interpretation is.
 
 `D := IR`, `ι := I(·)`, and `iext p x y := IP p ∧ ( x , y ) ∈ IEXT(p)`. The `IP`
@@ -360,7 +372,7 @@ direction is written, because the converse would exclude conforming
 interpretations and no proof would fail. -/
 
 /-- The semantic conditions of an OWL 2 RDF-Based interpretation that the
-thirty-three rules of this checker reach, together with the five axiomatic
+thirty-four rules of this checker reach, together with the five axiomatic
 triples the bridge needs. A SUBSET of the Recommendation's conditions; see the
 module docstring for why the subset runs in the safe direction. -/
 structure Conforming (I : Interpretation) : Prop where
@@ -607,12 +619,12 @@ structure Conforming (I : Interpretation) : Prop where
   it, so the absence of that phrase here is a choice; and Table 5.1 gives
   `ICEXT(x) ⊆ IR`, which is the universe the intersection is taken in.
 
-  The reading is not idle. `Rules.lean`'s `takeChain` accepts an empty chain, so
-  `cls-int1` fires on `c owl:intersectionOf rdf:nil` and concludes
-  `x rdf:type c` for EVERY `x`. `Semantics.lean`'s `Model.int` quantifies over
-  the whole domain and therefore already commits this repository to the same
-  reading. Under the other reading, that step would be unsound and this field
-  would be too strong. -/
+  The reading is not idle. `Semantics.lean`'s `Model.int` quantifies over the
+  whole domain and therefore already commits this repository to the same
+  reading. No checked step uses it at `n = 0` any more: `cls-int1` used to
+  accept a step over `c owl:intersectionOf rdf:nil` and conclude
+  `x rdf:type c` for EVERY `x`, and since #507 the arm requires a list member.
+  Under the other reading this field would be too strong. -/
   int_fwd : ∀ z s cs, I.IEXT (I.IS V.intersectionOf) z s → I.Seq s cs →
     ∀ x, (I.ICEXT z x ↔ ∀ c ∈ cs, I.ICEXT c x)
   /-- RBS Table 5.4, the `owl:unionOf` row, forward.
@@ -634,6 +646,24 @@ structure Conforming (I : Interpretation) : Prop where
   is available here and consumed by no rule. -/
   oneOf_fwd : ∀ z s as, I.IEXT (I.IS V.oneOf) z s → I.Seq s as →
     ∀ x, (I.ICEXT z x ↔ ∃ a ∈ as, x = a)
+  /-- RBS Table 5.11, forward.
+
+  > **if** `s` sequence of `p1 , … , pn ∈ IR` **then**
+  > `( p , s ) ∈ IEXT(I(owl:propertyChainAxiom))` **iff**
+  > `p ∈ IP , p1 , … , pn ∈ IP , ∀ y0 , … , yn : ( y0 , y1 ) ∈ IEXT(p1) and …
+  > and ( yn-1 , yn ) ∈ IEXT(pn) implies ( y0 , yn ) ∈ IEXT(p)`
+
+  Read out of the raw HTML on 21 December 2026. The `p ∈ IP` conjunct is KEPT
+  here, unlike the `IC` conjuncts of the three rows above, because the bridge
+  consumes it: `Interp.iext` carries the `IP` membership of its property, and
+  the conclusion `( y0 , yn ) ∈ IEXT(p)` is read through it. The
+  `p1 , … , pn ∈ IP` conjunct is dropped, since nothing consumes it.
+
+  The `ps ≠ []` guard leaves out the cell's `n = 0` case, which reads
+  `∀ y0 : ( y0 , y0 ) ∈ IEXT(p)`. No rule consumes that case, so leaving it out
+  enlarges the class. -/
+  chain_fwd : ∀ p s ps, I.IEXT (I.IS V.propertyChainAxiom) p s → I.Seq s ps → ps ≠ [] →
+    I.IP p ∧ ∀ x y, I.Path ps x y → I.IEXT p x y
 
 /-! ## The bridge, proved
 
@@ -708,6 +738,19 @@ theorem seq_of_chain {G : List Triple} (hG : ∀ t ∈ G, I.Sat t) :
       have h1 : I.IEXT (I.den V.first) (I.den l) (I.den m) := (hG _ hf).2
       have h2 : I.IEXT (I.den V.rest) (I.den l) (I.den l') := (hG _ hr).2
       exact Interpretation.Seq.cons h1 h2 ih
+
+/-- A path in the bridged `Interp` is a path in the interpretation, along the
+denotations of the same terms. Each bridged step is `IP q ∧ ( x , z ) ∈ IEXT(q)`
+and the second conjunct is the step the specification's cell reads. -/
+theorem path_of_bridged :
+    ∀ {ps : List Term} {x y : I.IR}, I.toInterp.path ps x y → I.Path (ps.map I.den) x y := by
+  intro ps
+  induction ps with
+  | nil => intro x y h; exact h
+  | cons q qs ih =>
+      intro x y h
+      match h with
+      | ⟨z, hxz, hrest⟩ => exact ⟨z, hxz.2, ih hrest⟩
 
 end Conforming
 
@@ -827,7 +870,7 @@ theorem toW3C (C : Conforming I) : W3C I.toInterp I.IP where
 /-- **Every conforming interpretation that satisfies the graph is a
 `W3CModel` of it.**
 
-The three list fields are where `Chain` meets the specification's sequence
+The four list fields are where `Chain` meets the specification's sequence
 expression, through `seq_of_chain`. -/
 theorem toW3CModel (C : Conforming I) {G : List Triple} (hG : ∀ t ∈ G, I.Sat t) :
     W3CModel I.toInterp I.IP G where
@@ -855,6 +898,11 @@ theorem toW3CModel (C : Conforming I) {G : List Triple} (hG : ∀ t ∈ G, I.Sat
     have hm := exists_mem_map_iff I.den (fun a => x = a) ms
     exact ⟨fun hx => hm.mp (h.mp (C.cext_iff.mp hx)),
            fun hex => C.cext_iff.mpr (h.mpr (hm.mpr hex))⟩
+  chain_fwd := fun p l ps hin hch hne x y hpath => by
+    have hax : I.IEXT (I.den V.propertyChainAxiom) (I.den p) (I.den l) := (hG _ hin).2
+    have hne' : ps.map I.den ≠ [] := fun e => hne (List.map_eq_nil_iff.mp e)
+    have h := C.chain_fwd (I.den p) (I.den l) (ps.map I.den) hax (seq_of_chain hG hch) hne'
+    exact ⟨h.1, h.2 x y (path_of_bridged hpath)⟩
 
 /-- Every conforming interpretation that satisfies the graph is a `Model` of
 it, which is what `certificate_sound` quantifies over. -/
@@ -934,7 +982,7 @@ written, and a layer added on top is exactly the situation in which one of them
 gets quietly adjusted to make a proof go through. "Unchanged" is not something to
 check by eye. `#check` on a structure's CONSTRUCTOR prints every field's
 statement in order, so the blocks below pin all twenty-three fields of
-`Conditions` and all six of `Model`, not merely their names. A field weakened,
+`Conditions` and all seven of `Model`, not merely their names. A field weakened,
 strengthened, added, removed or reordered anywhere in the repository breaks this
 file. That is verbose on purpose: the verbosity is the check.
 -/
@@ -1030,7 +1078,10 @@ info: @Model.mk : ∀ {I : Interp} {G : List Triple},
                 Chain G l ms → ∀ (x : I.D) (m : Term), m ∈ ms → I.cext (I.ι m) x → I.cext (I.ι c) x) →
             (∀ (c l : Term) (ms : List Term),
                 { s := c, p := V.oneOf, o := l } ∈ G → Chain G l ms → ∀ (m : Term), m ∈ ms → I.cext (I.ι c) (I.ι m)) →
-              Model I G
+              (∀ (p l : Term) (ps : List Term),
+                  { s := p, p := V.propertyChainAxiom, o := l } ∈ G →
+                    Chain G l ps → ps ≠ [] → ∀ (x y : I.D), I.path ps x y → I.iext (I.ι p) x y) →
+                Model I G
 -/
 #guard_msgs in
 #check @Model.mk
