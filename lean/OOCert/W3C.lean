@@ -14,7 +14,7 @@ without touching `Conditions`, `Interp`, `Entails` or any existing statement.
 
 `W3C I IP` carries the specification's semantic conditions at FULL strength,
 one field per table row, each with the cell quoted verbatim above it.
-`W3CModel I IP G` adds the asserted graph and the four list rows.
+`W3CModel I IP G` adds the asserted graph and the five list rows.
 `W3CModel.toModel` builds a `Model I G` from it, and TWELVE of the twenty-five
 condition fields it supplies are DERIVATIONS rather than projections. Those
 twelve fields carry FOURTEEN of the soundness proof's arms, because `eqc` and
@@ -172,14 +172,16 @@ membership; `IP p` comes from Table 5.3's `owl:onProperty` row, quoted above
 `onp_typ`. `avf_eq` needs nothing extra, because there `I.iext p x y` is a
 hypothesis and supplies its own.
 
-Added 21 December 2026. `fp_same` and `maxqc3_same` conclude
-`I.iext (I.ι V.sameAs) y1 y2`, which under the bridge carries
-`I(owl:sameAs) ∈ IP`, and no premise of either rule has `owl:sameAs` for its
-predicate. That membership comes from RBS Table 5.3, whose `owl:sameAs` row
-reads `owl:sameAs | ∈ IP | ⊆ IR × IR`, a cell this file had not quoted before.
-It is not a sixth axiomatic-triple fact and it is not assumed free-standing:
-`Conforming.lean` carries it as a conjunct of the two composite rows that
-consume it, so it is asked for exactly where one of those rules fires.
+Added 21 December 2026. `fp_same` and `maxqc3_same`, and the list row
+`W3CModel.key_same`, conclude an `owl:sameAs` pair, `I.iext (I.ι V.sameAs) y1 y2`
+or `I.iext (I.ι V.sameAs) x y`, which under the bridge carries
+`I(owl:sameAs) ∈ IP`, and no premise of any of the three rules has `owl:sameAs`
+for its predicate. That membership comes from RBS Table 5.3, whose `owl:sameAs`
+row reads `owl:sameAs | ∈ IP | ⊆ IR × IR`, a cell this file had not quoted
+before. It is not a sixth axiomatic-triple fact and it is not assumed
+free-standing: `Conforming.lean` carries it as a conjunct of the three composite
+rows that consume it, so it is asked for exactly where one of those rules
+fires.
 
 All five axiomatic triples were checked against the raw HTML of
 <https://www.w3.org/TR/rdf11-mt/> on 15 September 2026, in the tables of sections
@@ -203,9 +205,9 @@ the three set equalities), 5.8, 5.9, 5.12 and 5.13, plus the sequence-expression
 definition and, from RDF 1.1 Semantics <https://www.w3.org/TR/rdf11-mt/>,
 section 5's truth clause and `IEXT` domain and section 9's transitivity
 conditions. The `owl:FunctionalProperty` row of Table 5.13, the qualified
-maximum row of Table 5.6 and the `owl:sameAs` row of Table 5.3, which the two
-composite rows added on 21 December 2026 quote, were read out of the raw HTML on
-that day. A
+maximum row of Table 5.6, Table 5.14 and the `owl:sameAs` row of Table 5.3, which
+the three composite rows added on 21 December 2026 quote, were read out of the
+raw HTML on that day. A
 markdown conversion of these tables loses the `rowspan` attributes and renders
 Table 5.8's `iff` as `if`, which would make the twelve-arm result unprovable
 and the mistake invisible. The single load-bearing fact is Table 5.8's
@@ -280,12 +282,18 @@ twelve. Each is a composite of one cell with the right-to-left half of Table
 5.9's `owl:sameAs` row at one pair, this structure does not carry that half at
 full strength (see `same_fwd`), and so the composite is a field here as it is
 there. What replaces the English derivation for them is `fp_of_cells` and
-`maxqc3_of_cells` further down, which take the two halves as hypotheses. -/
+`maxqc3_of_cells` further down, which take the two halves as hypotheses.
 
-/-- The OWL 2 RDF-Based Semantics conditions that the thirty-six rules consume,
+`Model.key`, added the same day for `prp-key`, is a third composite of the same
+kind. It reads a list off the graph, so it is a field of `Model` and not of
+`Conditions`, and its row here is `W3CModel.key_same` and not a field of this
+structure; `key_of_cells` is its derivation. -/
+
+/-- The OWL 2 RDF-Based Semantics conditions that the thirty-seven rules consume,
 at FULL specification strength, with one exception that is deliberate and is
 recorded at `same_fwd`: Table 5.9's `owl:sameAs` row is carried forward only,
-and its right-to-left half only inside the two composite rows at the end. -/
+and its right-to-left half only inside the two composite rows at the end (and
+inside `W3CModel.key_same`, the composite row that reads a list). -/
 structure W3C (I : Interp) (IP : I.D → Prop) : Prop where
   /-- RBS Table 5.8, row 1, forward. The `iff` cell carries `rowspan="4"` and
   governs this row and the three below it.
@@ -362,11 +370,11 @@ structure W3C (I : Interp) (IP : I.D → Prop) : Prop where
 
   **Amended 21 December 2026.** "The five rules that read this condition" is
   still right and "the rule that would need the converse" is no longer the only
-  one. `prp-fp` and `cls-maxqc3` conclude an `owl:sameAs` triple from cells that
-  conclude an identity, so each needs the right-to-left half of this row at the
-  one pair its cell proves equal. They get exactly that, as the composite rows
-  `fp_same` and `maxqc3_same` at the end of this structure, and this field is
-  unchanged: the converse is still not written as a row of its own, `owl:sameAs`
+  one. `prp-fp`, `cls-maxqc3` and `prp-key` conclude an `owl:sameAs` triple from
+  cells that conclude an identity, so each needs the right-to-left half of this
+  row at the one pair its cell proves equal. They get exactly that, as the
+  composite rows `fp_same` and `maxqc3_same` at the end of this structure and
+  `W3CModel.key_same` after it, and this field is unchanged: the converse is still not written as a row of its own, `owl:sameAs`
   is still not forced to be reflexive, and `eq-ref` is still not in the checker.
   `W3CWitness.lean`'s `the_w3c_conditions_do_not_make_sameAs_reflexive` is the
   check that the amendment stopped there. -/
@@ -748,15 +756,15 @@ end W3C
 
 /-! ## The `owl:sameAs` composites, derived from the cells they compose
 
-`Conditions.fp` and `Conditions.maxqc3` are argued in English, at their fields
-in `Semantics.lean`, to follow from two table cells each. This section is that
-argument as theorems. Each cell's identity-concluding consequence is a
-HYPOTHESIS, Table 5.9's right-to-left half is a HYPOTHESIS, and the composite is
-the conclusion.
+`Conditions.fp`, `Conditions.maxqc3` and `Model.key` are argued in English, at
+their fields in `Semantics.lean`, to follow from two table cells each. This
+section is that argument as theorems. Each cell's identity-concluding
+consequence is a HYPOTHESIS, Table 5.9's right-to-left half is a HYPOTHESIS, and
+the composite is the conclusion.
 
 **Nothing here is an assumption of any structure.** `FunctionalCell`,
-`MaxQualifiedOneCell` and `SameAsBackward` are definitions that occur only to
-the left of an arrow. In particular `SameAsBackward` is the universe-wide
+`MaxQualifiedOneCell`, `KeyCell` and `SameAsBackward` are definitions that occur
+only to the left of an arrow. In particular `SameAsBackward` is the universe-wide
 converse that `Conditions.same`, `W3C.same_fwd` and `Conforming.same_fwd`
 decline to assume; it is named here so that the theorems can say "IF an
 interpretation has it", which every OWL 2 RDF-Based interpretation does, and so
@@ -801,6 +809,25 @@ def MaxQualifiedOneCell (I : Interp) : Prop :=
     ∀ u y1 y2, I.cext r u → I.iext p u y1 → I.cext c y1 → I.iext p u y2 → I.cext c y2 →
     y1 = y2
 
+/-- RBS Table 5.14, left to right, over the lists of the asserted graph:
+
+> **if** `s` sequence of `p₁ , … , pₙ ∈ IR` **then**
+> `( c , s ) ∈ IEXT(I(owl:hasKey))` **iff** `c ∈ IC , p₁ , … , pₙ ∈ IP ,
+> ∀ x , y , z₁ , … , zₙ : if x ∈ ICEXT(c) and y ∈ ICEXT(c) and
+> ( x , zₖ ) ∈ IEXT(pₖ) and ( y , zₖ ) ∈ IEXT(pₖ) for each 1 ≤ k ≤ n
+> then x = y`
+
+The conclusion is an IDENTITY, as in the two cells above. The `owl:hasKey` triple
+and its list are read off `G` through `Chain` and the list has a member, exactly as
+in `Model.key`, so that the composite below is that field word for word. Both
+restrictions make this definition WEAKER than the cell, and it is a hypothesis
+all the same: an interpretation that meets the cell and satisfies `G` meets it,
+by `Conforming.seq_of_chain`. -/
+def KeyCell (I : Interp) (G : List Triple) : Prop :=
+  ∀ c l ps, (⟨c, V.hasKey, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
+    ∀ x y, I.cext (I.ι c) x → I.cext (I.ι c) y →
+    (∀ p ∈ ps, ∃ z, I.iext (I.ι p) x z ∧ I.iext (I.ι p) y z) → x = y
+
 /-- **`Conditions.fp` from its two cells.** Table 5.13 left to right gives the
 identity; Table 5.9 right to left, applied to that identity, gives the pair.
 The statement after the colon is `Conditions.fp` and `W3C.fp_same` word for
@@ -819,6 +846,16 @@ theorem maxqc3_of_cells {I : Interp} (hcell : MaxQualifiedOneCell I)
       I.iext (I.ι V.sameAs) y1 y2 :=
   fun r p c h1 h2 h3 u y1 y2 hu hy1 hc1 hy2 hc2 =>
     hsame y1 y2 (hcell r p c h1 h2 h3 u y1 y2 hu hy1 hc1 hy2 hc2)
+
+/-- **`Model.key` from its two cells**, the same way. The statement after the
+colon is `Model.key` and `W3CModel.key_same` word for word. -/
+theorem key_of_cells {I : Interp} {G : List Triple} (hcell : KeyCell I G)
+    (hsame : SameAsBackward I) :
+    ∀ c l ps, (⟨c, V.hasKey, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
+      ∀ x y, I.cext (I.ι c) x → I.cext (I.ι c) y →
+      (∀ p ∈ ps, ∃ z, I.iext (I.ι p) x z ∧ I.iext (I.ι p) y z) →
+      I.iext (I.ι V.sameAs) x y :=
+  fun c l ps hin hch hne x y hx hy hv => hsame x y (hcell c l ps hin hch hne x y hx hy hv)
 
 /-- **How much of Table 5.9's converse `fp` carries, exactly.** Over an
 interpretation with the forward half, the composite is equivalent to the cell
@@ -869,6 +906,32 @@ theorem maxqc3_iff_cell_and_fillers_reflexive {I : Interp}
     subst e
     exact hrefl r p c h1 h2 h3 u y1 hu hy1 hc1
 
+/-- **And how much `key` carries.** The cell together with reflexivity of
+`owl:sameAs` at the members of a keyed class that have a value for every key
+property, and at no other element. A member that lacks a value for one key
+property is not touched, and neither is anything outside the class. -/
+theorem key_iff_cell_and_members_reflexive {I : Interp} {G : List Triple}
+    (hfwd : ∀ a b : I.D, I.iext (I.ι V.sameAs) a b → a = b) :
+    (∀ c l ps, (⟨c, V.hasKey, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
+      ∀ x y, I.cext (I.ι c) x → I.cext (I.ι c) y →
+      (∀ p ∈ ps, ∃ z, I.iext (I.ι p) x z ∧ I.iext (I.ι p) y z) →
+      I.iext (I.ι V.sameAs) x y) ↔
+    (KeyCell I G ∧
+      ∀ c l ps, (⟨c, V.hasKey, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
+        ∀ x, I.cext (I.ι c) x → (∀ p ∈ ps, ∃ z, I.iext (I.ι p) x z) →
+        I.iext (I.ι V.sameAs) x x) := by
+  constructor
+  · intro h
+    exact ⟨fun c l ps hin hch hne x y hx hy hv =>
+             hfwd x y (h c l ps hin hch hne x y hx hy hv),
+           fun c l ps hin hch hne x hx hv => h c l ps hin hch hne x x hx hx
+             (fun p hp => match hv p hp with | ⟨z, hz⟩ => ⟨z, hz, hz⟩)⟩
+  · intro ⟨hcell, hrefl⟩ c l ps hin hch hne x y hx hy hv
+    have e : x = y := hcell c l ps hin hch hne x y hx hy hv
+    subst e
+    exact hrefl c l ps hin hch hne x hx
+      (fun p hp => match hv p hp with | ⟨z, hz, _⟩ => ⟨z, hz⟩)
+
 /-! ## A `W3CModel` of a graph, and the adequacy theorem
 
 NOT a conforming interpretation: see the module docstring for the two gaps, and
@@ -876,7 +939,7 @@ NOT a conforming interpretation: see the module docstring for the two gaps, and
 nothing here abbreviates it to "conforming model". -/
 
 /-- `I` with property set `IP` meets the specification conditions and models
-`G`. The four list rows are stated over `Chain`, which reads the list off the
+`G`. The five list rows are stated over `Chain`, which reads the list off the
 ASSERTED GRAPH.
 
 **This is the one place where the structure is not the specification's**, and
@@ -896,7 +959,7 @@ semantic sequence built from pairs the graph never asserts is not a graph
 chain. Conditions stated over `Chain` are therefore WEAKER than the
 specification's, the model class is larger, and entailment still transfers
 outward. What does not follow is the converse: an interpretation meeting these
-four fields is not thereby known to meet Tables 5.4, 5.5 and 5.11. Closing that gap
+five fields is not thereby known to meet Tables 5.4, 5.5, 5.11 and 5.14. Closing that gap
 needs `rdf:first` and `rdf:rest` in the vocabulary and a semantic sequence
 relation, which no rule in this checker consumes. -/
 structure W3CModel (I : Interp) (IP : I.D → Prop) (G : List Triple) : Prop where
@@ -934,8 +997,9 @@ structure W3CModel (I : Interp) (IP : I.D → Prop) (G : List Triple) : Prop whe
   and the section's note agrees: "The semantic condition is an "iff" condition,
   since the corresponding OWL 2 language construct is an axiom."
 
-  Only the left-to-right half is written, which makes this the one list row of
-  the structure that is stated as a half. `prp-spo2` is the only rule that reads
+  Only the left-to-right half is written, which makes this one of the two list
+  rows of the structure that are stated as a half (`key_same` below is the
+  other). `prp-spo2` is the only rule that reads
   the row and it uses that direction alone. The converse would put
   `( p , s )` into `IEXT(I(owl:propertyChainAxiom))` for every sequence whose
   paths happen to lie inside `IEXT(p)`, and no rule in the checker concludes an
@@ -951,6 +1015,43 @@ structure W3CModel (I : Interp) (IP : I.D → Prop) (G : List Triple) : Prop whe
   supplies it from this field unchanged. -/
   chain_fwd : ∀ p l ps, (⟨p, V.propertyChainAxiom, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
     ∀ x y, I.path ps x y → I.iext (I.ι p) x y
+  /-- RBS Table 5.14, left to right, composed with Table 5.9's `owl:sameAs` row
+  right to left at the pair it yields. Added 21 December 2026 for `prp-key`.
+  Read out of the raw HTML of <https://www.w3.org/TR/owl2-rdf-based-semantics/>
+  on that day, in the `<table>` whose caption is "Table 5.14: Semantic Conditions
+  for Keys":
+
+  > **if** `s` sequence of `p₁ , … , pₙ ∈ IR` **then**
+  > `( c , s ) ∈ IEXT(I(owl:hasKey))` **iff** `c ∈ IC , p₁ , … , pₙ ∈ IP ,
+  > ∀ x , y , z₁ , … , zₙ : if x ∈ ICEXT(c) and y ∈ ICEXT(c) and
+  > ( x , zₖ ) ∈ IEXT(pₖ) and ( y , zₖ ) ∈ IEXT(pₖ) for each 1 ≤ k ≤ n
+  > then x = y`
+
+  The cell concludes the IDENTITY `x = y` and `prp-key` concludes a triple, so
+  this field is the composite, as `W3C.fp_same` and `W3C.maxqc3_same` are, and
+  for the reason given at `W3C.fp_same`: Table 5.9's right-to-left half as a
+  row of its own would be the universe-wide converse `W3C.same_fwd` declines to
+  write. The statement is that of `Model.key` word for word, and `toModel`
+  supplies that field from this one unchanged.
+
+  Only the left-to-right half of the cell is used. The converse would put
+  `( c , s )` into `IEXT(I(owl:hasKey))` for every class and sequence at which
+  the uniqueness happens to hold, and no rule in the checker concludes an
+  `owl:hasKey` triple.
+
+  Four more things are left out, and each makes the field weaker than the two
+  cells composed. The `c ∈ IC` and `p₁ , … , pₙ ∈ IP` conjuncts are dropped
+  because no arm consumes them. The sequence is a `Chain G` list, as for the
+  four rows above. The list has a member: at `n = 0` the cell reads
+  `∀ x , y : if x ∈ ICEXT(c) and y ∈ ICEXT(c) then x = y`, which `prp-key`
+  cannot use, having no value triple there to tie its two subjects. And Table
+  5.9's right-to-left half is taken at the one pair `( x , y )` and nowhere
+  else: `key_of_cells` above is the composition, and
+  `key_iff_cell_and_members_reflexive` says how much of the converse that is. -/
+  key_same : ∀ c l ps, (⟨c, V.hasKey, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
+    ∀ x y, I.cext (I.ι c) x → I.cext (I.ι c) y →
+    (∀ p ∈ ps, ∃ z, I.iext (I.ι p) x z ∧ I.iext (I.ι p) y z) →
+    I.iext (I.ι V.sameAs) x y
 
 /-- **Every `W3CModel` is a `Model`.**
 
@@ -965,10 +1066,11 @@ projections: `sc_trans`, `sp_trans`, `eqc`, `eqp`, `svf_sc`, `svf_sp`,
 `avf_sc`, `avf_sp`, `dom_sc`, `dom_sp`, `rng_sc`, `rng_sp`. They are exactly the
 fields `Semantics.lean` posits, and they carry fourteen of the soundness proof's
 arms, because `Soundness.lean` consumes `eqc` and `eqp` twice each. The other
-thirteen fields and the five list fields are projections out of the
+thirteen fields and the six list fields are projections out of the
 corresponding quoted table cell, which is what they were meant to be all along;
-`fp` and `maxqc3`, the two added on 21 December 2026, are projections out of a
-composite of two cells and are the only two that are. -/
+`fp`, `maxqc3` and the list field `key`, the three added on 21 December 2026,
+are projections out of a composite of two cells and are the only three that
+are. -/
 theorem W3CModel.toModel {I : Interp} {IP : I.D → Prop} {G : List Triple}
     (W : W3CModel I IP G) : Model I G where
   conds :=
@@ -1005,6 +1107,15 @@ theorem W3CModel.toModel {I : Interp} {IP : I.D → Prop} {G : List Triple}
   uni := fun c l ms hin hch x m hm hx => (W.uni_eq c l ms hin hch x).mpr ⟨m, hm, hx⟩
   oneOf := fun c l ms hin hch m hm => (W.oneOf_eq c l ms hin hch (I.ι m)).mpr ⟨m, hm, rfl⟩
   spo2 := W.chain_fwd
+  key := W.key_same
+
+/-- What the composite list row gives back. Composed with `same_fwd`, `key_same`
+returns the identity Table 5.14 concludes, so a `W3CModel` of `G` meets `KeyCell`
+at `G`. The counterpart of `W3C.fp_identity` and `W3C.maxqc3_identity`. -/
+theorem W3CModel.key_identity {I : Interp} {IP : I.D → Prop} {G : List Triple}
+    (W : W3CModel I IP G) : KeyCell I G :=
+  fun c l ps hin hch hne x y hx hy hv =>
+    W.conds.same_fwd x y (W.key_same c l ps hin hch hne x y hx hy hv)
 
 /-- Entailment over the conforming interpretations. Stated separately from
 `Entails` on purpose: this is a SMALLER class of interpretations, so this
@@ -1102,5 +1213,17 @@ info: 'OOCert.maxqc3_iff_cell_and_fillers_reflexive' does not depend on any axio
 -/
 #guard_msgs in
 #print axioms maxqc3_iff_cell_and_fillers_reflexive
+
+/-- info: 'OOCert.key_of_cells' does not depend on any axioms -/
+#guard_msgs in
+#print axioms key_of_cells
+
+/-- info: 'OOCert.key_iff_cell_and_members_reflexive' does not depend on any axioms -/
+#guard_msgs in
+#print axioms key_iff_cell_and_members_reflexive
+
+/-- info: 'OOCert.W3CModel.key_identity' does not depend on any axioms -/
+#guard_msgs in
+#print axioms W3CModel.key_identity
 
 end OOCert

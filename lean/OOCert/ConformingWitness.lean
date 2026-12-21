@@ -51,17 +51,18 @@ of anything to test. `two_dead_fields` is that list, as a theorem, so it cannot
 drift from the file. Table 5.13's two rows and Table 5.2's `owl:Restriction` row
 DO fire, at `rim`.
 
-Added 21 December 2026, with the two composite rows `fp_same` and
-`maxqc3_same`. Both are dead here in the sense that matters, and that is the
-reason this model is cited by the amendment and not a defect of it.
-`maxqc3_same` has no `owl:maxQualifiedCardinality` pair to start from.
+Added 21 December 2026, with the three composite rows `fp_same`,
+`maxqc3_same` and `key_same`. All three are dead here in the sense that matters,
+and that is the reason this model is cited by the amendment and not a defect of
+it. `maxqc3_same` has no `owl:maxQualifiedCardinality` pair to start from, and
+`key_same` no `owl:hasKey` pair.
 `fp_same` does have a functional property to read, `rim`, because `rim` is in
 `ICEXT(rim)` and `owl:FunctionalProperty` denotes `rim`; but `IEXT(rim)` is
 empty, so there are never two values to identify and the row concludes nothing.
 The `owl:sameAs` extension is therefore EMPTY, and the model is `Conforming`
 all the same. `conforming_does_not_make_sameAs_reflexive` is that sentence as a
-theorem: the two rows ask for `owl:sameAs` at the pairs a rule concludes and do
-not make it reflexive, which Table 5.9's converse written as a row would.
+theorem: the three rows ask for `owl:sameAs` at the pairs a rule concludes and
+do not make it reflexive, which Table 5.9's converse written as a row would.
 
 Bringing the OWL vocabulary to life inside a model that also satisfies the
 axiomatic triples is the obvious next witness and it is not this one. It is not
@@ -274,6 +275,7 @@ theorem two_conforming : Conforming two where
   uni_fwd := fun z s _ h => absurd h (two_rim_empty z s)
   oneOf_fwd := fun z s _ h => absurd h (two_rim_empty z s)
   chain_fwd := fun p s _ h => absurd h (two_rim_empty p s)
+  key_same := fun c s _ h => absurd h (two_rim_empty c s)
 
 /-! ## How much of it is alive
 
@@ -348,20 +350,22 @@ theorem two_dead_fields :
     (∀ z s, ¬ two.IEXT (two.IS V.unionOf) z s) ∧
     (∀ z s, ¬ two.IEXT (two.IS V.oneOf) z s) ∧
     (∀ p s, ¬ two.IEXT (two.IS V.propertyChainAxiom) p s) ∧
+    (∀ c s, ¬ two.IEXT (two.IS V.hasKey) c s) ∧
     (∀ z n, ¬ two.IEXT (two.IS V.maxQualifiedCardinality) z n) ∧
     (∀ z c, ¬ two.IEXT (two.IS V.onClass) z c) ∧
     (∀ p, two.ICEXT (two.IS V.functionalProperty) p → ∀ x y, ¬ two.IEXT p x y) :=
   ⟨two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty,
    two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty,
-   two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty, by decide⟩
+   two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty, two_rim_empty, by decide⟩
 
 /-- **`Conforming` does not make `owl:sameAs` reflexive.** This model satisfies
-every field of `Conforming`, the two composite rows `fp_same` and `maxqc3_same`
-included, and its `owl:sameAs` extension is EMPTY: no element is `owl:sameAs`
-itself, let alone every one.
+every field of `Conforming`, the three composite rows `fp_same`, `maxqc3_same`
+and `key_same` included, and its `owl:sameAs` extension is EMPTY: no element is
+`owl:sameAs` itself, let alone every one.
 
-That is the check on the amendment of 21 December 2026. The rules `prp-fp` and
-`cls-maxqc3` need the right-to-left half of RBS Table 5.9's `owl:sameAs` row,
+That is the check on the amendment of 21 December 2026. The rules `prp-fp`,
+`cls-maxqc3` and `prp-key` need the right-to-left half of RBS Table 5.9's
+`owl:sameAs` row,
 and the cheap way to give it to them is to write that half as a row, which reads
 `a = b → ( a , b ) ∈ IEXT(I(owl:sameAs))` and makes the relation reflexive on
 the whole of `IR`. Had that been done, this theorem would be false and

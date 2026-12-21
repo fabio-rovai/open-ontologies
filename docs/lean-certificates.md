@@ -195,7 +195,7 @@ from that subset. Minimality is not in the theorem and is re-run instead.
 > if `checkCert G steps = true` then for every step, `G ⊨ step.conclusion`
 
 where `G ⊨ t` is truth in every model of `G` under the semantics in `lean/OOCert/Semantics.lean`:
-the RDF-based reading of the thirty-six rules' vocabulary, with each semantic condition the *if*
+the RDF-based reading of the thirty-seven rules' vocabulary, with each semantic condition the *if*
 direction of the W3C condition or a consequence of it, never more.
 
 Weaker conditions admit more interpretations, so the result carries outward, and that transfer is
@@ -342,9 +342,9 @@ restatement is hard. `IP` is a free parameter of `W3C`, not a field of `Interp`,
 `dom_bwd` and `rng_bwd` are the only fields that take an `IP` membership as a hypothesis, so
 `IP := fun _ => False` makes all three vacuous. `sc_bwd` is guarded by `IC` instead, and over a
 Herbrand interpretation `IC` is the set of things the graph types as `rdfs:Class`, so a witness
-graph with no such typing makes that field vacuous too. Eleven statements here are a `¬ Entails` or a
-`¬ Unsat`. ALL ELEVEN are now over `W3CModel`: four with their existing witness interpretations
-unchanged, six on a finite structure built for them, and one by unfolding.
+graph with no such typing makes that field vacuous too. Twelve statements here are a `¬ Entails` or a
+`¬ Unsat`. ALL TWELVE are now over `W3CModel`: four with their existing witness interpretations
+unchanged, seven on a finite structure built for them, and one by unfolding.
 
 | result | over `W3CModel` | how |
 |---|---|---|
@@ -359,6 +359,7 @@ unchanged, six on a finite structure built for them, and one by unfolding.
 | `not_unsat_of_joint_model` | yes | `not_w3cUnsat_of_joint_w3c_model`, by unfolding |
 | `without_the_functional_typing_the_values_are_not_identified` | yes | `without_the_functional_typing_the_values_are_not_w3c_identified`, a twenty-three-element structure built for it, with `owl:sameAs` the whole diagonal |
 | `an_unqualified_filler_is_not_identified` | yes | `an_unqualified_filler_is_not_w3c_identified`, the same structure |
+| `two_members_agreeing_on_one_key_property_are_not_identified` | yes | `two_members_agreeing_on_one_key_property_are_not_w3c_identified`, a twenty-one-element structure built for it, with `owl:sameAs` the whole diagonal |
 
 `Mixed.lean`'s `mix_relative_is_not_everything` and `HornWitness.lean`'s
 `demo_not_everything_entailed` are `¬ EntailsR`, about the models of a graph that also satisfy a
@@ -407,6 +408,8 @@ The live witness, in `lean/OOCert/W3CWitness.lean`:
 | `not_everything_is_w3c_entailed` | `W3CEntails` is not the trivial relation either |
 | `mergeI_fires_both_composite_rows` | a satisfied antecedent for the other two, `fp_same` and `maxqc3_same`, on a twenty-three-element interpretation in which two distinct terms denote one element |
 | `the_fp_premises_have_a_model`, `the_maxqc3_premises_have_a_model` | the premises of `prp-fp` and of `cls-maxqc3` have a model, which no Herbrand interpretation can be |
+| `keyI_fires_the_key_row` | a satisfied antecedent for `W3CModel.key_same`, on a twenty-one-element interpretation in which two distinct terms denote one element |
+| `the_key_premises_have_a_model` | the premises of `prp-key` have a model, which no Herbrand interpretation can be |
 | `the_w3c_conditions_do_not_make_sameAs_reflexive` | a `W3CModel` with an empty `owl:sameAs` extension, so RBS Table 5.9's right-to-left half is not a consequence of `W3C` |
 
 The first version of that model was vacuous where it mattered most and is recorded in the file as
@@ -607,7 +610,7 @@ emitted from it, and the obstruction is precise rather than a matter of effort:
 
 - `oo-refute/1` can express the twelve contradiction shapes `OOCert.RefuteConditions` carries, and
   the producer reaches ten of them. Each shape's premises must be asserted or concluded by a step of
-  the 36-rule forward-chaining prefix. A clash the tableau reaches through `∃`/`∀` expansion, node
+  the 37-rule forward-chaining prefix. A clash the tableau reaches through `∃`/`∀` expansion, node
   merging or a cardinality bound above zero is outside that prefix, so there is no derivation the
   format can carry; a TBox-only clash with no individual is the same boundary. The zero bounds are
   inside it: `cls-maxc1` and `cls-maxqc1`/`cls-maxqc2` are among the twelve shapes.
@@ -655,12 +658,12 @@ inference and never the premises. The report carries a digest of the table that 
 runs can be compared, and `tests/lean_horn_certificate_test.rs` fails if a user-rule run ever
 reports the absolute verdict.
 
-Thirty-one of the engine's thirty-six rules are Horn rules and appear in the built-in table,
+Thirty-one of the engine's thirty-seven rules are Horn rules and appear in the built-in table,
 which has thirty-three entries because `scm-eqc1` and `scm-eqp1` each license two conclusions;
-thirty-three is the count `the_built_in_rules_are_emitted_as_data` pins. Five are not: `cls-int1`,
-`cls-int2`, `cls-uni`, `cls-oo` and `prp-spo2` each read an RDF list off the graph, so the LIST is a
-premise and the premise count is data rather than fixed by the rule. They remain hardcoded arms. A
-user rule language stops at the same boundary.
+thirty-three is the count `the_built_in_rules_are_emitted_as_data` pins. Six are not: `cls-int1`,
+`cls-int2`, `cls-uni`, `cls-oo`, `prp-spo2` and `prp-key` each read an RDF list off the graph, so
+the LIST is a premise and the premise count is data rather than fixed by the rule. They remain
+hardcoded arms. A user rule language stops at the same boundary.
 
 ### What a binding must look like
 
@@ -926,7 +929,7 @@ The verdict table follows the one above.
 | `preserved_under_supplied_rules_checked` | `OOCert.horn_certificate_sound` | true in every model of the projection that **also satisfies** your rules. Carries the table's digest. Never shortened |
 | `preserved_asserted` | none | the claim is literally in the slice. A lookup, not a theorem |
 | `preserved_unchecked` | none | the ENGINE derived it and no checker looked |
-| `lost_under_profile_unchecked` | none | not derivable from the slice under this profile, bounded by a rule table covering 36 of the profile's 78 rules |
+| `lost_under_profile_unchecked` | none | not derivable from the slice under this profile, bounded by a rule table covering 37 of the profile's 78 rules |
 | `ungrounded_in_source` | none | NEITHER graph derives it, so the generator invented it and a better retriever will not help |
 
 Every run also checks monotonicity: OWL RL is monotone and a projection is a subset, so anything the

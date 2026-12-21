@@ -44,9 +44,9 @@ Direct Semantics has no `rdfs:subClassOf` triples at all. Do not reinstate it
 without a formalisation of that translation.
 
 The list constructors are the exception to "conditions on the interpretation
-alone". `owl:intersectionOf`, `owl:unionOf`, `owl:oneOf` and
-`owl:propertyChainAxiom` point at an RDF list, and `Model` reads that list off
-the ASSERTED GRAPH, through `Chain`.
+alone". `owl:intersectionOf`, `owl:unionOf`, `owl:oneOf`,
+`owl:propertyChainAxiom` and `owl:hasKey` point at an RDF list, and `Model`
+reads that list off the ASSERTED GRAPH, through `Chain`.
 
 **The reason once given for that is false and is replaced here.** The W3C tables
 do NOT read the list off the graph. RDF-Based Semantics defines "`s` sequence of
@@ -62,7 +62,8 @@ of `G` satisfies `G`'s own `rdf:first` and `rdf:rest` triples, so every `Chain G
 list is a semantic sequence, while a semantic sequence assembled from pairs the
 graph never asserts is not a `Chain G` list. `Chain` therefore fires on strictly
 fewer lists, the conditions stated over it are WEAKER than Tables 5.4, 5.5 and
-5.11, the model class is larger, and entailment still transfers outward. What does not
+5.11 (and, for `key`, than Table 5.14 taken with Table 5.9's `owl:sameAs` row),
+the model class is larger, and entailment still transfers outward. What does not
 follow is the converse, and `W3CModel` records that gap at its list fields
 rather than closing it: no rule in this checker consumes `rdf:first` or
 `rdf:rest` semantically, so nothing here needs a sequence relation.
@@ -206,22 +207,23 @@ direction is used, by `eq-sym`, `eq-trans`, `eq-rep-s`, `eq-rep-p` and
 `eq-rep-o`. `eq-ref` would need the converse and is not a rule here.
 
 **Amended 21 December 2026.** The last two sentences were true of the rules
-they list and are no longer true of the rule set. `prp-fp` and `cls-maxqc3`
-conclude an `owl:sameAs` TRIPLE, and the cells of the RDF-Based Semantics behind
-them (Table 5.13's `owl:FunctionalProperty` row, Table 5.6's qualified maximum
-row) conclude an IDENTITY, `y₁ = y₂`. Turning that identity into the triple is
-the right-to-left half of Table 5.9's `owl:sameAs` row, so each of those rules
-needs the converse, at exactly one pair: the pair its own cell has just proved
-equal.
+they list and are no longer true of the rule set. `prp-fp`, `cls-maxqc3` and
+`prp-key` conclude an `owl:sameAs` TRIPLE, and the cells of the RDF-Based
+Semantics behind them (Table 5.13's `owl:FunctionalProperty` row, Table 5.6's
+qualified maximum row, Table 5.14) conclude an IDENTITY, `y₁ = y₂` or `x = y`.
+Turning that identity into the triple is the right-to-left half of Table 5.9's
+`owl:sameAs` row, so each of those rules needs the converse, at exactly one
+pair: the pair its own cell has just proved equal.
 
 What changed is therefore this and nothing wider. `Conditions` gains `fp` and
-`maxqc3`, each a composite of one cell with Table 5.9's right-to-left half
-applied at the pair that cell yields. The universe-wide converse is still NOT
-assumed, here or in `W3C.lean` or in `Conforming.lean`, so `owl:sameAs` need not
-be reflexive: an interpretation whose `owl:sameAs` extension is empty is still a
-model wherever no functional property and no qualified maximum-one restriction
-applies, and the Herbrand witnesses of `Witness.lean` are exactly that. `eq-ref`
-is still not a rule here. `same` is unchanged and is still the forward half.
+`maxqc3` and `Model` gains `key`, each a composite of one cell with Table 5.9's
+right-to-left half applied at the pair that cell yields. The universe-wide
+converse is still NOT assumed, here or in `W3C.lean` or in `Conforming.lean`,
+so `owl:sameAs` need not be reflexive: an interpretation whose `owl:sameAs`
+extension is empty is still a model wherever no functional property, no
+qualified maximum-one restriction and no key applies, and the Herbrand
+witnesses of `Witness.lean` are exactly that. `eq-ref` is still not a rule
+here. `same` is unchanged and is still the forward half.
 -/
 namespace OOCert
 
@@ -236,6 +238,11 @@ def oneOf : Term := "<http://www.w3.org/2002/07/owl#oneOf>"
 `oneOf` is: one rule mentions it and that rule's condition is a field of
 `Model` below. -/
 def propertyChainAxiom : Term := "<http://www.w3.org/2002/07/owl#propertyChainAxiom>"
+
+/-- `owl:hasKey`, which `prp-key` reads. Here for the reason `oneOf` is: one
+rule mentions it and that rule's condition is a field of `Model` below. RBS
+Table 5.3 gives it the row `owl:hasKey | ∈ IP | ⊆ IC × ISEQ`. -/
+def hasKey : Term := "<http://www.w3.org/2002/07/owl#hasKey>"
 
 /-- `owl:FunctionalProperty`, the class `prp-fp` reads. RBS Table 5.2 gives it
 the row `owl:FunctionalProperty | ∈ IC | ⊆ IP`. -/
@@ -320,8 +327,8 @@ structure Conditions (I : Interp) : Prop where
 
   Amended 21 December 2026: this is the forward half of RBS Table 5.9's
   `owl:sameAs` row and it stays the only half assumed of the row as a whole. The
-  right-to-left half enters at `fp` and `maxqc3` below, restricted in each to
-  the one pair the rule's own cell proves equal. -/
+  right-to-left half enters at `fp` and `maxqc3` below and at `Model.key`,
+  restricted in each to the one pair the rule's own cell proves equal. -/
   same : ∀ a b, I.iext (I.ι V.sameAs) a b → a = b
   /-- scm-eqc1, scm-eqc2. -/
   eqc : ∀ a b, I.iext (I.ι V.equivalentClass) a b → I.sc a b ∧ I.sc b a
@@ -578,9 +585,9 @@ structure Model (I : Interp) (G : List Triple) : Prop where
   rule concluding `owl:sameAs` or a clash would need, and no rule here
   concludes either, so assuming it would shrink the model class for nothing.
 
-  Amended 21 December 2026: two rules here now conclude `owl:sameAs`, `prp-fp`
-  and `cls-maxqc3`, and neither reads an enumeration. The `⊆` half is still
-  consumed by nothing and is still not assumed.
+  Amended 21 December 2026: three rules here now conclude `owl:sameAs`,
+  `prp-fp`, `cls-maxqc3` and `prp-key`, and none of them reads an enumeration.
+  The `⊆` half is still consumed by nothing and is still not assumed.
 
   **The claim that `Witness.lean`'s `an_unlisted_individual_is_not_entailed` is
   "the check that it really was left out" is FALSE and is withdrawn here.** That
@@ -623,6 +630,55 @@ structure Model (I : Interp) (G : List Triple) : Prop where
   so more interpretations are models, which is the safe direction. -/
   spo2 : ∀ p l ps, (⟨p, V.propertyChainAxiom, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
     ∀ x y, I.path ps x y → I.iext (I.ι p) x y
+  /-- **prp-key.** Two members of a keyed class that share a value of every key
+  property are the same thing, and the rule says so with an `owl:sameAs` triple.
+
+  OWL 2 Profiles, Table 5, verbatim: if `T(?c, owl:hasKey, ?u)`,
+  `LIST[?u, ?p1, ..., ?pn]`, `T(?x, rdf:type, ?c)`, `T(?x, ?p1, ?z1)`, `...`,
+  `T(?x, ?pn, ?zn)`, `T(?y, rdf:type, ?c)`, `T(?y, ?p1, ?z1)`, `...`,
+  `T(?y, ?pn, ?zn)` then `T(?x, owl:sameAs, ?y)`.
+
+  RDF-Based Semantics Table 5.14, verbatim: "if s sequence of p₁ , … , pₙ ∈ IR
+  then ( c , s ) ∈ IEXT(I(owl:hasKey)) iff c ∈ IC , p₁ , … , pₙ ∈ IP ,
+  ∀ x , y , z₁ , … , zₙ : if x ∈ ICEXT(c) and y ∈ ICEXT(c) and ( x , zₖ ) ∈
+  IEXT(pₖ) and ( y , zₖ ) ∈ IEXT(pₖ) for each 1 ≤ k ≤ n then x = y". Table 5.9's
+  `owl:sameAs` row is quoted at `Conditions.fp`. Read out of the raw HTML on
+  21 December 2026.
+
+  What is assumed, precisely. The left-to-right half of the cell concludes the
+  IDENTITY `x = y`; Table 5.9's right-to-left half AT THAT PAIR turns it into
+  the triple the rule concludes. This field is those two composed and nothing
+  wider, and it is less than the cell in four ways. The `c ∈ IC` and
+  `p₁ , … , pₙ ∈ IP` conjuncts are not asked for. The `owl:hasKey` triple and its
+  list are read off the asserted graph, as for the other list fields, so fewer
+  lists fire. The list has a member. And the right-to-left half of the cell is not
+  assumed: it would put an `owl:hasKey` triple into every model in which the
+  uniqueness happens to hold, and no rule here concludes one. Table 5.9's
+  right-to-left half is assumed at no pair but the one the key identifies, so
+  `owl:sameAs` need not be reflexive, and a graph with no `owl:hasKey` triple
+  is not constrained by this field at all.
+
+  The `ps ≠ []` guard is deliberate, for the reason the one on `spo2` is. At
+  `n = 0` the cell reads "∀ x , y : if x ∈ ICEXT(c) and y ∈ ICEXT(c) then
+  x = y", which gives a class with an empty key at most one member. No rule
+  consumes that: `prp-key` over `rdf:nil` has no value triple to tie its two
+  subjects, and `checkStep` refuses the step
+  (`checkStep_rejects_prpKey_over_nil` in `Soundness.lean`). Leaving the case
+  out is the weaker assumption, so more interpretations are models, which is
+  the safe direction.
+
+  Every OWL 2 RDF-Based interpretation satisfies the cell and Table 5.9 in
+  full, and every `Chain G` list of a graph it satisfies is a semantic sequence
+  in it, so it satisfies this composite and the model class still contains
+  every one of them. `W3C.lean`'s `key_of_cells` is the composition as a
+  theorem, with the two halves as hypotheses, and
+  `key_iff_cell_and_members_reflexive` says exactly how much of Table 5.9's
+  converse the field carries: reflexivity of `owl:sameAs` at the members of a
+  keyed class that have a value for every key property. -/
+  key : ∀ c l ps, (⟨c, V.hasKey, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
+    ∀ x y, I.cext (I.ι c) x → I.cext (I.ι c) y →
+    (∀ p ∈ ps, ∃ z, I.iext (I.ι p) x z ∧ I.iext (I.ι p) y z) →
+    I.iext (I.ι V.sameAs) x y
 
 /-- Entailment relative to an arbitrary class of interpretations. The soundness
 proof never needs more than "every interpretation in this class models `G`", so

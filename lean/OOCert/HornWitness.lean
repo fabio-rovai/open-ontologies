@@ -279,6 +279,9 @@ theorem demoH_is_a_model : Model (herbrand demoH) demoG where
   spo2 := by
     intro p l _ hc
     exact absurd hc (not_mem_pred demoG V.propertyChainAxiom (by decide) p l)
+  key := by
+    intro p l _ hc
+    exact absurd hc (not_mem_pred demoG V.hasKey (by decide) p l)
 
 /-- Adding a user rule does not collapse entailment: `a gp b` is still not a
 consequence, so the Horn layer derives less than everything. -/

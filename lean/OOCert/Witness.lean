@@ -16,9 +16,9 @@ by argument.
 2. **If `Entails` held of everything anyway**, soundness would still say nothing.
    `not_everything_is_entailed` exhibits a triple that is not entailed.
 
-Five later sections do the same job for the conditions the restriction-ordering rules, the list
-rules and the two identity rules added, and each is a PAIR: what the rule draws, proved for an arbitrary model, next to something the
-same premises do not give, refuted by a model of them.
+Six later sections do the same job for the conditions the restriction-ordering rules, the list
+rules and the three identity rules added, and each is a PAIR: what the rule draws, proved for an
+arbitrary model, next to something the same premises do not give, refuted by a model of them.
 
 | pair | says |
 |---|---|
@@ -34,17 +34,20 @@ same premises do not give, refuted by a model of them.
 | `without_the_functional_typing_the_values_are_not_identified` | and the identity is owed to the typing: the same two value triples without it give nothing |
 | `two_fillers_of_a_qualified_max_one_restriction_are_identified` | `cls-maxqc3` identifies two fillers of a qualified max-1 restriction that are both in its class |
 | `an_unqualified_filler_is_not_identified` | and a filler outside the class is not counted |
+| `two_members_sharing_every_key_value_are_identified` | `prp-key` identifies two members of a keyed class that share a value of every key property |
+| `two_members_agreeing_on_one_key_property_are_not_identified` | and it needs every key property: agreeing on one of two and differing on the other gives nothing |
 
 The property-chain section carries two things the other three do not. `the_chain_certificate_is_accepted`
 runs `checkCert` itself on a certificate whose only step is the `prp-spo2` arm, so the arm is known to
 fire and not only to be sound, and `without_the_chain_axiom_the_pair_is_not_entailed` removes the one
 axiom triple and refutes the same conclusion, so what the arm concludes is owed to the axiom it cites.
 
-The last two pairs are about the first rules here that conclude `owl:sameAs` (21 December 2026),
-and their section says why the positive half of each needs a model this file cannot build: the
-premises identify two different terms, and no Herbrand interpretation does that. The model is
-`W3CWitness.lean`'s `mergeI false`. `a_model_need_not_make_sameAs_reflexive` records what those two
-rules did NOT bring with them, which is the universe-wide converse of RBS Table 5.9.
+The last three pairs are about the first rules here that conclude `owl:sameAs` (21 December 2026),
+and their sections say why the positive half of each needs a model this file cannot build: the
+premises identify two different terms, and no Herbrand interpretation does that. The models are
+`W3CWitness.lean`'s `mergeI false` and `keyI false`. `a_model_need_not_make_sameAs_reflexive`
+records what those three rules did NOT bring with them, which is the universe-wide converse of RBS
+Table 5.9.
 
 The `scm-avf2` pair is the one that earns its place. Three of the four restriction-ordering rules
 conclude `c1 subClassOf c2` and that one concludes `c2 subClassOf c1`, so copying the pattern gives
@@ -117,6 +120,7 @@ theorem saturated_is_a_model (G : List Triple) : Model saturated G where
   uni := fun _ _ _ _ _ _ _ _ _ => trivial
   oneOf := by intros; trivial
   spo2 := by intros; trivial
+  key := by intros; trivial
 
 /-! ## Herbrand interpretations -/
 
@@ -195,6 +199,9 @@ theorem empty_herbrand_is_a_model : Model (herbrand []) [] where
   spo2 := by
     intro p l _ hp
     exact absurd hp (not_mem_pred [] V.propertyChainAxiom (by simp) p l)
+  key := by
+    intro p l _ hp
+    exact absurd hp (not_mem_pred [] V.hasKey (by simp) p l)
 
 /-- Entailment is not trivial.
 
@@ -326,6 +333,9 @@ theorem svf_witness_is_a_model : Model (herbrand svfWitness) svfPremises where
   spo2 := by
     intro p l _ hp
     exact absurd hp (not_mem_pred svfPremises V.propertyChainAxiom (by decide) p l)
+  key := by
+    intro p l _ hp
+    exact absurd hp (not_mem_pred svfPremises V.hasKey (by decide) p l)
 
 /-- **The old rule was unsound.** `C ⊑ ∃p.D` together with `x p y` and `y ∈ D` does not entail
 `x ∈ C`. The reasoner derived exactly this until 13 September 2026.
@@ -494,6 +504,9 @@ theorem avf_witness_is_a_model : Model (herbrand avfWitness) avfPremises where
   spo2 := by
     intro p l _ hp
     exact absurd hp (not_mem_pred avfPremises V.propertyChainAxiom (by decide) p l)
+  key := by
+    intro p l _ hp
+    exact absurd hp (not_mem_pred avfPremises V.hasKey (by decide) p l)
 
 /-- **The direction the W3C table gives.** Proved for an arbitrary model, not
 just the witness, so it is the rule and not an accident of this graph. -/
@@ -653,6 +666,9 @@ theorem oo_witness_is_a_model : Model (herbrand ooWitness) ooPremises where
   spo2 := by
     intro p l _ hp
     exact absurd hp (not_mem_pred ooPremises V.propertyChainAxiom (by decide) p l)
+  key := by
+    intro p l _ hp
+    exact absurd hp (not_mem_pred ooPremises V.hasKey (by decide) p l)
 
 /-- **`cls-oo` earns its conclusion.** Proved for an arbitrary model. -/
 theorem an_enumerated_member_is_entailed : Entails ooPremises ⟨tA, V.type, tE⟩ := by
@@ -819,6 +835,9 @@ theorem int_witness_is_a_model : Model (herbrand intWitness) intPremises where
   spo2 := by
     intro p l _ hp
     exact absurd hp (not_mem_pred intPremises V.propertyChainAxiom (by decide) p l)
+  key := by
+    intro p l _ hp
+    exact absurd hp (not_mem_pred intPremises V.hasKey (by decide) p l)
 
 /-- **`cls-int2` earns its conclusion.** Being a `K` makes `w` an `M1`. -/
 theorem a_member_of_the_intersection_is_entailed : Entails intPremises ⟨tw, V.type, tM1⟩ := by
@@ -1024,6 +1043,9 @@ theorem spo_without_axiom_is_a_model : Model (herbrand spoWithoutAxiom) spoWitho
   spo2 := by
     intro p l _ hp
     exact absurd hp (not_mem_pred spoWithoutAxiom V.propertyChainAxiom (by decide) p l)
+  key := by
+    intro p l _ hp
+    exact absurd hp (not_mem_pred spoWithoutAxiom V.hasKey (by decide) p l)
 
 /-- **And the conclusion is owed to the axiom.** The list, `a r b` and `b s c` are all still there;
 only `t owl:propertyChainAxiom l` is gone, and `a t c` no longer follows. So the step
@@ -1142,6 +1164,7 @@ theorem spo_witness_is_a_model : Model (herbrand spoWitness) spoPremises where
   uni := by intro c l _ hc; exact absurd hc (not_mem_pred spoPremises V.unionOf (by decide) c l)
   oneOf := by intro c l _ hc; exact absurd hc (not_mem_pred spoPremises V.oneOf (by decide) c l)
   spo2 := spo_witness_chain
+  key := fun c l _ hc => absurd hc (not_mem_pred spoPremises V.hasKey (by decide) c l)
 
 /-- **And it needs every link.** `a r b` is the first step of the chain and no model has to make it
 a `t` pair, so the condition asks for the whole path and not for a prefix of it.
@@ -1153,7 +1176,7 @@ theorem one_link_of_the_chain_is_not_the_chain :
   absurd (h (herbrand spoWitness) spo_witness_is_a_model)
     (by decide : (⟨pcA, pcT, pcB⟩ : Triple) ∉ spoWitness)
 
-/-! ### The two rules that conclude `owl:sameAs`, and why their premises have no Herbrand model
+/-! ### `prp-fp` and `cls-maxqc3`, and why their premises have no Herbrand model
 
 `prp-fp` and `cls-maxqc3` are the first rules here whose conclusion is an identity, and that changes
 what a witness has to be. Every section above settles its results on the Herbrand interpretation of
@@ -1314,6 +1337,8 @@ theorem fp_without_typing_is_a_model : Model (herbrand fpWithoutTyping) fpWithou
   oneOf := fun c l _ hc => absurd hc (not_mem_pred fpWithoutTyping V.oneOf (by decide) c l)
   spo2 := fun c l _ hc =>
     absurd hc (not_mem_pred fpWithoutTyping V.propertyChainAxiom (by decide) c l)
+  key := fun c l _ hc =>
+    absurd hc (not_mem_pred fpWithoutTyping V.hasKey (by decide) c l)
 
 /-- **And the identity is owed to the typing.** Both value triples are still there; only
 `f rdf:type owl:FunctionalProperty` is gone, and `y1 owl:sameAs y2` no longer follows. Two values of
@@ -1496,6 +1521,8 @@ theorem mq_witness_is_a_model : Model (herbrand mqWitness) mqWithoutSecondTyping
   oneOf := fun c l _ hc => absurd hc (not_mem_pred mqWithoutSecondTyping V.oneOf (by decide) c l)
   spo2 := fun c l _ hc =>
     absurd hc (not_mem_pred mqWithoutSecondTyping V.propertyChainAxiom (by decide) c l)
+  key := fun c l _ hc =>
+    absurd hc (not_mem_pred mqWithoutSecondTyping V.hasKey (by decide) c l)
 
 /-- **And the identity is owed to the typing of the SECOND filler.** The restriction, the
 membership of `u`, both `g`-successors and the typing of `w1` are all still there; only
@@ -1533,13 +1560,379 @@ theorem the_weakened_maxqc3_premises_force_a_reflexive_pair :
     (by decide : (⟨mqW1, V.sameAs, mqW1⟩ : Triple) ∉ mqWithoutSecondTyping)
 
 /-- **`Model` does not make `owl:sameAs` reflexive.** There is a model in which the extension of
-`owl:sameAs` is empty, so no pair `(a, a)` is in it. The two composite conditions added on
-21 December 2026 did not bring the universe-wide converse of Table 5.9 in by the back door, and this
-is the theorem that would fail if a later edit did. -/
+`owl:sameAs` is empty, so no pair `(a, a)` is in it. The three composite conditions added on
+21 December 2026 (`Conditions.fp`, `Conditions.maxqc3` and `Model.key`) did not bring the
+universe-wide converse of Table 5.9 in by the back door, and this is the theorem that would fail if
+a later edit did. -/
 theorem a_model_need_not_make_sameAs_reflexive :
     ∃ (I : Interp) (G : List Triple), Model I G ∧ ∀ a b : I.D, ¬ I.iext (I.ι V.sameAs) a b :=
   ⟨herbrand [], [], empty_herbrand_is_a_model,
     fun a b h => absurd h (not_mem_pred [] V.sameAs (by simp) a b)⟩
+
+/-! ### `prp-key`, the list rule that concludes `owl:sameAs`
+
+`keyPremises` is a class `Keyed` with the key `(k1 k2)` as an RDF list and two members, `m` and `n`,
+that share the `k1` value `z1` and the `k2` value `z2`. `n` has a second `k2` value, `z3`, which `m`
+does not have: a key property need not be functional, and one shared value per property is all the
+rule asks for.
+
+The statements are the ones the section above makes, for the same reasons. `checkCert` accepts the
+certificate, so the arm fires. The conclusion `m owl:sameAs n` is entailed, proved for an arbitrary
+model from `Model.key`. No Herbrand interpretation models the premises, because `m` and `n` are two
+terms; the model is `W3CWitness.lean`'s `keyI false`. Take away the one triple `n k2 z2` and the two
+members agree on `k1` and DISAGREE on `k2`, each having a value the other lacks, and the identity is
+refuted on a Herbrand interpretation of what is left.
+
+The forged step that matters most is stated against that weakened graph. It cites `m k2 z2` against
+`n k2 z3`, every premise of it is asserted there, and its conclusion is the one just refuted. The
+only thing that stops it is the comparison of the two objects at each position, and
+`rejects_key_when_a_value_differs_between_the_sides` is that refusal by `checkCert` itself.
+
+The countermodel carries two reflexive pairs, `m owl:sameAs m` and `n owl:sameAs n`, and both are
+forced, as the one in `mqWitness` is: each member shares every key value with itself, so `Model.key`
+applies at `x = y`. `the_weakened_key_premises_force_a_reflexive_pair` proves the bare Herbrand
+interpretation is not a model. That is how much of Table 5.9's right-to-left half the condition
+assumes, and `W3C.lean`'s `key_iff_cell_and_members_reflexive` states it in general. -/
+
+def kC : Term := "<e:Keyed>"
+def kP1 : Term := "<e:k1>"
+def kP2 : Term := "<e:k2>"
+def kM : Term := "<e:m>"
+def kN : Term := "<e:n>"
+def kZ1 : Term := "<e:z1>"
+def kZ2 : Term := "<e:z2>"
+def kZ3 : Term := "<e:z3>"
+def kL0 : Term := "_:k0"
+def kL1 : Term := "_:k1"
+
+/-- The key `(k1 k2)` of `Keyed`, and two members that agree on `k1` and differ on `k2`: `m` has
+`z2`, `n` has `z3`, and neither has the other's. -/
+def keyWithoutSharedValue : List Triple :=
+  [ ⟨kC, V.hasKey, kL0⟩,
+    ⟨kL0, V.first, kP1⟩, ⟨kL0, V.rest, kL1⟩,
+    ⟨kL1, V.first, kP2⟩, ⟨kL1, V.rest, V.nil⟩,
+    ⟨kM, V.type, kC⟩, ⟨kM, kP1, kZ1⟩, ⟨kM, kP2, kZ2⟩,
+    ⟨kN, V.type, kC⟩, ⟨kN, kP1, kZ1⟩, ⟨kN, kP2, kZ3⟩ ]
+
+/-- The same eleven triples under the one that gives `n` the `k2` value `m` has. -/
+def keyPremises : List Triple := ⟨kN, kP2, kZ2⟩ :: keyWithoutSharedValue
+
+/-- The step the engine writes, in the premise order `Rules.lean` documents: the key triple, the
+list chain, the typing of `m` and its two key values, then the typing of `n` and its two key values,
+the same object at each position. -/
+def keyStep : Step :=
+  { rule := .prpKey
+    premises :=
+      [ ⟨kC, V.hasKey, kL0⟩,
+        ⟨kL0, V.first, kP1⟩, ⟨kL0, V.rest, kL1⟩,
+        ⟨kL1, V.first, kP2⟩, ⟨kL1, V.rest, V.nil⟩,
+        ⟨kM, V.type, kC⟩, ⟨kM, kP1, kZ1⟩, ⟨kM, kP2, kZ2⟩,
+        ⟨kN, V.type, kC⟩, ⟨kN, kP1, kZ1⟩, ⟨kN, kP2, kZ2⟩ ]
+    conclusion := ⟨kM, V.sameAs, kN⟩ }
+
+/-- **The `prp-key` arm fires.** `checkCert`, the function `oo-cert` runs, accepts the
+certificate. -/
+theorem the_key_certificate_is_accepted : checkCert keyPremises [keyStep] = true := by
+  rw [checkCert_single]
+  decide
+
+/-- What the accepted certificate is worth: `certificate_sound` applied to it. -/
+theorem the_key_certificate_entails_its_conclusion : Entails keyPremises ⟨kM, V.sameAs, kN⟩ :=
+  certificate_sound keyPremises [keyStep] the_key_certificate_is_accepted keyStep (by simp)
+
+/-- The engine does not write the reflexive conclusion `m owl:sameAs m`, and the checker accepts a
+step that draws it: one member cited on both sides is an instance of the rule like any other. -/
+theorem a_reflexive_key_conclusion_is_accepted :
+    checkCert keyPremises
+      [{ rule := .prpKey
+         premises :=
+           [ ⟨kC, V.hasKey, kL0⟩,
+             ⟨kL0, V.first, kP1⟩, ⟨kL0, V.rest, kL1⟩,
+             ⟨kL1, V.first, kP2⟩, ⟨kL1, V.rest, V.nil⟩,
+             ⟨kM, V.type, kC⟩, ⟨kM, kP1, kZ1⟩, ⟨kM, kP2, kZ2⟩,
+             ⟨kM, V.type, kC⟩, ⟨kM, kP1, kZ1⟩, ⟨kM, kP2, kZ2⟩ ]
+         conclusion := ⟨kM, V.sameAs, kM⟩ }] = true := by
+  rw [checkCert_single]
+  decide
+
+/-! Seven ways to get the `prp-key` step wrong. In the first five "asserted" is membership in
+`keyPremises` and `derived` answers true to every triple there is, so nothing is refused for want of
+a premise. The sixth lets every triple count as asserted too. The seventh is the one described
+above, and it is stated on `checkCert` over the weakened graph. -/
+
+/-- The side of `n` before the side of `m`, under the same conclusion. -/
+theorem rejects_key_sides_in_the_wrong_order :
+    checkStep (fun t => decide (t ∈ keyPremises)) (fun _ => true)
+      { keyStep with premises :=
+          [ ⟨kC, V.hasKey, kL0⟩,
+            ⟨kL0, V.first, kP1⟩, ⟨kL0, V.rest, kL1⟩,
+            ⟨kL1, V.first, kP2⟩, ⟨kL1, V.rest, V.nil⟩,
+            ⟨kN, V.type, kC⟩, ⟨kN, kP1, kZ1⟩, ⟨kN, kP2, kZ2⟩,
+            ⟨kM, V.type, kC⟩, ⟨kM, kP1, kZ1⟩, ⟨kM, kP2, kZ2⟩ ] } = false := by decide
+
+/-- The value triples of each side in the order `k2`, `k1`, against a list that reads `k1`, `k2`. -/
+theorem rejects_key_values_in_the_wrong_member_order :
+    checkStep (fun t => decide (t ∈ keyPremises)) (fun _ => true)
+      { keyStep with premises :=
+          [ ⟨kC, V.hasKey, kL0⟩,
+            ⟨kL0, V.first, kP1⟩, ⟨kL0, V.rest, kL1⟩,
+            ⟨kL1, V.first, kP2⟩, ⟨kL1, V.rest, V.nil⟩,
+            ⟨kM, V.type, kC⟩, ⟨kM, kP2, kZ2⟩, ⟨kM, kP1, kZ1⟩,
+            ⟨kN, V.type, kC⟩, ⟨kN, kP2, kZ2⟩, ⟨kN, kP1, kZ1⟩ ] } = false := by decide
+
+/-- One value short: the side of `n` stops after `k1`. -/
+theorem rejects_key_with_a_value_triple_missing :
+    checkStep (fun t => decide (t ∈ keyPremises)) (fun _ => true)
+      { keyStep with premises :=
+          [ ⟨kC, V.hasKey, kL0⟩,
+            ⟨kL0, V.first, kP1⟩, ⟨kL0, V.rest, kL1⟩,
+            ⟨kL1, V.first, kP2⟩, ⟨kL1, V.rest, V.nil⟩,
+            ⟨kM, V.type, kC⟩, ⟨kM, kP1, kZ1⟩, ⟨kM, kP2, kZ2⟩,
+            ⟨kN, V.type, kC⟩, ⟨kN, kP1, kZ1⟩ ] } = false := by decide
+
+/-- The typing of `n` left out, so that nothing says the second subject is in the class. -/
+theorem rejects_key_without_the_second_typing :
+    checkStep (fun t => decide (t ∈ keyPremises)) (fun _ => true)
+      { keyStep with premises :=
+          [ ⟨kC, V.hasKey, kL0⟩,
+            ⟨kL0, V.first, kP1⟩, ⟨kL0, V.rest, kL1⟩,
+            ⟨kL1, V.first, kP2⟩, ⟨kL1, V.rest, V.nil⟩,
+            ⟨kM, V.type, kC⟩, ⟨kM, kP1, kZ1⟩, ⟨kM, kP2, kZ2⟩,
+            ⟨kN, kP1, kZ1⟩, ⟨kN, kP2, kZ2⟩ ] } = false := by decide
+
+/-- A one-member key `(k1)` that nobody asserted, under which the shared `z1` alone would identify
+`m` and `n`. The typings and both value triples are asserted; the list cell `_:k0 rdf:rest rdf:nil`
+is not, and a derived list cell does not count. -/
+theorem rejects_a_key_that_was_not_asserted :
+    checkStep (fun t => decide (t ∈ keyPremises)) (fun _ => true)
+      { rule := .prpKey
+        premises :=
+          [ ⟨kC, V.hasKey, kL0⟩,
+            ⟨kL0, V.first, kP1⟩, ⟨kL0, V.rest, V.nil⟩,
+            ⟨kM, V.type, kC⟩, ⟨kM, kP1, kZ1⟩,
+            ⟨kN, V.type, kC⟩, ⟨kN, kP1, kZ1⟩ ]
+        conclusion := ⟨kM, V.sameAs, kN⟩ } = false := by decide
+
+/-- A key step over `rdf:nil`, with every triple there is counted as asserted and as derived. It
+cites the two typings and no value, and would identify any two members of the class.
+`Soundness.lean`'s `checkStep_rejects_prpKey_over_nil` is the same refusal for every class, every
+padding and every conclusion. -/
+theorem rejects_a_key_step_over_nil :
+    checkStep (fun _ => true) (fun _ => true)
+      { rule := .prpKey
+        premises := [⟨kC, V.hasKey, V.nil⟩, ⟨kM, V.type, kC⟩, ⟨kN, V.type, kC⟩]
+        conclusion := ⟨kM, V.sameAs, kN⟩ } = false := by decide
+
+/-- **A value that differs between the two sides.** Over the weakened graph, the step cites
+`m k2 z2` against `n k2 z3`. Every premise is asserted in that graph and the conclusion is not
+entailed by it (`two_members_agreeing_on_one_key_property_are_not_identified` below), so accepting
+the step would be unsound; the arm compares the two objects and `checkCert` refuses. -/
+theorem rejects_key_when_a_value_differs_between_the_sides :
+    checkCert keyWithoutSharedValue
+      [{ keyStep with premises :=
+           [ ⟨kC, V.hasKey, kL0⟩,
+             ⟨kL0, V.first, kP1⟩, ⟨kL0, V.rest, kL1⟩,
+             ⟨kL1, V.first, kP2⟩, ⟨kL1, V.rest, V.nil⟩,
+             ⟨kM, V.type, kC⟩, ⟨kM, kP1, kZ1⟩, ⟨kM, kP2, kZ2⟩,
+             ⟨kN, V.type, kC⟩, ⟨kN, kP1, kZ1⟩, ⟨kN, kP2, kZ3⟩ ] }] = false := by
+  rw [checkCert_single]
+  decide
+
+/-- A two-cell list has exactly its two members, in any graph whose `rdf:first` and `rdf:rest`
+triples at the two cells are the ones given and in which `rdf:nil` is the subject of nothing. The
+three list sections above each prove their own instance; this is the general statement, because the
+key graphs need it twice here and twice more in `W3CWitness.lean`. -/
+theorem chain_two {G : List Triple} {l0 l1 m0 m1 : Term}
+    (hf0 : ∀ t ∈ G, t.s = l0 → t.p = V.first → t.o = m0)
+    (hr0 : ∀ t ∈ G, t.s = l0 → t.p = V.rest → t.o = l1)
+    (hf1 : ∀ t ∈ G, t.s = l1 → t.p = V.first → t.o = m1)
+    (hr1 : ∀ t ∈ G, t.s = l1 → t.p = V.rest → t.o = V.nil)
+    (hnil : ∀ t ∈ G, t.s ≠ V.nil) (h0 : l0 ≠ V.nil) (h1 : l1 ≠ V.nil) :
+    ∀ ms, Chain G l0 ms → ms = [m0, m1] := by
+  intro ms h
+  rcases chain_inv h with ⟨hn, _⟩ | ⟨a, l', ms', rfl, a1, a2, hr⟩
+  · exact absurd hn h0
+  · have ha : a = m0 := hf0 _ a1 rfl rfl
+    have hl : l' = l1 := hr0 _ a2 rfl rfl
+    subst ha; subst hl
+    rcases chain_inv hr with ⟨hn, _⟩ | ⟨b, l'', ms'', rfl, b1, b2, hr'⟩
+    · exact absurd hn h1
+    · have hb : b = m1 := hf1 _ b1 rfl rfl
+      have hl' : l'' = V.nil := hr1 _ b2 rfl rfl
+      subst hb; subst hl'
+      rcases chain_inv hr' with ⟨_, rfl⟩ | ⟨_, _, _, _, c1, _, _⟩
+      · rfl
+      · exact absurd rfl (hnil _ c1)
+
+/-- The list of `keyPremises` is `(k1 k2)`. Not `private`: `W3CWitness.lean` reads it for the
+`W3CModel` of the same graph. -/
+theorem key_chain : ∀ ms, Chain keyPremises kL0 ms → ms = [kP1, kP2] :=
+  chain_two (l1 := kL1) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide)
+
+/-- And so is the list of the weakened graph, which removes no list cell. Not `private`, for the
+same reason. -/
+theorem key_weak_chain : ∀ ms, Chain keyWithoutSharedValue kL0 ms → ms = [kP1, kP2] :=
+  chain_two (l1 := kL1) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide)
+
+/-- The one `owl:hasKey` triple of each graph. Not `private`, for the same reason. -/
+theorem key_only_hasKey :
+    ∀ t ∈ keyPremises, t.p = V.hasKey → t.s = kC ∧ t.o = kL0 := by decide
+
+theorem key_weak_only_hasKey :
+    ∀ t ∈ keyWithoutSharedValue, t.p = V.hasKey → t.s = kC ∧ t.o = kL0 := by decide
+
+/-- **`prp-key` earns its conclusion.** Proved for an arbitrary model, from `Model.key` and not
+through the checker. -/
+theorem two_members_sharing_every_key_value_are_identified :
+    Entails keyPremises ⟨kM, V.sameAs, kN⟩ := by
+  intro I M
+  have hchain : Chain keyPremises kL0 [kP1, kP2] := by
+    refine Chain.cons (l' := kL1) (by decide) (by decide) ?_
+    exact Chain.cons (l' := V.nil) (by decide) (by decide) Chain.nil
+  have hm := M.facts ⟨kM, V.type, kC⟩ (by decide)
+  have hn := M.facts ⟨kN, V.type, kC⟩ (by decide)
+  have m1 := M.facts ⟨kM, kP1, kZ1⟩ (by decide)
+  have n1 := M.facts ⟨kN, kP1, kZ1⟩ (by decide)
+  have m2 := M.facts ⟨kM, kP2, kZ2⟩ (by decide)
+  have n2 := M.facts ⟨kN, kP2, kZ2⟩ (by decide)
+  refine M.key kC kL0 [kP1, kP2] (by decide) hchain (by simp) _ _ hm hn ?_
+  intro p hp
+  rcases List.mem_cons.mp hp with rfl | hp
+  · exact ⟨_, m1, n1⟩
+  · rcases List.mem_cons.mp hp with rfl | hp
+    · exact ⟨_, m2, n2⟩
+    · simp at hp
+
+/-- **No Herbrand interpretation is a model of these premises either**, for the reason given at
+`no_herbrand_interpretation_models_the_fp_premises`. The model is `keyI false` in
+`W3CWitness.lean`. -/
+theorem no_herbrand_interpretation_models_the_key_premises (H : List Triple) :
+    ¬ Model (herbrand H) keyPremises := fun M =>
+  absurd (M.conds.same kM kN (two_members_sharing_every_key_value_are_identified _ M))
+    (by decide : kM ≠ kN)
+
+/-- The weakened premises and the two reflexive pairs they force. -/
+def keyWitness : List Triple :=
+  ⟨kM, V.sameAs, kM⟩ :: ⟨kN, V.sameAs, kN⟩ :: keyWithoutSharedValue
+
+/-! The two facts the model proof reads off the thirteen-triple list. -/
+
+private theorem key_sameAs_is_reflexive :
+    ∀ t ∈ keyWitness, t.p = V.sameAs → t.s = t.o := by decide
+
+/-- Two subjects with one `k2` value between them are already an `owl:sameAs` pair of the witness.
+In this graph that is `m` with itself and `n` with itself, and no mixed pair, because `m` and `n`
+share no `k2` value. -/
+private theorem key_closed : ∀ t ∈ keyWitness, ∀ u ∈ keyWitness,
+    t.p = kP2 → u.p = kP2 → t.o = u.o → (⟨t.s, V.sameAs, u.s⟩ : Triple) ∈ keyWitness := by decide
+
+/-- The key condition for `herbrand keyWitness`. It holds at real instances and not for want of
+one: the key is asserted, the list has two members, both `m` and `n` are in the class and each
+shares every key value with itself. -/
+theorem key_witness_key : ∀ c l ps, (⟨c, V.hasKey, l⟩ : Triple) ∈ keyWithoutSharedValue →
+    Chain keyWithoutSharedValue l ps → ps ≠ [] →
+    ∀ x y, (herbrand keyWitness).cext ((herbrand keyWitness).ι c) x →
+      (herbrand keyWitness).cext ((herbrand keyWitness).ι c) y →
+      (∀ p ∈ ps, ∃ z, (herbrand keyWitness).iext ((herbrand keyWitness).ι p) x z ∧
+        (herbrand keyWitness).iext ((herbrand keyWitness).ι p) y z) →
+      (herbrand keyWitness).iext ((herbrand keyWitness).ι V.sameAs) x y := by
+  intro c l ps hc hchain _ x y _ _ hv
+  obtain ⟨rfl, rfl⟩ := key_weak_only_hasKey _ hc rfl
+  have hps := key_weak_chain ps hchain
+  subst hps
+  obtain ⟨z, h1, h2⟩ := hv kP2 (by simp)
+  exact key_closed ⟨x, kP2, z⟩ h1 ⟨y, kP2, z⟩ h2 rfl rfl rfl
+
+/-- The Herbrand interpretation of `keyWitness`. `Model.key` is the one field with an instance, and
+`Conditions.same` holds because the only `owl:sameAs` pairs are the two reflexive ones. -/
+theorem key_witness_is_a_model : Model (herbrand keyWitness) keyWithoutSharedValue where
+  conds :=
+    { sc_sub := fun a b hab => absurd hab (not_mem_pred keyWitness V.subClassOf (by decide) a b)
+      sc_trans := fun a b _ hab => absurd hab (not_mem_pred keyWitness V.subClassOf (by decide) a b)
+      sp_sub := fun a b hab => absurd hab (not_mem_pred keyWitness V.subPropertyOf (by decide) a b)
+      sp_trans := fun a b _ hab =>
+        absurd hab (not_mem_pred keyWitness V.subPropertyOf (by decide) a b)
+      dom := fun p c hpc => absurd hpc (not_mem_pred keyWitness V.domain (by decide) p c)
+      rng := fun p c hpc => absurd hpc (not_mem_pred keyWitness V.range (by decide) p c)
+      trp := fun p hp => absurd hp (not_typed keyWitness V.transitiveProperty (by decide) p)
+      symp := fun p hp => absurd hp (not_typed keyWitness V.symmetricProperty (by decide) p)
+      inv := fun p q hpq => absurd hpq (not_mem_pred keyWitness V.inverseOf (by decide) p q)
+      same := fun a b hab => key_sameAs_is_reflexive ⟨a, V.sameAs, b⟩ hab rfl
+      eqc := fun a b hab => absurd hab (not_mem_pred keyWitness V.equivalentClass (by decide) a b)
+      eqp := fun a b hab =>
+        absurd hab (not_mem_pred keyWitness V.equivalentProperty (by decide) a b)
+      svf := fun r p _ hop => absurd hop (not_mem_pred keyWitness V.onProperty (by decide) r p)
+      avf := fun r p _ hop => absurd hop (not_mem_pred keyWitness V.onProperty (by decide) r p)
+      hv := fun r p _ hop => absurd hop (not_mem_pred keyWitness V.onProperty (by decide) r p)
+      svf_sc := fun c1 _ _ y1 _ hsv =>
+        absurd hsv (not_mem_pred keyWitness V.someValuesFrom (by decide) c1 y1)
+      svf_sp := fun c1 _ _ _ y hsv =>
+        absurd hsv (not_mem_pred keyWitness V.someValuesFrom (by decide) c1 y)
+      avf_sc := fun c1 _ _ y1 _ hav =>
+        absurd hav (not_mem_pred keyWitness V.allValuesFrom (by decide) c1 y1)
+      avf_sp := fun c1 _ _ _ y hav =>
+        absurd hav (not_mem_pred keyWitness V.allValuesFrom (by decide) c1 y)
+      dom_sc := fun p c1 _ hd => absurd hd (not_mem_pred keyWitness V.domain (by decide) p c1)
+      dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred keyWitness V.domain (by decide) p2 c)
+      rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred keyWitness V.range (by decide) p c1)
+      rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred keyWitness V.range (by decide) p2 c)
+      fp := fun p hp => absurd hp (not_typed keyWitness V.functionalProperty (by decide) p)
+      maxqc3 := fun r _ _ h =>
+        absurd h (not_mem_pred keyWitness V.maxQualifiedCardinality (by decide) r V.one) }
+  facts := fun _ ht => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ht)
+  int := fun c l _ hc =>
+    absurd hc (not_mem_pred keyWithoutSharedValue V.intersectionOf (by decide) c l)
+  int2 := fun c l _ hc =>
+    absurd hc (not_mem_pred keyWithoutSharedValue V.intersectionOf (by decide) c l)
+  uni := fun c l _ hc => absurd hc (not_mem_pred keyWithoutSharedValue V.unionOf (by decide) c l)
+  oneOf := fun c l _ hc => absurd hc (not_mem_pred keyWithoutSharedValue V.oneOf (by decide) c l)
+  spo2 := fun c l _ hc =>
+    absurd hc (not_mem_pred keyWithoutSharedValue V.propertyChainAxiom (by decide) c l)
+  key := key_witness_key
+
+/-- **And the identity is owed to the LAST shared value.** The key, both typings, the shared `k1`
+value and a `k2` value on each side are all still there; only `n k2 z2` is gone, and
+`m owl:sameAs n` no longer follows. Agreeing on one key property of two is not agreeing on the key.
+
+This transfers to the `W3CModel` class on a structure whose `owl:sameAs` extension is the whole
+diagonal, as `W3CWitness.lean`'s `two_members_agreeing_on_one_key_property_are_not_w3c_identified`. -/
+theorem two_members_agreeing_on_one_key_property_are_not_identified :
+    ¬ Entails keyWithoutSharedValue ⟨kM, V.sameAs, kN⟩ := fun h =>
+  absurd (h (herbrand keyWitness) key_witness_is_a_model)
+    (by decide : (⟨kM, V.sameAs, kN⟩ : Triple) ∉ keyWitness)
+
+/-- **The reflexive pairs in `keyWitness` are forced, not chosen.** The Herbrand interpretation of
+the weakened premises alone is not a model: `Model.key` applies with both subjects equal to `m`,
+which shares each of its key values with itself, and concludes `m owl:sameAs m`, which that graph
+does not carry.
+
+So the composite condition does assume something of Table 5.9's right-to-left half, and this is all
+of it: reflexivity at a member of a keyed class that has a value for every key property. -/
+theorem the_weakened_key_premises_force_a_reflexive_pair :
+    ¬ Model (herbrand keyWithoutSharedValue) keyWithoutSharedValue := fun M =>
+  absurd
+    (M.key kC kL0 [kP1, kP2]
+      (by decide : (⟨kC, V.hasKey, kL0⟩ : Triple) ∈ keyWithoutSharedValue)
+      (Chain.cons (l' := kL1)
+        (by decide : (⟨kL0, V.first, kP1⟩ : Triple) ∈ keyWithoutSharedValue)
+        (by decide : (⟨kL0, V.rest, kL1⟩ : Triple) ∈ keyWithoutSharedValue)
+        (Chain.cons (l' := V.nil)
+          (by decide : (⟨kL1, V.first, kP2⟩ : Triple) ∈ keyWithoutSharedValue)
+          (by decide : (⟨kL1, V.rest, V.nil⟩ : Triple) ∈ keyWithoutSharedValue) Chain.nil))
+      (by simp) kM kM
+      (by decide : (⟨kM, V.type, kC⟩ : Triple) ∈ keyWithoutSharedValue)
+      (by decide : (⟨kM, V.type, kC⟩ : Triple) ∈ keyWithoutSharedValue)
+      (fun p hp => by
+        rcases List.mem_cons.mp hp with rfl | hp
+        · exact ⟨kZ1, (by decide : (⟨kM, kP1, kZ1⟩ : Triple) ∈ keyWithoutSharedValue),
+            (by decide : (⟨kM, kP1, kZ1⟩ : Triple) ∈ keyWithoutSharedValue)⟩
+        · rcases List.mem_cons.mp hp with rfl | hp
+          · exact ⟨kZ2, (by decide : (⟨kM, kP2, kZ2⟩ : Triple) ∈ keyWithoutSharedValue),
+              (by decide : (⟨kM, kP2, kZ2⟩ : Triple) ∈ keyWithoutSharedValue)⟩
+          · simp at hp))
+    (by decide : (⟨kM, V.sameAs, kM⟩ : Triple) ∉ keyWithoutSharedValue)
 
 /-! Axioms, pinned. A `sorry` here would quietly restore the vacuity objection this file exists to
 close, which is exactly the kind of silent hole the project refuses elsewhere. These lists are
@@ -1631,7 +2024,7 @@ info: 'OOCert.rejects_a_chain_path_that_does_not_end_at_the_conclusion' depends 
 #guard_msgs in
 #print axioms one_link_of_the_chain_is_not_the_chain
 
-/-! The two rules that conclude `owl:sameAs`. As in the property-chain section, the acceptances run
+/-! `prp-fp` and `cls-maxqc3`, pinned. As in the property-chain section, the acceptances run
 the checker over a `HashSet` and carry the full list, and the refusals stated on `checkStep` do
 not. `rejects_fp_without_the_functional_typing` is stated on `checkCert` and carries it too. -/
 /--
@@ -1742,6 +2135,85 @@ info: 'OOCert.a_model_need_not_make_sameAs_reflexive' depends on axioms: [propex
 #guard_msgs in
 #print axioms a_model_need_not_make_sameAs_reflexive
 
+/-! The key section, pinned the same way: the two acceptances and the refusal stated on `checkCert`
+carry the full list, the rest do not. -/
+/--
+info: 'OOCert.the_key_certificate_is_accepted' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms the_key_certificate_is_accepted
+
+/--
+info: 'OOCert.the_key_certificate_entails_its_conclusion' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms the_key_certificate_entails_its_conclusion
+
+/--
+info: 'OOCert.a_reflexive_key_conclusion_is_accepted' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms a_reflexive_key_conclusion_is_accepted
+
+/-- info: 'OOCert.rejects_key_sides_in_the_wrong_order' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_key_sides_in_the_wrong_order
+
+/-- info: 'OOCert.rejects_key_values_in_the_wrong_member_order' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_key_values_in_the_wrong_member_order
+
+/-- info: 'OOCert.rejects_key_with_a_value_triple_missing' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_key_with_a_value_triple_missing
+
+/-- info: 'OOCert.rejects_key_without_the_second_typing' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_key_without_the_second_typing
+
+/-- info: 'OOCert.rejects_a_key_that_was_not_asserted' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_key_that_was_not_asserted
+
+/-- info: 'OOCert.rejects_a_key_step_over_nil' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms rejects_a_key_step_over_nil
+
+/--
+info: 'OOCert.rejects_key_when_a_value_differs_between_the_sides' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in
+#print axioms rejects_key_when_a_value_differs_between_the_sides
+
+/-- info: 'OOCert.chain_two' does not depend on any axioms -/
+#guard_msgs in
+#print axioms chain_two
+
+/--
+info: 'OOCert.two_members_sharing_every_key_value_are_identified' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms two_members_sharing_every_key_value_are_identified
+
+/--
+info: 'OOCert.no_herbrand_interpretation_models_the_key_premises' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms no_herbrand_interpretation_models_the_key_premises
+
+/-- info: 'OOCert.key_witness_is_a_model' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms key_witness_is_a_model
+
+/--
+info: 'OOCert.two_members_agreeing_on_one_key_property_are_not_identified' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms two_members_agreeing_on_one_key_property_are_not_identified
+
+/-- info: 'OOCert.the_weakened_key_premises_force_a_reflexive_pair' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms the_weakened_key_premises_force_a_reflexive_pair
 
 /-! ### Axiom pins for the hand-written theorems above
 

@@ -30,11 +30,11 @@ graph.
 `Conforming` carries a SUBSET of the specification's conditions. It has to: the
 Recommendation has fifteen condition tables, thirty-one rows in Table 5.2 and
 fifty-five in Table 5.3, a datatype map, facets, and the parts `LV`, `IX`,
-`IDC`, `IODP`, `IOXP` and `IOAP` of Table 5.1, and none of the thirty-six rules
+`IDC`, `IODP`, `IOXP` and `IOAP` of Table 5.1, and none of the thirty-seven rules
 consumes any of them. Rows were counted off the raw HTML on 15 September 2026.
 
 Amended 21 December 2026, when the rule count went from thirty-four to
-thirty-six. "None of them" needs one qualification now. `cls-maxqc3` reads the
+thirty-seven. "None of them" needs one qualification now. `cls-maxqc3` reads the
 literal `"1"^^xsd:nonNegativeInteger`, and what makes its condition true in an
 OWL 2 RDF-Based interpretation is that the datatype map sends that literal to
 the number one. The datatype map is still not modelled here; the condition is
@@ -156,7 +156,7 @@ about those. The gap is closable and is not closed here: every term of a
 checked step's conclusion occurs in the asserted graph, so in any interpretation
 satisfying the graph every such term denotes, and the partial case reduces to
 the total one. That argument needs a term-occurrence lemma about `checkStep`,
-thirty-six cases, which is not in this repository. Until it is, the residue is
+thirty-seven cases, which is not in this repository. Until it is, the residue is
 one sentence long and it is written down here. Taking `IL` partial instead is
 not an option: the domain would then have to be `Option IR`, and `Model.int`
 quantifies over the whole domain, so an empty `owl:intersectionOf` list would
@@ -380,7 +380,7 @@ direction is written, because the converse would exclude conforming
 interpretations and no proof would fail. -/
 
 /-- The semantic conditions of an OWL 2 RDF-Based interpretation that the
-thirty-six rules of this checker reach, together with the five axiomatic
+thirty-seven rules of this checker reach, together with the five axiomatic
 triples the bridge needs. A SUBSET of the Recommendation's conditions; see the
 module docstring for why the subset runs in the safe direction. -/
 structure Conforming (I : Interpretation) : Prop where
@@ -489,11 +489,12 @@ structure Conforming (I : Interpretation) : Prop where
   hold reflexively across the entire universe.
 
   Amended 21 December 2026. "Consumed by nothing" is no longer true of the
-  `owl:sameAs` row: `prp-fp` and `cls-maxqc3` conclude an `owl:sameAs` triple
-  and consume its converse, each at the one pair its own cell proves equal. The
-  converse is still not written as a row. It enters only inside `fp_same` and
-  `maxqc3_same` below, restricted to those pairs, so the sentence about the
-  entire universe still describes something this structure does not ask for. -/
+  `owl:sameAs` row: `prp-fp`, `cls-maxqc3` and `prp-key` conclude an
+  `owl:sameAs` triple and consume its converse, each at the one pair its own
+  cell proves equal. The converse is still not written as a row. It enters only
+  inside `fp_same`, `maxqc3_same` and `key_same` below, restricted to those
+  pairs, so the sentence about the entire universe still describes something
+  this structure does not ask for. -/
 
   /-- Table 5.9, row 1, forward only.
 
@@ -502,9 +503,9 @@ structure Conforming (I : Interpretation) : Prop where
   Cited to Table 5.9 and not to Table 5.10, which is the N-ary disjointness
   table; an earlier document in this repository got that wrong.
 
-  Amended 21 December 2026: still forward only, and unchanged. The two rules
-  that need the other half get it at one pair each, in `fp_same` and
-  `maxqc3_same`. `ConformingWitness.lean`'s
+  Amended 21 December 2026: still forward only, and unchanged. The three rules
+  that need the other half get it at one pair each, in `fp_same`, `maxqc3_same`
+  and `key_same`. `ConformingWitness.lean`'s
   `conforming_does_not_make_sameAs_reflexive` checks that this structure still
   has a member whose `owl:sameAs` extension is empty. -/
   same_fwd : ∀ a b, I.IEXT (I.IS V.sameAs) a b → a = b
@@ -751,6 +752,32 @@ structure Conforming (I : Interpretation) : Prop where
   enlarges the class. -/
   chain_fwd : ∀ p s ps, I.IEXT (I.IS V.propertyChainAxiom) p s → I.Seq s ps → ps ≠ [] →
     I.IP p ∧ ∀ x y, I.Path ps x y → I.IEXT p x y
+  /-- RBS Table 5.14, left to right, composed with Table 5.9 row 1 right to left
+  at the pair it yields.
+
+  > **if** `s` sequence of `p1 , … , pn ∈ IR` **then**
+  > `( c , s ) ∈ IEXT(I(owl:hasKey))` **iff** `c ∈ IC , p1 , … , pn ∈ IP ,
+  > ∀ x , y , z1 , … , zn : if x ∈ ICEXT(c) and y ∈ ICEXT(c) and
+  > ( x , zk ) ∈ IEXT(pk) and ( y , zk ) ∈ IEXT(pk) for each 1 ≤ k ≤ n
+  > then x = y`
+
+  Read out of the raw HTML on 21 December 2026. The sequence is the
+  specification's own, `Seq`, over `IEXT(I(rdf:first))` and
+  `IEXT(I(rdf:rest))`, and the key is a pair of `IEXT(I(owl:hasKey))`: nothing
+  in this field reads a graph. The `c ∈ IC` and `p1 , … , pn ∈ IP` conjuncts
+  are dropped, since nothing consumes them, and the right-to-left half of the
+  cell is not written, because no rule concludes an `owl:hasKey` triple.
+
+  The `IP` conjunct of the conclusion is Table 5.3's `owl:sameAs` row, kept for
+  the reason given at `fp_same`.
+
+  The `ps ≠ []` guard leaves out the cell's `n = 0` case, which reads
+  `∀ x , y : if x ∈ ICEXT(c) and y ∈ ICEXT(c) then x = y`. No rule consumes that
+  case, so leaving it out enlarges the class. -/
+  key_same : ∀ c s ps, I.IEXT (I.IS V.hasKey) c s → I.Seq s ps → ps ≠ [] →
+    ∀ x y, I.ICEXT c x → I.ICEXT c y →
+    (∀ p ∈ ps, ∃ z, I.IEXT p x z ∧ I.IEXT p y z) →
+    I.IP (I.IS V.sameAs) ∧ I.IEXT (I.IS V.sameAs) x y
 
 /-! ## The bridge, proved
 
@@ -962,7 +989,7 @@ theorem toW3C (C : Conforming I) : W3C I.toInterp I.IP where
 /-- **Every conforming interpretation that satisfies the graph is a
 `W3CModel` of it.**
 
-The four list fields are where `Chain` meets the specification's sequence
+The five list fields are where `Chain` meets the specification's sequence
 expression, through `seq_of_chain`. -/
 theorem toW3CModel (C : Conforming I) {G : List Triple} (hG : ∀ t ∈ G, I.Sat t) :
     W3CModel I.toInterp I.IP G where
@@ -995,6 +1022,13 @@ theorem toW3CModel (C : Conforming I) {G : List Triple} (hG : ∀ t ∈ G, I.Sat
     have hne' : ps.map I.den ≠ [] := fun e => hne (List.map_eq_nil_iff.mp e)
     have h := C.chain_fwd (I.den p) (I.den l) (ps.map I.den) hax (seq_of_chain hG hch) hne'
     exact ⟨h.1, h.2 x y (path_of_bridged hpath)⟩
+  key_same := fun c l ps hin hch hne x y hx hy hv => by
+    have hax : I.IEXT (I.den V.hasKey) (I.den c) (I.den l) := (hG _ hin).2
+    have hne' : ps.map I.den ≠ [] := fun e => hne (List.map_eq_nil_iff.mp e)
+    have hm := forall_mem_map_iff I.den (fun k => ∃ z, I.IEXT k x z ∧ I.IEXT k y z) ps
+    exact C.key_same (I.den c) (I.den l) (ps.map I.den) hax (seq_of_chain hG hch) hne' x y
+      (C.cext_iff.mp hx) (C.cext_iff.mp hy)
+      (hm.mpr (fun p hp => match hv p hp with | ⟨z, h1, h2⟩ => ⟨z, h1.2, h2.2⟩))
 
 /-- Every conforming interpretation that satisfies the graph is a `Model` of
 it, which is what `certificate_sound` quantifies over. -/
@@ -1074,7 +1108,7 @@ written, and a layer added on top is exactly the situation in which one of them
 gets quietly adjusted to make a proof go through. "Unchanged" is not something to
 check by eye. `#check` on a structure's CONSTRUCTOR prints every field's
 statement in order, so the blocks below pin all twenty-five fields of
-`Conditions` and all seven of `Model`, not merely their names. A field weakened,
+`Conditions` and all eight of `Model`, not merely their names. A field weakened,
 strengthened, added, removed or reordered anywhere in the repository breaks this
 file. That is verbose on purpose: the verbosity is the check.
 -/
@@ -1187,7 +1221,16 @@ info: @Model.mk : ∀ {I : Interp} {G : List Triple},
               (∀ (p l : Term) (ps : List Term),
                   { s := p, p := V.propertyChainAxiom, o := l } ∈ G →
                     Chain G l ps → ps ≠ [] → ∀ (x y : I.D), I.path ps x y → I.iext (I.ι p) x y) →
-                Model I G
+                (∀ (c l : Term) (ps : List Term),
+                    { s := c, p := V.hasKey, o := l } ∈ G →
+                      Chain G l ps →
+                        ps ≠ [] →
+                          ∀ (x y : I.D),
+                            I.cext (I.ι c) x →
+                              I.cext (I.ι c) y →
+                                (∀ (p : Term), p ∈ ps → ∃ z, I.iext (I.ι p) x z ∧ I.iext (I.ι p) y z) →
+                                  I.iext (I.ι V.sameAs) x y) →
+                  Model I G
 -/
 #guard_msgs in
 #check @Model.mk

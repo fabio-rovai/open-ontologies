@@ -459,6 +459,9 @@ theorem mixH_is_a_model : Model (herbrand mixH) mixG where
   spo2 := by
     intro p l _ hc
     exact absurd hc (not_mem_pred mixG V.propertyChainAxiom (by decide) p l)
+  key := by
+    intro p l _ hc
+    exact absurd hc (not_mem_pred mixG V.hasKey (by decide) p l)
 
 /-- **The distinction, machine-checked.** The certificate above was accepted and
 its conclusion is entailed under the supplied rule. It is NOT entailed by the
@@ -535,6 +538,7 @@ theorem mixH_is_a_w3c_model : W3CModel (herbrand mixH) (fun _ => False) mixG whe
   uni_eq := fun c l _ hc => absurd hc (not_mem_pred mixG V.unionOf (by decide) c l)
   oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred mixG V.oneOf (by decide) c l)
   chain_fwd := fun p l _ hc => absurd hc (not_mem_pred mixG V.propertyChainAxiom (by decide) p l)
+  key_same := fun p l _ hc => absurd hc (not_mem_pred mixG V.hasKey (by decide) p l)
 
 /-- **The distinction, over the `W3CModel` class.** acme's compliance is
 not entailed by the asserted graph even when "entailed" quantifies over every
@@ -624,6 +628,9 @@ theorem mixH2_is_a_model : Model (herbrand mixH2) mixG where
   spo2 := by
     intro p l _ hc
     exact absurd hc (not_mem_pred mixG V.propertyChainAxiom (by decide) p l)
+  key := by
+    intro p l _ hc
+    exact absurd hc (not_mem_pred mixG V.hasKey (by decide) p l)
 
 theorem mixH2_sat_rule : SatRule (herbrand mixH2) complianceRule := by
   intro sigma hb

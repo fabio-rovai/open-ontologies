@@ -34,7 +34,7 @@ user-supplied Horn rule in one certificate. Such a certificate is relative to
 those rules, so its entailment relation quantifies over models of `G` that also
 satisfy them, and that is a smaller class. Every per-rule case below reads its
 condition off `Model I G`, which such an interpretation still is, so all
-thirty-six cases are reused with no change to what any of them proves.
+thirty-seven cases are reused with no change to what any of them proves.
 
 The `#guard_msgs` at the end pins the axioms the theorem depends on. If a
 `sorry` ever enters this file, or a `native_decide`, the build fails there.
@@ -135,6 +135,44 @@ theorem chainPath_sound {k : Triple → Bool} (hk : ∀ t, k t = true → Entail
     · simp only [chainPath, decide_eq_true_eq] at h
       obtain ⟨rfl, rfl, hkt, hrest⟩ := h
       exact ⟨I.ι v, hk _ hkt I hPI, ih hrest⟩
+
+/-- What `keyValues` accepts gives, at every member, one object that both
+subjects are known to have: the two value triples it read at that position,
+whose objects it checked are the same term. -/
+theorem keyValues_sound {k : Triple → Bool} {x y : Term} :
+    ∀ {ms : List Term} {qx qy : List Triple}, keyValues k x y ms qx qy = true →
+      ∀ m ∈ ms, ∃ z, k ⟨x, m, z⟩ = true ∧ k ⟨y, m, z⟩ = true := by
+  intro ms
+  induction ms with
+  | nil =>
+    intro qx qy _ m hm
+    simp at hm
+  | cons m ms ih =>
+    intro qx qy h m' hm'
+    rcases qx with _ | ⟨⟨x', p1, z1⟩, qx⟩
+    · simp [keyValues] at h
+    · rcases qy with _ | ⟨⟨y', p2, z2⟩, qy⟩
+      · simp [keyValues] at h
+      · simp only [keyValues, decide_eq_true_eq] at h
+        obtain ⟨rfl, rfl, rfl, rfl, rfl, hx, hy, hrest⟩ := h
+        rcases List.mem_cons.mp hm' with rfl | hmem
+        · exact ⟨_, hx, hy⟩
+        · exact ih hrest m' hmem
+
+/-- What `keySides` accepts: both typings are known, and `keyValues_sound`
+holds of the two blocks it split the premises into. -/
+theorem keySides_sound {k : Triple → Bool} {c x y : Term} {ms : List Term} {ps : List Triple}
+    (h : keySides k c ms x y ps = true) :
+    k ⟨x, V.type, c⟩ = true ∧ k ⟨y, V.type, c⟩ = true ∧
+      ∀ m ∈ ms, ∃ z, k ⟨x, m, z⟩ = true ∧ k ⟨y, m, z⟩ = true := by
+  rcases ps with _ | ⟨⟨x', t1, c1⟩, q⟩
+  · simp [keySides] at h
+  · simp only [keySides] at h
+    split at h
+    · simp only [decide_eq_true_eq] at h
+      obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, hx, hy, hv⟩ := h
+      exact ⟨hx, hy, keyValues_sound hv⟩
+    · simp at h
 
 theorem checkStep_sound {inG derived : Triple → Bool} {st : Step}
     (hP : ∀ I, P I → Model I G)
@@ -260,6 +298,40 @@ theorem checkStep_sound {inG derived : Triple → Bool} {st : Step}
     intro I hPI
     have M : Model I G := hP I hPI
     exact M.conds.fp _ (hk _ h1 I hPI) _ _ _ (hk _ h2 I hPI) (hk _ h3 I hPI)
+  -- The list case that concludes an `owl:sameAs` triple. `keySides_sound` gives
+  -- the two typings and a shared value at every member, and `Model.key` is
+  -- applied to the chain `takeChain` read.
+  case prpKey =>
+    rcases premises with _ | ⟨⟨c, hkey, l⟩, ps⟩
+    · simp at h
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨rfl, hin⟩, hm⟩ := h
+      revert hm
+      cases hchain : takeChain inG l ps with
+      | none =>
+        intro hm
+        simp at hm
+      | some pr =>
+        intro hm
+        obtain ⟨ms, q⟩ := pr
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hm
+        obtain ⟨⟨hne, hsides⟩, hp⟩ := hm
+        have hC : Chain G l ms :=
+          takeChain_sound hG ps.length ps (Nat.le_refl _) l ms q hchain
+        have hne' : ms ≠ [] := by
+          intro e
+          subst e
+          simp at hne
+        obtain ⟨hx, hy, hv⟩ := keySides_sound hsides
+        intro I hPI
+        have M : Model I G := hP I hPI
+        have hc := M.key c l ms (hG _ hin) hC hne' (I.ι conclusion.s) (I.ι conclusion.o)
+          (hk _ hx I hPI) (hk _ hy I hPI)
+          (fun m hm => match hv m hm with
+            | ⟨z, h1, h2⟩ => ⟨I.ι z, hk _ h1 I hPI, hk _ h2 I hPI⟩)
+        show I.iext (I.ι conclusion.p) (I.ι conclusion.s) (I.ι conclusion.o)
+        rw [hp]
+        exact hc
   case eqSym =>
     rcases premises with _ | ⟨⟨a, sa, b⟩, _ | _⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
@@ -631,5 +703,24 @@ theorem checkStep_rejects_prpSpo2_over_nil (inG derived : Triple → Bool) (p : 
 /-- info: 'OOCert.checkStep_rejects_prpSpo2_over_nil' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms checkStep_rejects_prpSpo2_over_nil
+
+/-- **`prp-key` over the empty list is refused.** With `c owl:hasKey rdf:nil` as
+its first premise the key has no property, so no value triple ties the two
+subjects and the step would identify any two members of `c`. The arm requires a
+member, and this is that requirement stated for every `inG`, `derived` and `c`,
+for every list of further premises and for every conclusion, so no choice of
+graph, of earlier steps or of padding makes the step pass. -/
+theorem checkStep_rejects_prpKey_over_nil (inG derived : Triple → Bool) (c : Term)
+    (rest : List Triple) (t : Triple) :
+    checkStep inG derived
+      ⟨.prpKey, ⟨c, V.hasKey, V.nil⟩ :: rest, t⟩ = false := by
+  have hnil : takeChain inG V.nil rest = some ([], rest) := by
+    unfold takeChain
+    simp
+  simp [checkStep, hnil]
+
+/-- info: 'OOCert.checkStep_rejects_prpKey_over_nil' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms checkStep_rejects_prpKey_over_nil
 
 end OOCert
