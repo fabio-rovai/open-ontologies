@@ -330,6 +330,12 @@ All notable changes to Open Ontologies are documented here.
   includes the coverage fixtures (#533).** Its audit named the five equality
   fixtures for firing more than one rule, which cannot be avoided. The audit
   now allows them the rules of their own family, as the test already did.
+- **A failed tool call now carries `isError: true`.** Every tool returns a string,
+  and the MCP library marks any string as a success, so a client was told the
+  call worked while the text said `{"error": ...}`. The server now sets the flag
+  on any result whose top-level `error` is a string. The text is unchanged, and
+  a check that ran and found problems is still a success. Clients that branch on
+  `isError` will start to take that branch.
 
 ## [2.2.0] - 2026-12-20
 
