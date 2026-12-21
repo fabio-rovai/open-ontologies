@@ -4,6 +4,15 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+### Security
+
+- **Studio and its agent sidecar now install a vite past
+  GHSA-p4f5-76q4-ffq7** (CVE-2026-140097, rated critical): a vite dev server
+  exposed to the network ran code sent to it in a request.
+  `studio/package-lock.json` moves vite from 7.3.7 to 7.3.8, and
+  `studio/src-tauri/sidecars/agent/package-lock.json` moves vite from 8.3.5
+  to 8.3.8 and rolldown from 1.2.16 to 1.2.18, which holds the vite 8 fix.
+
 ### Fixed
 
 - **The `oo-cert` checker now refuses a `cls-int1` step over an empty list
