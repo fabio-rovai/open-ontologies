@@ -2219,6 +2219,10 @@ impl Reasoner {
             capture
         };
         let certify = certificate_dir.is_some() || capture.is_some();
+        // A capture wants every rule instance, and prp-spo2 has one per path.
+        // Nothing else does, and the rule follows each path once when this is
+        // false.
+        let every_instance = capture.is_some();
         let mut derivations: Vec<Derivation> = Vec::new();
         let mut recorded: HashSet<Fact> = HashSet::new();
 
@@ -2714,11 +2718,26 @@ impl Reasoner {
                 // once above the loop. The path is read from the closure, so a
                 // link may itself be a conclusion, of this rule included.
                 //
-                // Every path is followed and each one is a rule instance. The
-                // closure and the certificate keep the first, and the
-                // derivation DAG keeps them all, because a second path is a
-                // second justification. A chain of one member is a
-                // subproperty axiom written the long way, and fires as one.
+                // Each path is a rule instance. The closure and the certificate
+                // keep the first one met, and the derivation DAG keeps them
+                // all, because a second path is a second justification. A
+                // chain of one member is a subproperty axiom written the long
+                // way, and fires as one.
+                //
+                // Every path is followed only for the DAG. The paths along a
+                // chain number the product of the fan-out at each link, which
+                // is the node count to the power of the chain's length on a
+                // dense graph: fourteen nodes joined in every direction under
+                // a chain of six took over a minute. Without a capture, a node
+                // met a second time at the same depth from the same start is
+                // not expanded again. Every end below it was concluded when it
+                // was first met, so the closure is the same, and the work is
+                // bounded by starts times depths times nodes times fan-out.
+                // The first instance met of each conclusion is the same one
+                // too: the first path to an end is the least in the order the
+                // walk tries them, and a least path passes through no node an
+                // earlier path reached at that depth, or that earlier path
+                // would continue to the same end and be less.
                 //
                 // No literal guard is needed here. The conclusion's subject is
                 // the subject of the first link, which is never a literal, and
@@ -2759,7 +2778,16 @@ impl Reasoner {
                         // long chain cannot exhaust the call stack.
                         let mut nodes: Vec<u32> = Vec::with_capacity(n + 1);
                         let mut frames: Vec<(&[(u32, u32)], usize)> = Vec::with_capacity(n);
+                        // The (depth, node) pairs already expanded from the
+                        // current start. The pairs of the first link are
+                        // sorted on the subject, so one start is one run.
+                        let mut expanded: HashSet<(usize, u32)> = HashSet::new();
+                        let mut start: Option<u32> = None;
                         for &(u1, u2) in &links[&first] {
+                            if start != Some(u1) {
+                                expanded.clear();
+                                start = Some(u1);
+                            }
                             nodes.clear();
                             nodes.push(u1);
                             nodes.push(u2);
@@ -2788,7 +2816,7 @@ impl Reasoner {
                                         };
                                         emit(Fired::Chained("prp-spo2", t, &premises));
                                     }
-                                } else {
+                                } else if every_instance || expanded.insert((k, nodes[k])) {
                                     frames.push((from(members[k], nodes[k]), 0));
                                 }
                                 // The next candidate of the deepest frame that

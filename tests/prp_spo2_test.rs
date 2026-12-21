@@ -192,6 +192,66 @@ fn a_second_path_to_the_same_pair_is_recorded_once_in_the_certificate() {
     assert!(through("b1") && through("b2"), "one instance per middle node: {ways:?}");
 }
 
+/// A path is not followed twice from one start. The number of paths along a
+/// chain is the product of the fan-out at each link, so following every one
+/// costs nodes to the power of the chain's length: fourteen nodes joined in
+/// every direction under a chain of six took over a minute, and under this
+/// chain of twelve the run did not end. Only the derivation DAG needs every
+/// path. Without it a node reached a second time at the same depth from the
+/// same start is not expanded again, because every end below it has been
+/// concluded already.
+#[test]
+fn a_long_chain_over_a_dense_graph_ends() {
+    let n = 14;
+    let mut ttl = format!(":t owl:propertyChainAxiom ( {}) .\n", ":q ".repeat(12));
+    for i in 0..n {
+        for j in 0..n {
+            ttl.push_str(&format!(":n{i} :q :n{j} .\n"));
+        }
+    }
+    let (r, all) = closure(&ttl, "owl-rl");
+    assert_eq!(r["inferred_count"], n * n, "{r}");
+    for i in 0..n {
+        for j in 0..n {
+            assert!(all.contains(&triple(&format!("n{i}"), "t", &format!("n{j}"))));
+        }
+    }
+}
+
+/// Not expanding a node twice loses no conclusion, and what has been seen
+/// from one start says nothing about another. `:c` is reached from `:a`
+/// through `:b1` and again through `:b2`; both ends beyond it are concluded
+/// once. `:a2` reaches `:c` through `:b2` alone, a node `:a` had already
+/// passed, and still gets both ends. The derivation DAG keeps all six paths.
+#[test]
+fn a_node_reached_twice_keeps_every_conclusion_beyond_it() {
+    let ttl = ":t owl:propertyChainAxiom ( :r :s :u ) .
+               :a :r :b1 . :a :r :b2 . :a2 :r :b2 .
+               :b1 :s :c . :b2 :s :c .
+               :c :u :d1 . :c :u :d2 .";
+    let dir = scratch("twice");
+    let (r, all) = certified(ttl, "owl-rl", &dir);
+    assert_eq!(r["inferred_count"], 4, "{r}");
+    for (from, to) in [("a", "d1"), ("a", "d2"), ("a2", "d1"), ("a2", "d2")] {
+        assert!(all.contains(&triple(from, "t", to)), "{from} t {to} is missing");
+    }
+    assert_eq!(chain_lines(&dir).len(), 4, "one line per inferred triple");
+    // Both lines for `:a` record the first path met, so they pass through the
+    // same middle node. Which of the two that is depends on the store's order.
+    let lines = chain_lines(&dir);
+    let through = |b: &str| {
+        lines.iter().filter(|l| l.contains(&format!("{}\t{}\t{}", ex("a"), ex("r"), ex(b)))).count()
+    };
+    assert_eq!(through("b1") + through("b2"), 2, "{lines:?}");
+    assert!(through("b1") == 0 || through("b2") == 0, "{lines:?}");
+
+    let store = Arc::new(GraphStore::new());
+    store.load_turtle(&format!("{PREFIXES}{ttl}"), None).unwrap();
+    let dag = Reasoner::derivation_graph(&store, "owl-rl").unwrap();
+    let ways = dag.instances.iter().filter(|i| i.rule == "prp-spo2").count();
+    assert_eq!(ways, 6, "the derivation DAG keeps every path");
+}
+
 /// The premises of a step, in the order the checker reads them: the axiom
 /// triple, the list cells from its head to `rdf:nil`, then the path.
 #[test]
