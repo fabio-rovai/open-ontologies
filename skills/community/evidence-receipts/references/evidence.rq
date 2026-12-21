@@ -1,0 +1,16 @@
+PREFIX demo: <urn:verification-receipts:>
+
+SELECT ?case_id ?source_id ?outcome WHERE {
+  ?case a demo:Case ;
+    demo:caseId ?case_id ;
+    demo:targetTask ?task ;
+    demo:targetArtifact ?artifact ;
+    demo:hasReceipt ?receipt .
+  ?receipt a demo:VerificationReceipt ;
+    demo:sourceId ?source_id ;
+    demo:observedTask ?task ;
+    demo:observedArtifact ?artifact ;
+    demo:outcome ?outcome .
+  FILTER (?outcome IN ("passed", "failed"))
+}
+ORDER BY ?case_id ?source_id
