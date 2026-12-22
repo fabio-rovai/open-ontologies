@@ -4020,12 +4020,12 @@ impl Reasoner {
                                     inconsistency["means"] = serde_json::json!(
                                         "this engine found a contradiction in the closure it \
                                          computed, and THIS MACHINE'S `oo-refute` ACCEPTED the \
-                                         refutation written for it, under the owl:disjointWith \
-                                         reading. That is a machine-checked result about the \
+                                         refutation written for it, under the reading its \
+                                         closing rule rests on, which `check_with` prints as \
+                                         `reading`. That is a machine-checked result about the \
                                          asserted triples in `asserted.tsv`: no model of them \
-                                         gives owl:disjointWith its OWL 2 meaning. It is \
-                                         relative to that reading, and a run that finds no \
-                                         clash is still not a consistency result."
+                                         satisfies that reading. It is relative to that reading, \
+                                         and a run that finds no clash is not a consistency result."
                                     );
                                     "this refutation was ACCEPTED by this \
                                          machine's `oo-refute`, which named the theorem this \
