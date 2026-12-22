@@ -64,6 +64,7 @@ from pathlib import Path
 import pyoxigraph as ox
 import pytest
 
+from open_ontologies_lite.as_written import AsWrittenStore
 from open_ontologies_lite.horn.certify import CheckerUnavailable, check_horn, find_checker
 from open_ontologies_lite.horn.reason import run_horn
 from open_ontologies_lite.horn.rules import builtin_rules_bytes
@@ -180,7 +181,9 @@ def test_the_two_engines_derive_the_same_triples(source, tmp_path, capsys):
     rules = tmp_path / "builtin_rules.tsv"
     rules.write_bytes(builtin_rules_bytes())
 
-    store = ox.Store()
+    # The Rust engine loads the source itself and keeps every literal as written.
+    # A bare `ox.Store` does not (#515), so the two would start from different terms.
+    store = AsWrittenStore()
     fmt = ox.RdfFormat.from_extension(source.suffix.lstrip("."))
     try:
         store.load(path=str(source), format=fmt)

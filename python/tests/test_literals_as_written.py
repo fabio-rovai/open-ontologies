@@ -20,7 +20,8 @@ converted document carried `xsd:integer` where the one loaded said `xsd:int`, an
 The Rust engine keeps the literal, through the patched Oxigraph `Cargo.toml` pins.
 `cls_maxqc3_fires_on_the_canonical_one_and_on_nothing_else` in
 `tests/same_as_rules_test.rs` is the same control and the same near misses as the
-ones below.
+ones below, and `tests/fixtures/horn-coverage/cls-maxqc3.ttl` is where the two engines
+are compared on the rule.
 """
 
 import pyoxigraph as ox
@@ -259,10 +260,11 @@ def test_cls_maxqc3_fires_through_the_python_engine(tmp_path):
     """The control of the Rust test, through `OntologyEngine`.
 
     The Rust engine, handed this document and the same table (`reason --rules`),
-    writes these four steps and no other: measured on 22 December 2026. The table
-    row has no guard on `?y1` and `?y2`, so each filler is identified with itself
-    as well as with the other. The hardcoded arm of the `owl-rl-ext` profile leaves
-    the reflexive pair out and writes two.
+    writes these four steps and no other: measured on 22 December 2026, and
+    compared on every run by the coverage fixture. The table row has no guard on
+    `?y1` and `?y2`, so each filler is identified with itself as well as with the
+    other. The hardcoded arm of the `owl-rl-ext` profile leaves the reflexive pair
+    out and writes two.
     """
     engine = OntologyEngine()
     engine.load(restricted('"1"^^xsd:nonNegativeInteger'))
