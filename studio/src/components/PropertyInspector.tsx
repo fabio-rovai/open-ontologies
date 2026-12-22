@@ -142,10 +142,16 @@ export function PropertyInspector({ node, onGraphChanged }: Props) {
   }, [properties, langFilter]);
 
   // Reload when the graph changes elsewhere (an Undo, a chat edit), not only when
-  // the selected node does; otherwise the values shown go stale.
+  // the selected node does; otherwise the values shown go stale. The reload can
+  // add or remove a row above an open edit, and `editingIdx` is a row index, so
+  // the edit is closed first, for the reason given above for the language filter.
   useEffect(() => {
     if (!node) return;
-    return subscribeGraphChanged(() => loadProperties());
+    return subscribeGraphChanged(() => {
+      setEditingIdx(null);
+      setAdding(false);
+      return loadProperties();
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [node?.uri]);
 
