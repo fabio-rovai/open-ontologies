@@ -197,6 +197,11 @@ export function TreeView({ onNodeSelect }: TreeViewProps) {
   const [connections, setConnections] = useState<{ label: string; targetId: string; targetLabel: string }[]>([]);
   const [versionStack, setVersionStack] = useState<string[]>([]);
   const [undoInProgress, setUndoInProgress] = useState(false);
+  // True from the moment a reload starts until its snapshot is on the stack.
+  // In between, the top of the stack is the state BEFORE the newest edit, so an
+  // Undo would take its target one version too far back and remove two edits.
+  const [snapshotPending, setSnapshotPending] = useState(false);
+  const pendingSnapshotsRef = useRef(0);
   const [langFilter, setLangFilter] = useState<string>('en');
   // `loadTree` is subscribed through `onGraphChanged` and re-runs after every
   // mutation, so it must not close over `langFilter`: with the value captured in
@@ -225,6 +230,10 @@ export function TreeView({ onNodeSelect }: TreeViewProps) {
     // set and swallow the snapshot of a later edit.
     const skipSnapshot = skipSnapshotRef.current;
     skipSnapshotRef.current = false;
+    if (!skipSnapshot) {
+      pendingSnapshotsRef.current++;
+      setSnapshotPending(true);
+    }
     try {
       const [classesText, subclassText, objPropsText, dataPropsText, individualsText] = await Promise.all([
         mcp.sparqlQuery(QUERIES.classes),
@@ -394,6 +403,8 @@ export function TreeView({ onNodeSelect }: TreeViewProps) {
       }
     } catch (e) {
       console.error('Failed to load tree:', e);
+    } finally {
+      if (!skipSnapshot && --pendingSnapshotsRef.current === 0) setSnapshotPending(false);
     }
   }, [refreshStats]);
 
@@ -559,7 +570,7 @@ SELECT ?prop ?propLabel ?target ?targetLabel ?dir WHERE {
   const collapseAll = useCallback(() => setExpanded(new Set(roots.map(r => r.id))), [roots]);
 
   const handleUndo = useCallback(async () => {
-    if (versionStack.length < 2 || undoInProgress) return;
+    if (versionStack.length < 2 || undoInProgress || snapshotPending) return;
     setUndoInProgress(true);
     try {
       // Roll back to the version before the most recent one
@@ -582,7 +593,7 @@ SELECT ?prop ?propLabel ?target ?targetLabel ?dir WHERE {
     } finally {
       setUndoInProgress(false);
     }
-  }, [versionStack, undoInProgress]);
+  }, [versionStack, undoInProgress, snapshotPending]);
 
   const toggleType = useCallback((type: NodeType) => {
     setHiddenTypes(prev => { const next = new Set(prev); if (next.has(type)) next.delete(type); else next.add(type); return next; });
@@ -651,10 +662,10 @@ SELECT ?prop ?propLabel ?target ?targetLabel ?dir WHERE {
             </button>
           ))}
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 3 }}>
-            <button onClick={handleUndo} disabled={versionStack.length < 2 || undoInProgress} title={versionStack.length < 2 ? 'No versions to undo' : `Undo to ${versionStack[versionStack.length - 2]}`} style={{
-              background: 'none', border: '1px solid #313244', borderRadius: 4, padding: '1px 6px', fontSize: 10, cursor: versionStack.length < 2 || undoInProgress ? 'not-allowed' : 'pointer',
-              color: versionStack.length < 2 || undoInProgress ? '#45475a' : '#f38ba8',
-              opacity: versionStack.length < 2 || undoInProgress ? 0.4 : 1,
+            <button onClick={handleUndo} disabled={versionStack.length < 2 || undoInProgress || snapshotPending} title={versionStack.length < 2 ? 'No versions to undo' : `Undo to ${versionStack[versionStack.length - 2]}`} style={{
+              background: 'none', border: '1px solid #313244', borderRadius: 4, padding: '1px 6px', fontSize: 10, cursor: versionStack.length < 2 || undoInProgress || snapshotPending ? 'not-allowed' : 'pointer',
+              color: versionStack.length < 2 || undoInProgress || snapshotPending ? '#45475a' : '#f38ba8',
+              opacity: versionStack.length < 2 || undoInProgress || snapshotPending ? 0.4 : 1,
             }}>{undoInProgress ? 'Undoing...' : 'Undo'}</button>
             <button onClick={expandAll} style={{ background: 'none', border: '1px solid #313244', color: '#6c7086', borderRadius: 4, padding: '1px 6px', fontSize: 10, cursor: 'pointer' }}>Expand</button>
             <button onClick={collapseAll} style={{ background: 'none', border: '1px solid #313244', color: '#6c7086', borderRadius: 4, padding: '1px 6px', fontSize: 10, cursor: 'pointer' }}>Collapse</button>
