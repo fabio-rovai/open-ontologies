@@ -136,6 +136,32 @@ All notable changes to Open Ontologies are documented here.
   that could not be checked. It used to exit 0 with an empty matrix when
   Poly/ML was missing. `run_checker.sh` now finds Poly/ML with the same search
   as `build_native.sh`. `OO_Audit.thy` no longer writes a file in `/tmp`.
+- **The Python engine keeps every literal as the document wrote it (#515).**
+  The pyoxigraph store respelled a typed literal when it was inserted, so
+  `"01"^^xsd:nonNegativeInteger` came back as `"1"^^xsd:integer`, and two
+  spellings of one value became one triple. The rule `cls-maxqc3` would never
+  fire in the Python engine for that reason, and now it does. Load and stats
+  can report a higher triple count than before. SPARQL results still reflect
+  the store's spelling.
+- **`oo-refute` names the reading each refutation rests on (#517).** The
+  refutation checker described every accepted refutation as resting on
+  `owl:disjointWith`, which is true for only one clash rule. A clash between
+  `owl:sameAs` and `owl:differentFrom` holds no `owl:disjointWith` triple and
+  was reported as resting on one. The checker now reports the reading of the
+  rule that closed the refutation in three new fields, `reading`, `condition`
+  and `reading_theorem`. The verdict word and the theorem name are unchanged.
+  The engine's own sentence about an accepted refutation no longer names
+  `owl:disjointWith` either.
+- **Prose cites `src/reason.rs` by function name and states the rule counts
+  the engine has (#519).** Two documents cited the reasoner's source file by a
+  line number that had come to hold other code, and now cite the function by
+  name. Four files gave rule counts the engine had outgrown, such as twenty
+  rules where it runs 37. Tests fail when a line citation or a stale count
+  comes back.
+- **`tools/horn_differential.py` no longer returns 1 on every run that
+  includes the coverage fixtures (#533).** Its audit named the five equality
+  fixtures for firing more than one rule, which cannot be avoided. The audit
+  now allows them the rules of their own family, as the test already did.
 
 ## [2.2.0] - 2026-12-20
 
