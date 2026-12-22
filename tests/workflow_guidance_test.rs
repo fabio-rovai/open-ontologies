@@ -4,7 +4,7 @@
 //! **Every guide that tells an agent to reason tells it to check first.**
 //!
 //! `CLAUDE.md` says to call `onto_defects` before `onto_reason`, because a
-//! reasoner repeats a contradiction in everything it infers. An agent only
+//! self-contradicting ontology makes every inference suspect. An agent only
 //! reads the guide it was given. Three skill files and the `ingest_data` prompt
 //! reached `onto_reason` without naming the check, so these tests read each
 //! guide on its own.

@@ -51,7 +51,7 @@ onto_lint      →  issues found?   →  fix labels/domains/ranges, re-load
 
 ```
 onto_defects   →  contradictions?  →  fix them before any reasoning
-onto_dlp_boundary → note which axioms onto_reason cannot see
+onto_dlp_boundary → note which axioms onto_reason cannot see (with profile owl-rl-ext; rdfs, the default, runs fewer rules)
 onto_query     →  run SPARQL to check structure / competency questions
 onto_diff      →  compare vs a reference if one exists
 onto_dl_check  →  spot-check tricky subClass relations via DL tableaux

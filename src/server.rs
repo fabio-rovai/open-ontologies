@@ -3640,7 +3640,7 @@ impl OpenOntologiesServer {
             5. Call onto_shacl to validate against SHACL shapes\n\
             6. Call onto_defects, and fix what it reports before reasoning\n\
             7. Call onto_dlp_boundary to see which axioms onto_reason cannot read\n\
-            8. Call onto_reason to infer additional triples\n\
+            8. Call onto_reason to infer additional triples. Pass profile owl-rl-ext to run every rule onto_dlp_boundary reports on; the default profile, rdfs, runs fewer rules\n\
             9. Call onto_query to verify the ingested data",
             input.data_path
         );

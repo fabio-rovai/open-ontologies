@@ -24,8 +24,8 @@ When building or modifying ontologies, follow this workflow. Decide which tools 
 
 ### 3. Verify
 
-- Before any reasoning, call `onto_defects`. It checks the ontology for declarations that contradict each other, and a reasoner repeats those contradictions in everything it infers. Fix what it reports first
-- Then call `onto_dlp_boundary`. It lists the axioms the rules in `onto_reason` cannot see, so you know what a reasoning result leaves out
+- Before any reasoning, call `onto_defects`. It checks the ontology for declarations that contradict or defeat each other. A reasoner amplifies whatever the declarations say, so a self-contradicting ontology makes every inference suspect. Fix what it reports first
+- Then call `onto_dlp_boundary`. It lists the axioms the rules in `onto_reason` cannot see, so you know what a reasoning result leaves out. The report covers the entire table of rules. `onto_reason` runs the entire table only with the profile `owl-rl-ext`, while the default profile, `rdfs`, runs fewer rules
 - Call `onto_lint` to check for missing labels, comments, domains, ranges -- fix any issues found
 - Call `onto_query` with SPARQL to verify structure (expected classes, subclass hierarchies, competency questions)
 - If a reference ontology exists, call `onto_diff` to compare
