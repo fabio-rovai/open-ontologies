@@ -7,7 +7,8 @@ concurrently, and whether anything can go wrong. It was written to answer a narr
 question, because two of the things it found are defects and one of them is live.
 
 The method was to read the code rather than the design notes. Every claim below carries a file and
-a line. Counts are as of commit `32029c5`.
+a line. Lines and counts are as of commit `32029c5`, and a function cited by name is cited as it
+stands now.
 
 ## Is this program actually concurrent?
 
@@ -259,8 +260,8 @@ A disables it again.
 
 ### Defect D: the store can drift between hashing and reasoning. KNOWN, DOCUMENTED, OPEN.
 
-`Reasoner::run_horn` takes `&Arc<GraphStore>` (`src/reason.rs:3633`) and reads the store at line 3661.
-This is already
+`Reasoner::run_horn` in `src/reason.rs` takes `&Arc<GraphStore>` and reads the store through
+`run_horn_scoped`, at the call to `triples_in_scope`. This is already
 [decision 0010](decisions/0010-the-input-is-a-value-and-not-a-store.md), which names it, calls the
 window a race in as many words, and specifies `CertifiedInput` to dissolve it by copying once. It is
 accepted and not yet implemented. Recording it here so the four sit in one list.

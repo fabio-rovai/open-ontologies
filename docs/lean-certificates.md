@@ -645,7 +645,8 @@ This layer needs the instance to be there. The tableau needs neither and certifi
 
 ## User-written rules
 
-The twenty built-in rules were twenty arms in the checker, which does not extend to rules you write.
+The thirty-seven built-in rules were thirty-seven arms in the checker, which does not extend to
+rules you write.
 `lean/OOCert/Horn.lean` makes a rule into data: a body and a head over triple patterns with
 variables. A certificate step cites a rule by index into a table you supply and gives a binding, and
 one theorem, `OOCert.horn_certificate_sound`, covers every rule table at once.

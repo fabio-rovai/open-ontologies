@@ -552,7 +552,9 @@ inductive Chain (G : List Triple) : Term → List Term → Prop
       Chain G l' ms → Chain G l (m :: ms)
 
 /-- `I` is a model of `G`: the conditions hold, every triple of `G` holds, and
-the two list constructors mean intersection and union of their members. -/
+each property that points at an RDF list (`owl:intersectionOf`, `owl:unionOf`,
+`owl:oneOf`, `owl:propertyChainAxiom`, `owl:hasKey`) means what its field below
+says of the members of that list. -/
 structure Model (I : Interp) (G : List Triple) : Prop where
   conds : Conditions I
   facts : ∀ t ∈ G, I.sat t
