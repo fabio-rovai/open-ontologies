@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { invoke } from '@tauri-apps/api/core'
 
 // mcp-client reaches the engine in two ways: the port through a Tauri
 // command, and the REST API through fetch. Both are replaced here, and every
@@ -89,5 +90,37 @@ describe('an MCP call made before a session exists', () => {
     })
     expect(await mcp.callTool('onto_stats')).toBe('done')
     expect(calls).toEqual(['tools/call', 'initialize', 'notifications/initialized', 'tools/call'])
+  })
+})
+
+// Undo sent `name` to tools that require `label`. The server refused every
+// call, the refusal came back as ordinary text, and the tree took it for a
+// saved version: the button lit up and did nothing.
+describe('saving and restoring a version', () => {
+  const answer = (text: string) =>
+    vi.mocked(invoke).mockResolvedValueOnce({ content: [{ type: 'text', text }] })
+
+  it('sends the label the tools require', async () => {
+    answer('{"ok":true,"label":"v0","triple_count":3}')
+    await mcp.saveVersion('v0')
+    expect(invoke).toHaveBeenLastCalledWith('mcp_call', {
+      method: 'tools/call',
+      params: { name: 'onto_version', arguments: { label: 'v0' } },
+    })
+
+    answer('{"ok":true,"label":"v0","triples_restored":3}')
+    await mcp.rollbackToVersion('v0')
+    expect(invoke).toHaveBeenLastCalledWith('mcp_call', {
+      method: 'tools/call',
+      params: { name: 'onto_rollback', arguments: { label: 'v0' } },
+    })
+  })
+
+  it('throws when the server refuses, in either form a refusal takes', async () => {
+    answer('failed to deserialize parameters: missing field `label`')
+    await expect(mcp.saveVersion('v0')).rejects.toThrow(/missing field/)
+
+    answer('{"error":"Query returned no rows"}')
+    await expect(mcp.rollbackToVersion('gone')).rejects.toThrow(/no rows/)
   })
 })

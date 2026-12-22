@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import * as mcp from '../lib/mcp-client';
+import { onGraphChanged as subscribeGraphChanged } from '../lib/graph-refresh';
 
 interface Props {
   node: { id: string; label: string; uri: string } | null;
@@ -139,6 +140,14 @@ export function PropertyInspector({ node, onGraphChanged }: Props) {
       p.language === langFilter
     );
   }, [properties, langFilter]);
+
+  // Reload when the graph changes elsewhere (an Undo, a chat edit), not only when
+  // the selected node does; otherwise the values shown go stale.
+  useEffect(() => {
+    if (!node) return;
+    return subscribeGraphChanged(() => loadProperties());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [node?.uri]);
 
   useEffect(() => {
     if (!node) { setProperties([]); setValidationStatus(null); return; }
