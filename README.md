@@ -1,7 +1,7 @@
 <!-- mcp-name: io.github.fabio-rovai/open-ontologies -->
 
 <p align="center">
-  <img src="docs/assets/logo.png" alt="Open Ontologies" width="170">
+  <img src="docs/assets/pixel-intro.webp" alt="Open Ontologies" width="480">
 </p>
 
 <h1 align="center">Open Ontologies</h1>
