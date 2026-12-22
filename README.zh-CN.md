@@ -37,15 +37,6 @@
 </p>
 
 <p align="center">
-  <a href="https://open-ontologies-try.vercel.app/?sample=epc-sample.csv&auto=1&lang=zh"><img src="https://img.shields.io/badge/%E2%96%B6%20%E5%9C%A8%E6%B5%8F%E8%A7%88%E5%99%A8%E9%87%8C%E8%AF%95%E4%B8%80%E8%AF%95-e11d48?style=for-the-badge&labelColor=e11d48&color=e11d48" alt="在浏览器里试一试" height="44"></a>
-</p>
-
-<p align="center">
-  <sub>上传一张表格，就能得到一个本体，每一行都附有依据。再改动一个单元格，看 SHACL 形状如何把错误找出来。
-  页面上的一切都跑在正式发布的可执行文件上。</sub>
-</p>
-
-<p align="center">
   <a href="https://tesseractsemantics.com"><b>需要企业支持？tesseractsemantics.com</b></a><br>
   <sub>引擎采用 MIT 许可，以后也会一直是 MIT。平台是这个引擎的托管版本。</sub>
 </p>

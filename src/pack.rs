@@ -357,9 +357,8 @@ pub const DOES_NOT_MEAN: &str = "The asserted triples themselves are NOT proved.
 
 /// What an absent checker settles, which is nothing.
 ///
-/// The wording follows `web/try/api/index.py`, which says the release carries
-/// no checker rather than implying a check happened. "We did not check" must
-/// never render as "it passed".
+/// It says no checker ran rather than implying a check happened. "We did not
+/// check" must never render as "it passed".
 pub const ABSENT_MEANS: &str = "No checker ran here, so NOTHING WAS CHECKED. That is not a pass \
      and it is not a failure: no statement in this report rests on a checker having run.";
 

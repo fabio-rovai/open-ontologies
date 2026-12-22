@@ -67,6 +67,13 @@ All notable changes to Open Ontologies are documented here.
   `studio/src-tauri/sidecars/agent/package-lock.json` moves vite from 8.3.5
   to 8.3.8 and rolldown from 1.2.16 to 1.2.18, which holds the vite 8 fix.
 
+### Removed
+
+- **The hosted try page (#535).** The hosted page where a visitor could try
+  the engine in the browser was taken down on 22 December 2026. The READMEs no
+  longer link to it, and its source, `web/try/`, has been removed from the
+  repository.
+
 ### Fixed
 
 - **The `oo-cert` checker now refuses a `cls-int1` step over an empty list

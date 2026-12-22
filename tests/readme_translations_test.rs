@@ -72,10 +72,14 @@ fn the_translated_page_carries_the_same_structure() {
                 assert!(!en.contains(&tr_file), "the English page uses the {tag} figure {tr_file:?}");
             }
         }
-        assert!(
-            tr.contains("open-ontologies-try.vercel.app"),
-            "{file} is missing the try-it link"
-        );
+        // The hosted try page was taken down on 22 December 2026, so a link to
+        // it on any front page leads nowhere.
+        for (page, text) in [("README.md", &en), (file, &tr)] {
+            assert!(
+                !text.contains("open-ontologies-try.vercel.app"),
+                "{page} links the try page, which no longer exists"
+            );
+        }
     }
 }
 

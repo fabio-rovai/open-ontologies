@@ -39,15 +39,6 @@
 </p>
 
 <p align="center">
-  <a href="https://open-ontologies-try.vercel.app/?sample=epc-sample.csv&auto=1"><img src="https://img.shields.io/badge/%E2%96%B6%20TRY%20IT%20IN%20THE%20BROWSER-e11d48?style=for-the-badge&labelColor=e11d48&color=e11d48" alt="Try it in the browser" height="44"></a>
-</p>
-
-<p align="center">
-  <sub>Drop in a spreadsheet and you get an ontology back, with the evidence behind every line. Then change
-  a cell and watch the SHACL shape catch the error. Everything on the page runs on the released binary.</sub>
-</p>
-
-<p align="center">
   <a href="https://tesseractsemantics.com"><b>Need enterprise support? tesseractsemantics.com</b></a><br>
   <sub>The engine is MIT, and it stays MIT. The platform is the hosted version of the engine.</sub>
 </p>
