@@ -37,6 +37,13 @@ print(OntologyEngine.convert(ttl, "turtle", "ntriples"))
 
 See [examples/python_usage.py](examples/python_usage.py) for a runnable end-to-end script.
 
+### Literals stay as written
+
+This engine maintains the original literal as the document wrote it when it reasons, counts,
+dumps, saves and converts. A pyoxigraph store on its own gives back
+`"01"^^xsd:nonNegativeInteger` as `"1"^^xsd:integer`. SPARQL is the exception. A query matches
+a literal by value, and a result has the store's spelling.
+
 ### Version governance with KGCL
 
 ```python

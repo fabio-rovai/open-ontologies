@@ -63,3 +63,30 @@ def test_dump_roundtrips_through_the_store():
     dumped = eng.dump()
     again = OntologyEngine()
     assert again.load(dumped) == 2
+
+
+def test_a_datatype_shape_sees_the_datatype_the_document_wrote():
+    """#515. The MCP tool validates the union of the loaded graphs. The pyoxigraph
+    store under the engine respells `"42"^^xsd:nonNegativeInteger` as
+    `"42"^^xsd:integer`, and read back from it a document that conforms was
+    reported as violating `sh:datatype`."""
+    data = """
+    @prefix ex: <http://example.org/> .
+    @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    ex:ada a ex:Person ; ex:age "42"^^xsd:nonNegativeInteger .
+    """
+    shapes = """
+    @prefix sh: <http://www.w3.org/ns/shacl#> .
+    @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+    @prefix ex: <http://example.org/> .
+    ex:AgeShape a sh:NodeShape ;
+      sh:targetClass ex:Person ;
+      sh:property [ sh:path ex:age ; sh:datatype xsd:nonNegativeInteger ] .
+    """
+    assert shacl_validate(data, shapes)["conforms"] is True
+
+    eng = OntologyEngine()
+    eng.load(data)
+    report = shacl_validate(eng.dump_union(), shapes)
+    assert report["violations"] == []
+    assert report["conforms"] is True

@@ -442,6 +442,13 @@ def run_horn(
     """Derive the closure of a Horn rule table over `store` and write a
     certificate the proved-sound Lean checker in `lean/` verifies.
 
+    `store` is an `AsWrittenStore`, which is what `OntologyEngine` hands over, or
+    a bare `pyoxigraph.Store`. The run starts from the terms it is given, and a
+    bare store has already respelled every literal of an XSD value type it holds
+    (`"1"^^xsd:nonNegativeInteger` is `"1"^^xsd:integer` in it, see
+    `as_written.py`). `cls-maxqc3` names the first of those two and so fires on
+    nothing read from a bare store (#515).
+
     `rules=None` means the shipped built-in table, whose bytes are written
     verbatim. That is the only table that can earn the absolute verdict, and only
     the Lean checker decides whether it did.
