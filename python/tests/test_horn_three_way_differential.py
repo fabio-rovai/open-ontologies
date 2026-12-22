@@ -155,12 +155,18 @@ CASES = {
 GATE_CASE = "nordstream"
 
 
-def tool():
+def tool_module():
+    """The tool as a module, with nothing run. Enough for what it computes from rows."""
     if not TOOL.is_file():
         pytest.skip(f"{TOOL} is absent, so this is not a repository checkout")
     spec = importlib.util.spec_from_file_location("horn_differential", TOOL)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def tool():
+    module = tool_module()
     missing = module.preflight()
     if missing:
         pytest.skip(
@@ -371,8 +377,43 @@ CORPUS_CANNOT_REACH = (
 
 # A graph that states an identity fires the whole family: eq-sym turns it round and
 # eq-trans closes the pair to `a owl:sameAs a`. So an eq-* fixture is minimal WITHIN
-# the family, and the family is the one thing allowed to fire beside its rule.
-EQUALITY_FAMILY = {"eq-sym", "eq-trans", "eq-rep-s", "eq-rep-p", "eq-rep-o"}
+# the family, and the family is the one thing allowed to fire beside its rule. The
+# set lives in the tool, whose own audit applies it, so the two cannot differ (#533).
+
+
+def coverage_row(module, rule: str, fired: list) -> dict:
+    """One row of a run, as `audit_coverage` reads it: a fixture and the rules it fired."""
+    return {
+        "name": f"{module.COVERAGE_PREFIX}{rule}.ttl",
+        "verdict": "AGREE",
+        "detail": "",
+        "derived_python": len(fired),
+        "by_rule": {f"{name}#{index}": 1 for index, name in enumerate(fired)},
+    }
+
+
+def test_the_tools_own_audit_lets_an_equality_fixture_fire_its_family():
+    """The tool returns 1 when its audit names a fixture. Until #533 it named all five
+    eq-* fixtures on every run, for firing the rules no identity can avoid firing."""
+    module = tool_module()
+    for rule in sorted(module.EQUALITY_FAMILY):
+        fired = sorted({rule, "eq-sym", "eq-trans", "eq-rep-s"})
+        lines, failures = module.audit_coverage([coverage_row(module, rule, fired)])
+        assert failures == [], failures
+        assert f"fires {rule}" in lines[0], lines
+
+
+def test_the_tools_own_audit_still_names_a_fixture_that_is_not_minimal():
+    module = tool_module()
+    # Outside the family, a second rule is a fixture that is not the smallest graph.
+    _, failures = module.audit_coverage([coverage_row(module, "prp-inv2", ["prp-inv2", "prp-symp"])])
+    assert [name for name, _ in failures] == ["coverage prp-inv2.ttl"]
+    # Inside it, a rule from outside the family is the same finding.
+    _, failures = module.audit_coverage([coverage_row(module, "eq-sym", ["eq-sym", "rdfs9"])])
+    assert [name for name, _ in failures] == ["coverage eq-sym.ttl"]
+    # And a fixture that does not fire its own rule is named whatever else fired.
+    _, failures = module.audit_coverage([coverage_row(module, "eq-rep-p", ["eq-sym", "eq-trans"])])
+    assert [name for name, _ in failures] == ["coverage eq-rep-p.ttl"]
 
 
 def test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures(capsys):
@@ -409,7 +450,9 @@ def test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures(capsys):
                 f"{name}: fired {sorted(fired) or 'nothing'} and not {want}. If no graph can "
                 f"make {want} fire, that is a finding about the engine and belongs in the report"
             )
-        elif len(fired) > 1 and not (want in EQUALITY_FAMILY and set(fired) <= EQUALITY_FAMILY):
+        elif len(fired) > 1 and not (
+            want in module.EQUALITY_FAMILY and set(fired) <= module.EQUALITY_FAMILY
+        ):
             problems.append(
                 f"{name}: fired {sorted(fired)}; a coverage fixture is meant to be the SMALLEST "
                 f"graph that makes {want} fire, so anything else firing means it is not minimal"

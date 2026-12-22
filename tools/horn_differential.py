@@ -651,8 +651,17 @@ def coverage_cases() -> list:
     ]
 
 
+# A graph that states an identity fires the whole family: eq-sym turns it round and
+# eq-trans closes the pair to `a owl:sameAs a`. No graph fires one of these rules
+# alone, so an eq-* fixture is the smallest WITHIN the family, and the family is the
+# one thing allowed to fire beside the rule a fixture is named for.
+EQUALITY_FAMILY = frozenset({"eq-sym", "eq-trans", "eq-rep-s", "eq-rep-p", "eq-rep-o"})
+
+
 def audit_coverage(rows: list) -> tuple:
     """Did each coverage fixture fire the rule it is named for, and only that rule?
+
+    An eq-* fixture may also fire the other rules of `EQUALITY_FAMILY`.
 
     Returns `(lines, failures)`: one report line per fixture, and the fixtures that did
     not do what their name says. `by_rule` keys are `name#index`, and two rows of the
@@ -672,7 +681,7 @@ def audit_coverage(rows: list) -> tuple:
                 (row["name"], f"fired {sorted(fired) or 'nothing'}, not {want}. Either the "
                  f"fixture does not instantiate the rule or the engine cannot reach it")
             )
-        elif len(fired) > 1:
+        elif len(fired) > 1 and not (want in EQUALITY_FAMILY and set(fired) <= EQUALITY_FAMILY):
             state = "FIRED MORE THAN ITS RULE"
             failures.append(
                 (row["name"], f"fired {sorted(fired)}; a coverage fixture is supposed to be "
