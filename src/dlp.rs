@@ -52,6 +52,19 @@
 //! `an_unimplemented_rule_is_not_reported_as_outside_the_fragment` in
 //! `tests/dlp_boundary_test.rs` is the gate that they stay apart.
 //!
+//! # A property that is a blank node
+//!
+//! One more way an axiom is lost belongs to dimension two and is listed apart
+//! (#512). `SubObjectPropertyOf(ObjectInverseOf(:r) :t)` reaches RDF as
+//! `_:x owl:inverseOf :r` and `_:x rdfs:subPropertyOf :t`. Both rules it needs
+//! are implemented and neither can fire: `prp-inv2` concludes `:a _:x :b`,
+//! which no RDF triple can be, so the engine refuses it and does not use it as
+//! a premise. Counting that axiom as fully seen because its rules exist was
+//! true of the rules and false of the axiom. It is reported in
+//! `inside_the_fragment_but_a_property_is_a_blank_node`, apart from the
+//! unimplemented rules, because the fix is different again: give the inverse a
+//! name.
+//!
 //! # Where the line is drawn, exactly
 //!
 //! DLP is a family of fragments, not a single line. Grosof, Horrocks, Volz and
@@ -153,6 +166,8 @@ const OWL_PROPERTY_CHAIN: &str = owl!("propertyChainAxiom");
 const OWL_PROP_DISJOINT_WITH: &str = owl!("propertyDisjointWith");
 const OWL_HAS_KEY: &str = owl!("hasKey");
 const OWL_NEGATIVE_PROP_ASSERTION: &str = owl!("NegativePropertyAssertion");
+const OWL_ASSERTION_PROPERTY: &str = owl!("assertionProperty");
+const OWL_MEMBERS: &str = owl!("members");
 const OWL_SAME_AS: &str = owl!("sameAs");
 const OWL_DIFFERENT_FROM: &str = owl!("differentFrom");
 
@@ -773,6 +788,146 @@ impl Classifier<'_> {
         )
     }
 
+    /// The blank nodes an axiom uses as a property, with the rules each blocks.
+    ///
+    /// Read at every place a property stands in an axiom this module
+    /// classifies: the two ends of a property axiom, the members of a chain, a
+    /// key or an `owl:AllDisjointProperties`, the property of a negative
+    /// assertion, the typed node of a characteristic, and `owl:onProperty` on
+    /// every restriction the axiom's class expressions reach. Called only for
+    /// a triple `DlpBoundary::axiom_shape` classified, so the `rdf:type` arm
+    /// sees the typed axioms and nothing else.
+    fn anonymous_properties(
+        &self,
+        s: &str,
+        p: &str,
+        o: &str,
+        rules: &[&'static str],
+    ) -> Vec<AnonymousProperty> {
+        let own: Vec<&'static str> = rules
+            .iter()
+            .copied()
+            .filter(|r| RULES_THAT_NEED_THE_PROPERTY_AS_A_PREDICATE.contains(r))
+            .collect();
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        match p {
+            RDFS_SUBPROP | OWL_EQUIV_PROP | OWL_INVERSE_OF | OWL_PROP_DISJOINT_WITH => {
+                self.note_property(s, "subject", &own, &mut out);
+                self.note_property(o, "object", &own, &mut out);
+            }
+            RDFS_DOMAIN | RDFS_RANGE => {
+                self.note_property(s, "subject", &own, &mut out);
+                self.restriction_properties(o, &mut seen, 0, &mut out);
+            }
+            OWL_PROPERTY_CHAIN => {
+                self.note_property(s, "subject", &own, &mut out);
+                for member in self.index.walk_list_checked(o).0 {
+                    self.note_property(&member, "a member of the chain", &own, &mut out);
+                }
+            }
+            OWL_HAS_KEY => {
+                self.restriction_properties(s, &mut seen, 0, &mut out);
+                for member in self.index.walk_list_checked(o).0 {
+                    self.note_property(&member, "a member of the key", &own, &mut out);
+                }
+            }
+            RDFS_SUBCLASS | OWL_EQUIV_CLASS | OWL_DISJOINT_WITH | OWL_COMPLEMENT_OF => {
+                self.restriction_properties(s, &mut seen, 0, &mut out);
+                self.restriction_properties(o, &mut seen, 0, &mut out);
+            }
+            OWL_DISJOINT_UNION => {
+                for member in self.index.walk_list_checked(o).0 {
+                    self.restriction_properties(&member, &mut seen, 0, &mut out);
+                }
+            }
+            RDF_TYPE => match o {
+                OWL_NEGATIVE_PROP_ASSERTION => {
+                    for property in self.index.objects(s, OWL_ASSERTION_PROPERTY) {
+                        self.note_property(&property, "owl:assertionProperty", &own, &mut out);
+                    }
+                }
+                OWL_ALL_DISJOINT_PROPS => {
+                    for head in self.index.objects(s, OWL_MEMBERS) {
+                        for member in self.index.walk_list_checked(&head).0 {
+                            self.note_property(&member, "a member of owl:members", &own, &mut out);
+                        }
+                    }
+                }
+                OWL_ALL_DISJOINT_CLASSES => {
+                    for head in self.index.objects(s, OWL_MEMBERS) {
+                        for member in self.index.walk_list_checked(&head).0 {
+                            self.restriction_properties(&member, &mut seen, 0, &mut out);
+                        }
+                    }
+                }
+                // Its node is the axiom and its members are individuals.
+                OWL_ALL_DIFFERENT => {}
+                // A property characteristic: the typed node IS the property.
+                _ => self.note_property(s, "subject", &own, &mut out),
+            },
+            _ => {}
+        }
+        out
+    }
+
+    fn note_property(
+        &self,
+        node: &str,
+        position: &'static str,
+        rules: &[&'static str],
+        out: &mut Vec<AnonymousProperty>,
+    ) {
+        if !node.starts_with("_:") {
+            return;
+        }
+        out.push(AnonymousProperty {
+            node: node.to_string(),
+            position,
+            inverse_of: self.index.object(node, OWL_INVERSE_OF),
+            rules_that_need_it_as_a_predicate: rules.to_vec(),
+        });
+    }
+
+    /// Every `owl:onProperty` that is a blank node, on the restrictions a class
+    /// expression reaches. It follows what `class` follows: the operands of an
+    /// intersection or a union, a complement, and the filler of a restriction.
+    /// An expression nested past `MAX_DEPTH` is already reported outside the
+    /// fragment by `class`, so stopping there loses nothing.
+    fn restriction_properties(
+        &self,
+        node: &str,
+        seen: &mut BTreeSet<String>,
+        depth: usize,
+        out: &mut Vec<AnonymousProperty>,
+    ) {
+        if depth > MAX_DEPTH || !seen.insert(node.to_string()) {
+            return;
+        }
+        let properties = self.index.objects(node, OWL_ON_PROPERTY);
+        if !properties.is_empty() {
+            let rules: Vec<&'static str> = DlpBoundary::construct_rules(self, node)
+                .into_iter()
+                .filter(|r| RULES_THAT_NEED_THE_PROPERTY_AS_A_PREDICATE.contains(r))
+                .collect();
+            for property in properties {
+                self.note_property(&property, "owl:onProperty", &rules, out);
+            }
+        }
+        for list in [OWL_INTERSECTION_OF, OWL_UNION_OF] {
+            for head in self.index.objects(node, list) {
+                for member in self.index.walk_list_checked(&head).0 {
+                    self.restriction_properties(&member, seen, depth + 1, out);
+                }
+            }
+        }
+        for inner in [OWL_COMPLEMENT_OF, OWL_SOME_VALUES_FROM, OWL_ALL_VALUES_FROM, OWL_ON_CLASS] {
+            for filler in self.index.objects(node, inner) {
+                self.restriction_properties(&filler, seen, depth + 1, out);
+            }
+        }
+    }
+
     fn class_construct(&self, node: &str) -> Option<Construct> {
         if let Some(head) = self.index.object(node, OWL_INTERSECTION_OF) {
             return Some(Construct::Intersection(self.index.walk_list_checked(&head).0));
@@ -836,6 +991,41 @@ impl Standing {
     }
 }
 
+/// The OWL 2 RL rules that read or conclude a triple whose PREDICATE is taken
+/// from a property position of an axiom.
+///
+/// `prp-spo1` is the plain case: from `p1 rdfs:subPropertyOf p2` and `x p1 y`
+/// it concludes `x p2 y`, so both properties have to stand as the predicate of
+/// a triple. The `scm-*` rules are not here, because they join schema triples
+/// in which a property is a subject or an object, and neither are the class
+/// rules that never look at a property (`cax-sco`, `cls-int1`).
+///
+/// It matters when the property is a blank node. `ObjectInverseOf(:r)` reaches
+/// RDF as `_:x owl:inverseOf :r`, and no RDF triple has a blank node for its
+/// predicate, so the engine refuses the triple each of these rules would read
+/// or write (`reason::writable_triple`, reported by a run as
+/// `skipped_unserialisable`). The rule is implemented and can never fire on
+/// that axiom (#512).
+pub const RULES_THAT_NEED_THE_PROPERTY_AS_A_PREDICATE: &[&str] = &[
+    "prp-dom", "prp-rng", "prp-fp", "prp-ifp", "prp-irp", "prp-symp", "prp-asyp", "prp-trp",
+    "prp-spo1", "prp-spo2", "prp-eqp1", "prp-eqp2", "prp-pdw", "prp-adp", "prp-inv1", "prp-inv2",
+    "prp-key", "prp-npa1", "prp-npa2", "cls-svf1", "cls-svf2", "cls-avf", "cls-hv1", "cls-hv2",
+    "cls-maxc1", "cls-maxc2", "cls-maxqc1", "cls-maxqc2", "cls-maxqc3", "cls-maxqc4",
+];
+
+/// A blank node standing where an axiom takes a property.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct AnonymousProperty {
+    /// The blank node, as the store names it.
+    pub node: String,
+    /// Where in the axiom it stands.
+    pub position: &'static str,
+    /// The property it is stated to be the inverse of, when the graph says so.
+    pub inverse_of: Option<String>,
+    /// The rules that would need this node as the predicate of a triple.
+    pub rules_that_need_it_as_a_predicate: Vec<&'static str>,
+}
+
 /// One classified axiom.
 pub struct Classified {
     pub kind: &'static str,
@@ -849,6 +1039,9 @@ pub struct Classified {
     /// OWL 2 RL, so "outside the fragment" is never said about them without
     /// the qualification.
     pub horn_but_outside_owl2_rl: Option<&'static str>,
+    /// The blank nodes this axiom uses as a property. Not empty means the
+    /// rules for the axiom are blocked whether or not they are implemented.
+    pub anonymous_properties: Vec<AnonymousProperty>,
 }
 
 impl Classified {
@@ -883,6 +1076,7 @@ struct Counts {
     outside: u64,
     fully_seen: u64,
     rule_not_implemented: u64,
+    blank_property: u64,
 }
 
 pub struct DlpBoundary;
@@ -912,6 +1106,11 @@ impl DlpBoundary {
         let mut outside_total = 0u64;
         let mut partial_total = 0u64;
         let mut unimplemented_total = 0u64;
+        let mut blank_property_list: Vec<serde_json::Value> = Vec::new();
+        let mut blank_property_total = 0u64;
+        // Axioms, each once. An axiom can be in two of the lists, and adding
+        // the lists counted it twice.
+        let mut not_fully_seen = 0u64;
         let mut reason_census: BTreeMap<String, u64> = BTreeMap::new();
 
         for a in &axioms {
@@ -924,6 +1123,28 @@ impl DlpBoundary {
             }
             let unseen = a.unseen_rules();
             let seen = a.seen_rules();
+            // Nothing of an axiom outside the fragment is evaluated, so a
+            // blank node in it takes nothing further away.
+            let blocked = a.standing != Standing::Outside && !a.anonymous_properties.is_empty();
+            if a.standing == Standing::Inside && unseen.is_empty() && !blocked {
+                c.fully_seen += 1;
+            } else {
+                not_fully_seen += 1;
+            }
+            if blocked {
+                c.blank_property += 1;
+                blank_property_total += 1;
+                if blank_property_list.len() < MAX_LISTED {
+                    blank_property_list.push(serde_json::json!({
+                        "axiom_type": a.kind,
+                        "subject": a.subject,
+                        "object": a.object,
+                        "standing": a.standing.word(),
+                        "anonymous_properties": a.anonymous_properties,
+                        "rules_that_would_evaluate_it": a.rules,
+                    }));
+                }
+            }
             if a.standing != Standing::Outside && !unseen.is_empty() {
                 c.rule_not_implemented += 1;
                 unimplemented_total += 1;
@@ -947,8 +1168,6 @@ impl DlpBoundary {
                         }).collect::<Vec<_>>(),
                     }));
                 }
-            } else if a.standing == Standing::Inside && unseen.is_empty() {
-                c.fully_seen += 1;
             }
             // The two are listed apart. A bucket called `outside` that also
             // held the axioms half of which the rules DO evaluate would be
@@ -981,7 +1200,6 @@ impl DlpBoundary {
         }
 
         let classified: u64 = by_kind.values().map(|c| c.total).sum();
-        let not_fully_seen = outside_total + partial_total + unimplemented_total;
 
         let by_kind_json: Vec<serde_json::Value> = by_kind
             .iter()
@@ -994,6 +1212,7 @@ impl DlpBoundary {
                     "outside": c.outside,
                     "inside_and_every_rule_implemented": c.fully_seen,
                     "inside_but_a_rule_is_not_implemented": c.rule_not_implemented,
+                    "inside_but_a_property_is_a_blank_node": c.blank_property,
                 })
             })
             .collect();
@@ -1040,7 +1259,11 @@ impl DlpBoundary {
                            `inside_but_a_rule_is_not_implemented` is an axiom that a different \
                            engine would see and that no rewriting of your ontology will help. \
                            owl:InverseFunctionalProperty (prp-ifp) and an unqualified \
-                           owl:maxCardinality of one (cls-maxc2) are two examples",
+                           owl:maxCardinality of one (cls-maxc2) are two examples. An axiom \
+                           whose property is a blank node is lost to this engine in a second \
+                           way: its rules are implemented and cannot fire. It is listed apart, \
+                           in `inside_the_fragment_but_a_property_is_a_blank_node`, because \
+                           naming the property fixes it and no rule has to be added",
                 "why_they_are_separate": "one is a rewrite of the ontology and the other is a \
                                           patch to src/reason.rs. A single `not covered` bucket \
                                           destroys the only thing a reader can act on",
@@ -1080,21 +1303,44 @@ impl DlpBoundary {
                      will not help and the fix is in src/reason.rs",
                 "axioms": unimplemented_list,
             },
+            "inside_the_fragment_but_a_property_is_a_blank_node": {
+                "count": blank_property_total,
+                "listed": blank_property_list.len(),
+                "truncated": blank_property_total > blank_property_list.len() as u64,
+                "why_this_is_a_different_failure": "these axioms ARE Horn, and their rules \
+                     cannot fire here whether or not this engine implements them. The axiom \
+                     uses a blank node as a property, which is what the OWL 2 mapping to RDF \
+                     writes for an inverse property expression: `ObjectInverseOf(:r)` becomes \
+                     `_:x owl:inverseOf :r`. Each rule in `rules_that_need_it_as_a_predicate` \
+                     reads or concludes a triple with that node as its predicate. No RDF triple \
+                     has a blank node there, so the engine refuses the triple and does not use \
+                     it as a premise, and onto_reason counts each refusal in \
+                     `skipped_unserialisable`. The `scm-*` rules still read the axiom, because \
+                     they join schema triples and never need the node as a predicate",
+                "what_fixes_it": "name the inverse. State `:rInverse owl:inverseOf :r` once and \
+                     write `:rInverse` wherever the blank node stands. The rules then run as \
+                     they do for any named property",
+                "axioms": blank_property_list,
+            },
             "not_fully_seen_by_the_rule_table": {
                 "axioms": not_fully_seen,
                 "of_classified": classified,
                 "wholly_outside_the_fragment": outside_total,
                 "partially_inside_the_fragment": partial_total,
                 "inside_but_a_rule_is_not_implemented": unimplemented_total,
+                "inside_but_a_property_is_a_blank_node": blank_property_total,
+                "how_axioms_is_counted": "each axiom once. An axiom can have more than one \
+                     cause and is then in more than one list, so the four figures beside this \
+                     one can add up to more than `axioms`",
                 "what_this_means": "a reasoning result over this ontology is sound about the \
                                     axioms the rules read and silent about what these carry. It \
                                     is not wrong; it is narrower than the ontology, and nothing \
                                     else in the pipeline says by how much",
-                "why_the_three_are_not_added_into_one_verdict": "they are fixed in three \
-                     different places. The first needs the ontology rewritten, the second is \
-                     already half seen and the question is which half you needed, and the third \
-                     needs a rule added to src/reason.rs and nothing changed about the ontology \
-                     at all",
+                "why_the_causes_are_not_added_into_one_verdict": "they are fixed in different \
+                     places. The first needs the ontology rewritten, the second is already half \
+                     seen and the question is which half you needed, the third needs a rule \
+                     added to src/reason.rs and nothing changed about the ontology at all, and \
+                     the fourth needs the inverse property given a name",
             },
             "rule_table": {
                 "owl2_rl_rules": OWL2_RL_RULES.len(),
@@ -1169,6 +1415,14 @@ impl DlpBoundary {
     /// The axiom a triple states, classified, or `None` when the triple is not
     /// a schema axiom this tool reads.
     fn axiom(cl: &Classifier, s: &str, p: &str, o: &str) -> Option<Classified> {
+        let mut a = Self::axiom_shape(cl, s, p, o)?;
+        a.anonymous_properties = cl.anonymous_properties(s, p, o, &a.rules);
+        Some(a)
+    }
+
+    /// The axiom's standing against the fragment and the rules for its shape.
+    /// What its properties ARE is read by [`axiom`](Self::axiom).
+    fn axiom_shape(cl: &Classifier, s: &str, p: &str, o: &str) -> Option<Classified> {
         let mut seen = BTreeSet::new();
         let simple = |kind, rules: Vec<&'static str>| Classified {
             kind,
@@ -1178,6 +1432,7 @@ impl DlpBoundary {
             excluded: Vec::new(),
             rules,
             horn_but_outside_owl2_rl: None,
+            anonymous_properties: Vec::new(),
         };
         match p {
             RDFS_SUBCLASS => {
@@ -1207,6 +1462,7 @@ impl DlpBoundary {
                     excluded,
                     rules,
                     horn_but_outside_owl2_rl: None,
+                    anonymous_properties: Vec::new(),
                 })
             }
             OWL_EQUIV_CLASS => {
@@ -1241,6 +1497,7 @@ impl DlpBoundary {
                     excluded,
                     rules,
                     horn_but_outside_owl2_rl: None,
+                    anonymous_properties: Vec::new(),
                 })
             }
             OWL_DISJOINT_WITH => {
@@ -1257,6 +1514,7 @@ impl DlpBoundary {
                     excluded,
                     rules: vec!["cax-dw"],
                     horn_but_outside_owl2_rl: None,
+                    anonymous_properties: Vec::new(),
                 })
             }
             // Only on a NAMED class. A blank-node subject carrying
@@ -1282,6 +1540,7 @@ impl DlpBoundary {
                 }],
                 rules: vec!["cls-com"],
                 horn_but_outside_owl2_rl: None,
+                anonymous_properties: Vec::new(),
             }),
             OWL_DISJOINT_UNION => Some(Classified {
                 kind: "owl:disjointUnionOf",
@@ -1301,6 +1560,7 @@ impl DlpBoundary {
                     "DisjointUnion is excluded from OWL 2 RL as an axiom form, so the profile \
                      rejects it whole, while the disjointness half of what it says is Horn",
                 ),
+                anonymous_properties: Vec::new(),
             }),
             RDFS_SUBPROP => Some(simple("rdfs:subPropertyOf", vec!["prp-spo1", "scm-spo"])),
             OWL_EQUIV_PROP => Some(simple(
@@ -1365,6 +1625,7 @@ impl DlpBoundary {
             excluded: Vec::new(),
             rules,
             horn_but_outside_owl2_rl: None,
+            anonymous_properties: Vec::new(),
         })
     }
 
@@ -1390,6 +1651,7 @@ impl DlpBoundary {
             excluded,
             rules,
             horn_but_outside_owl2_rl: note,
+            anonymous_properties: Vec::new(),
         };
         match o {
             OWL_TRANSITIVE => Some(mk(

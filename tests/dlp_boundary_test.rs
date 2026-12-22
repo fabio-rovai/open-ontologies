@@ -780,14 +780,26 @@ fn every_triple_lands_somewhere() {
         .map(|r| r["partially_inside"].as_u64().unwrap_or(0))
         .sum();
     assert!(partial > 0, "the equivalentClass with an existential on one side is partial: {v}");
-    // The three causes are disjoint and sum to the headline.
+    // The headline counts each axiom once: every classified axiom that is not
+    // fully seen. The causes are NOT disjoint. The equivalence above is half
+    // outside the fragment and also waits on cax-eqc1, so it is in two lists,
+    // and this test used to assert that the lists add up to the headline,
+    // which held only because the headline was their sum.
     let head = &v["not_fully_seen_by_the_rule_table"];
-    assert_eq!(
-        head["wholly_outside_the_fragment"].as_u64().unwrap_or(0)
-            + head["partially_inside_the_fragment"].as_u64().unwrap_or(0)
-            + head["inside_but_a_rule_is_not_implemented"].as_u64().unwrap_or(0),
-        head["axioms"].as_u64().unwrap_or(0),
-        "{head}"
+    let fully_seen: u64 = v["by_axiom_type"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|r| r["inside_and_every_rule_implemented"].as_u64().unwrap_or(0))
+        .sum();
+    assert_eq!(head["axioms"].as_u64().unwrap_or(0), classified - fully_seen, "{head}");
+    let causes = head["wholly_outside_the_fragment"].as_u64().unwrap_or(0)
+        + head["partially_inside_the_fragment"].as_u64().unwrap_or(0)
+        + head["inside_but_a_rule_is_not_implemented"].as_u64().unwrap_or(0)
+        + head["inside_but_a_property_is_a_blank_node"].as_u64().unwrap_or(0);
+    assert!(
+        causes > head["axioms"].as_u64().unwrap_or(0),
+        "the fixture holds an axiom with two causes, so the lists overlap: {head}"
     );
     assert_eq!(head["partially_inside_the_fragment"].as_u64().unwrap_or(0), partial);
     let outside: u64 = v["by_axiom_type"]
@@ -876,4 +888,240 @@ fn the_report_carries_the_derived_rule_counts() {
     // And the two dimensions are described in the output, not only in a doc.
     assert!(v["two_dimensions_never_merged"]["fragment"].is_string());
     assert!(v["two_dimensions_never_merged"]["engine"].is_string());
+}
+
+// ── 6. A property that is a blank node ──────────────────────────────────────
+
+const BLANK_PROPERTY: &str = "inside_the_fragment_but_a_property_is_a_blank_node";
+
+fn all_triples(ttl: &str) -> (Arc<GraphStore>, Vec<(String, String, String)>) {
+    let graph = Arc::new(GraphStore::new());
+    graph.load_turtle(ttl, None).expect("turtle parses");
+    let triples = graph.all_triples().expect("the store reads back");
+    (graph, triples)
+}
+
+/// The rows of the blank-property bucket with the given axiom type.
+fn blank_property_rows<'a>(v: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json::Value> {
+    v[BLANK_PROPERTY]["axioms"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{BLANK_PROPERTY} has no axiom list in {v}"))
+        .iter()
+        .filter(|a| a["axiom_type"] == kind)
+        .collect()
+}
+
+/// #512. `SubObjectPropertyOf(ObjectInverseOf(:r) :t)` reaches RDF as a blank
+/// node carrying `owl:inverseOf`, and every rule that would carry `:b :r :a`
+/// to `:a :t :b` needs that blank node as the predicate of a triple. The
+/// engine refuses such a triple and says so in the run. The report used to
+/// count both axioms as fully seen, on the strength of the rules being
+/// implemented, which is true of the rules and not of this axiom.
+#[test]
+fn an_axiom_over_an_anonymous_inverse_is_not_reported_as_fully_seen() {
+    let ttl = format!("{PREFIXES}\n[ owl:inverseOf :r ] rdfs:subPropertyOf :t .\n:b :r :a .\n");
+    let v = report(&ttl);
+
+    assert_eq!(v[BLANK_PROPERTY]["count"], 2, "{v}");
+    for kind in ["owl:inverseOf", "rdfs:subPropertyOf"] {
+        let rows = blank_property_rows(&v, kind);
+        assert_eq!(rows.len(), 1, "one {kind} axiom in {}", v[BLANK_PROPERTY]);
+        let props = rows[0]["anonymous_properties"].as_array().expect("a list");
+        assert_eq!(props.len(), 1, "{}", rows[0]);
+        assert!(props[0]["node"].as_str().unwrap().starts_with("_:"), "{}", props[0]);
+        assert_eq!(props[0]["position"], "subject");
+        assert_eq!(props[0]["inverse_of"], "<http://e/r>");
+        let row = kind_row(&v, kind);
+        assert_eq!(row["inside_and_every_rule_implemented"], 0, "{row}");
+        assert_eq!(row["inside_but_a_property_is_a_blank_node"], 1, "{row}");
+    }
+    let headline = &v["not_fully_seen_by_the_rule_table"];
+    assert_eq!(headline["axioms"], 2, "{headline}");
+    assert_eq!(headline["inside_but_a_property_is_a_blank_node"], 2, "{headline}");
+
+    // The engine and the report agree. The run concludes nothing and names
+    // the triple it refused, and that triple is the one the axiom needed.
+    let (graph, _) = all_triples(&ttl);
+    let run: serde_json::Value = serde_json::from_str(
+        &open_ontologies::reason::Reasoner::run(&graph, "owl-rl", false).expect("the run completes"),
+    )
+    .expect("the result is JSON");
+    assert_eq!(run["inferred_count"], 0, "{run}");
+    assert_eq!(run["skipped_unserialisable"], 1, "{run}");
+}
+
+/// Every rule the blank-property bucket can name is an OWL 2 RL rule. A typo
+/// in the list would drop a rule from every row without a word.
+#[test]
+fn every_rule_that_needs_a_property_as_a_predicate_is_a_real_rule() {
+    let known: BTreeSet<&str> = OWL2_RL_RULES.iter().map(|r| r.name).collect();
+    let listed = open_ontologies::dlp::RULES_THAT_NEED_THE_PROPERTY_AS_A_PREDICATE;
+    assert!(listed.len() >= 30, "the list lost rules: {}", listed.len());
+    for name in listed {
+        assert!(known.contains(name), "{name} is not an OWL 2 RL rule");
+        assert!(!name.starts_with("scm-"), "{name} joins schema triples only");
+    }
+    // The row for #512's axiom names the two rules it blocks and not scm-spo,
+    // which still reads `_:x rdfs:subPropertyOf :t` as a schema triple.
+    let v = report(&format!("{PREFIXES}\n[ owl:inverseOf :r ] rdfs:subPropertyOf :t .\n"));
+    let sub = blank_property_rows(&v, "rdfs:subPropertyOf");
+    assert_eq!(sub[0]["anonymous_properties"][0]["rules_that_need_it_as_a_predicate"], serde_json::json!(["prp-spo1"]));
+    let inv = blank_property_rows(&v, "owl:inverseOf");
+    assert_eq!(
+        inv[0]["anonymous_properties"][0]["rules_that_need_it_as_a_predicate"],
+        serde_json::json!(["prp-inv1", "prp-inv2"])
+    );
+}
+
+/// The control, and the advice the report gives. With the inverse NAMED the
+/// same two axioms are fully seen, and the engine concludes `:a :t :b`.
+/// Without this the bucket could hold every `owl:inverseOf` axiom and the test
+/// above would still pass.
+#[test]
+fn a_named_inverse_is_fully_seen_and_the_engine_concludes_through_it() {
+    let ttl = format!(
+        "{PREFIXES}\n:rInv owl:inverseOf :r .\n:rInv rdfs:subPropertyOf :t .\n:b :r :a .\n"
+    );
+    let v = report(&ttl);
+    assert_eq!(v[BLANK_PROPERTY]["count"], 0, "{}", v[BLANK_PROPERTY]);
+    assert_eq!(v["not_fully_seen_by_the_rule_table"]["axioms"], 0);
+    for kind in ["owl:inverseOf", "rdfs:subPropertyOf"] {
+        assert_eq!(kind_row(&v, kind)["inside_and_every_rule_implemented"], 1);
+    }
+
+    let (graph, _) = all_triples(&ttl);
+    open_ontologies::reason::Reasoner::run(&graph, "owl-rl", true).expect("the run completes");
+    let after = graph.all_triples().expect("the store reads back");
+    assert!(
+        after.iter().any(|(s, p, o)| {
+            s == "<http://e/a>" && p == "<http://e/t>" && o == "<http://e/b>"
+        }),
+        "the named inverse carries :b :r :a to :a :t :b"
+    );
+}
+
+/// Every place a property stands in an axiom this report classifies. One
+/// position left unread is one axiom shape still reported as fully seen.
+#[test]
+fn a_blank_node_is_found_in_every_property_position() {
+    let inverse = "[ owl:inverseOf :q ]";
+    let cases: [(&str, String, &str, &str); 15] = [
+        ("a sub-property", format!("{inverse} rdfs:subPropertyOf :t ."), "rdfs:subPropertyOf", "subject"),
+        ("a super-property", format!(":p rdfs:subPropertyOf {inverse} ."), "rdfs:subPropertyOf", "object"),
+        ("an equivalent property", format!(":p owl:equivalentProperty {inverse} ."), "owl:equivalentProperty", "object"),
+        ("a disjoint property", format!(":p owl:propertyDisjointWith {inverse} ."), "owl:propertyDisjointWith", "object"),
+        ("a domain", format!("{inverse} rdfs:domain :A ."), "rdfs:domain", "subject"),
+        ("a range", format!("{inverse} rdfs:range :A ."), "rdfs:range", "subject"),
+        ("a chain member", format!(":t owl:propertyChainAxiom ( :p {inverse} ) ."), "owl:propertyChainAxiom", "a member of the chain"),
+        ("a key member", format!(":A owl:hasKey ( :p {inverse} ) ."), "owl:hasKey", "a member of the key"),
+        ("a characteristic", format!("{inverse} a owl:TransitiveProperty ."), "owl:TransitiveProperty", "subject"),
+        (
+            "a negative assertion",
+            format!(
+                "[ a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ; \
+                 owl:assertionProperty {inverse} ; owl:targetIndividual :b ] ."
+            ),
+            "owl:NegativePropertyAssertion",
+            "owl:assertionProperty",
+        ),
+        (
+            "a member of AllDisjointProperties",
+            format!("[ a owl:AllDisjointProperties ; owl:members ( :p {inverse} ) ] ."),
+            "owl:AllDisjointProperties",
+            "a member of owl:members",
+        ),
+        (
+            "a restriction that is the superclass",
+            format!(
+                ":A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty {inverse} ; \
+                 owl:allValuesFrom :B ] ."
+            ),
+            "rdfs:subClassOf",
+            "owl:onProperty",
+        ),
+        (
+            "a restriction inside an intersection that is the subclass",
+            format!(
+                "[ owl:intersectionOf ( :B [ a owl:Restriction ; owl:onProperty {inverse} ; \
+                 owl:someValuesFrom :C ] ) ] rdfs:subClassOf :A ."
+            ),
+            "rdfs:subClassOf",
+            "owl:onProperty",
+        ),
+        (
+            "a restriction on one side of an equivalence",
+            format!(
+                ":A owl:equivalentClass [ a owl:Restriction ; owl:onProperty {inverse} ; \
+                 owl:hasValue :v ] ."
+            ),
+            "owl:equivalentClass",
+            "owl:onProperty",
+        ),
+        (
+            "a restriction that is a domain",
+            format!(
+                ":p rdfs:domain [ a owl:Restriction ; owl:onProperty {inverse} ; \
+                 owl:allValuesFrom :B ] ."
+            ),
+            "rdfs:domain",
+            "owl:onProperty",
+        ),
+    ];
+    for (what, axiom, kind, position) in cases {
+        let v = report(&format!("{PREFIXES}\n{axiom}\n"));
+        let rows = blank_property_rows(&v, kind);
+        assert_eq!(rows.len(), 1, "{what}: no {kind} row in {}", v[BLANK_PROPERTY]);
+        let props = rows[0]["anonymous_properties"].as_array().expect("a list");
+        assert!(
+            props.iter().any(|p| p["position"] == position && p["inverse_of"] == "<http://e/q>"),
+            "{what}: {position} not named in {}",
+            rows[0]
+        );
+        assert_eq!(
+            kind_row(&v, kind)["inside_and_every_rule_implemented"], 0,
+            "{what}: still counted as fully seen"
+        );
+    }
+}
+
+/// A blank node that is a CLASS expression is not a property, and an axiom
+/// between two of them is as visible as it ever was. The bucket is for a
+/// blank node where a property goes and for nothing else.
+#[test]
+fn a_blank_class_expression_is_not_taken_for_a_blank_property() {
+    let ttl = format!(
+        "{PREFIXES}
+:A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:allValuesFrom :B ] .
+[ owl:intersectionOf ( :B :C ) ] rdfs:subClassOf :D .
+"
+    );
+    let v = report(&ttl);
+    assert_eq!(v[BLANK_PROPERTY]["count"], 0, "{}", v[BLANK_PROPERTY]);
+    let headline = &v["not_fully_seen_by_the_rule_table"];
+    assert_eq!(headline["inside_but_a_property_is_a_blank_node"], 0, "{headline}");
+    assert_eq!(
+        kind_row(&v, "rdfs:subClassOf")["inside_but_a_property_is_a_blank_node"], 0,
+        "{v}"
+    );
+}
+
+/// The headline counts AXIOMS. One equivalence can be half outside the
+/// fragment and also wait on a rule this engine does not run, and it is then
+/// in two lists, each of which is right to hold it. Adding the lists counted
+/// it twice, so the headline said two axioms were not fully seen in an
+/// ontology that states one.
+#[test]
+fn an_axiom_with_two_causes_is_counted_once_in_the_headline() {
+    let ttl = format!(
+        "{PREFIXES}
+:A owl:equivalentClass [ a owl:Restriction ; owl:onProperty :r ; owl:maxCardinality 1 ] .
+"
+    );
+    let v = report(&ttl);
+    assert_eq!(v["axioms_classified"], 1, "{v}");
+    assert_eq!(v["partially_inside_the_fragment"]["count"], 1, "{v}");
+    assert_eq!(v["inside_the_fragment_but_a_rule_is_not_implemented"]["count"], 1, "{v}");
+    let headline = &v["not_fully_seen_by_the_rule_table"];
+    assert_eq!(headline["axioms"], 1, "{headline}");
+    assert_eq!(headline["of_classified"], 1, "{headline}");
 }
