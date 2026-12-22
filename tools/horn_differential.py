@@ -78,7 +78,15 @@ WHAT IS COMPARED.
      the same seven, and every fixture firing exactly its own rule once. No rule in the
      table is unreachable.
 
-     WHICH RULE SET THIS COUNTS. The 31 rows of `tests/fixtures/horn/builtin_rules.tsv`,
+     21 December 2026: one rule is unreachable HERE. `cls-maxqc3` (row 32, #506)
+     matches the cardinality `"1"^^xsd:nonNegativeInteger` and nothing else, and the
+     pyoxigraph store each case is parsed into returns that literal as
+     `"1"^^xsd:integer` (0.5.9, 0.5.12 and 0.5.14). `canon.nt` is dumped from that
+     store, so neither engine is shown the literal the row names, and no fixture can
+     make the rule fire through this tool. It is printed as NEVER FIRED on every run.
+     `prp-fp` (row 31, #505) is fired by the bundle `benchmark/ontoaxiom`.
+
+     WHICH RULE SET THIS COUNTS. The 33 rows of `tests/fixtures/horn/builtin_rules.tsv`,
      which is what this tool passes to `reason --rules`. It is NOT the `owl-rl-ext`
      profile, and the two differ on real data: on `benchmark/reference/pizza-reference.owl`
      the table derives 387 `rdfs11`, 102 `scm-svf1` and 1 `scm-avf1` where the profile

@@ -6,9 +6,9 @@ import OOCert.Horn
 The question this file settles: is the generic Horn theorem a SECOND rule
 family bolted on beside the per-rule arms, or does it SUBSUME them?
 
-Twenty-nine of the engine's thirty-four rules are Horn rules over triple
+Thirty-one of the engine's thirty-seven rules are Horn rules over triple
 patterns, written out below as values of `RulePattern`. Two of them license two
-conclusions each, so the table has thirty-one entries. For each, one lemma
+conclusions each, so the table has thirty-three entries. For each, one lemma
 says the semantic conditions in `Semantics.lean` imply the term-level rule.
 Every one of those lemmas is a single `exact` against the matching field of
 `Conditions`, because there is no premise-list destructuring left to do: the
@@ -19,10 +19,10 @@ such a lemma yields the ORIGINAL `Entails G t`, the same warrant
 `certificate_sound` gives, with no per-rule arm in the checker and no per-rule
 lemma about premise lists.
 
-## The five that are not Horn rules, and why
+## The six that are not Horn rules, and why
 
-`cls-int1`, `cls-int2`, `cls-uni`, `cls-oo` and `prp-spo2` read an RDF list off
-the graph. Their premise count is not fixed by the rule: it is the length of the
+`cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `prp-spo2` and `prp-key` read an
+RDF list off the graph. Their premise count is not fixed by the rule: it is the length of the
 list, which is data. A `RulePattern` has a finite body, so expressing `cls-int1`
 needs either one rule per list length, which is infinitely many rules, or an
 atom that matches a chain, which is outside Horn logic over triple patterns.
@@ -40,6 +40,11 @@ the graph, rather than of `Conditions`, which sees only the interpretation.
 `prp-spo2` is the fifth. It reads one path triple per member of a property
 chain, so the number of its premises is the length of the list as well, and its
 condition is `Model.spo2`.
+
+`prp-key` is the sixth (21 December 2026). It reads two value triples per member
+of a key, one for each of the two subjects it identifies, so the number of its
+premises is twice the length of the list and two more, and its condition is
+`Model.key`.
 -/
 namespace OOCert
 namespace Builtin
@@ -258,6 +263,43 @@ def scmRng2 : RulePattern :=
              ⟨.var "p1", .const V.subPropertyOf, .var "p2"⟩]
     head := ⟨.var "p1", .const V.range, .var "c"⟩ }
 
+/-! ### The two Horn rules that conclude `owl:sameAs`
+
+Rows 32 and 33 of the table, appended on 21 December 2026 and therefore last:
+a certificate cites a rule by its index, and appending moves no index that an
+existing certificate uses. The third rule with that conclusion, `prp-key`, reads
+a list and has no row; see the top of this file.
+
+Both are Horn rules over triple patterns. `clsMaxqc3` is the first entry with
+six variables and the first with a LITERAL constant, `V.one`. A constant in a
+pattern is compared by spelling like every other term, so the row fires on the
+canonical form of the literal and on nothing else, which is what `checkStep`'s
+arm does.
+
+Neither row asks that `?y1` and `?y2` be different terms. Matched with both
+bound to one term the row concludes `y owl:sameAs y`, which is a consequence of
+those premises under `Conditions.fp` and `Conditions.maxqc3` and is not
+`eq-ref`: `eq-ref` has no premise about `y` beyond its occurrence. -/
+
+def prpFp : RulePattern :=
+  { name := "prp-fp"
+    body := [⟨.var "p", .const V.type, .const V.functionalProperty⟩,
+             ⟨.var "x", .var "p", .var "y1"⟩,
+             ⟨.var "x", .var "p", .var "y2"⟩]
+    head := ⟨.var "y1", .const V.sameAs, .var "y2"⟩ }
+
+def clsMaxqc3 : RulePattern :=
+  { name := "cls-maxqc3"
+    body := [⟨.var "x", .const V.maxQualifiedCardinality, .const V.one⟩,
+             ⟨.var "x", .const V.onProperty, .var "p"⟩,
+             ⟨.var "x", .const V.onClass, .var "c"⟩,
+             ⟨.var "u", .const V.type, .var "x"⟩,
+             ⟨.var "u", .var "p", .var "y1"⟩,
+             ⟨.var "y1", .const V.type, .var "c"⟩,
+             ⟨.var "u", .var "p", .var "y2"⟩,
+             ⟨.var "y2", .const V.type, .var "c"⟩]
+    head := ⟨.var "y1", .const V.sameAs, .var "y2"⟩ }
+
 /-! ## Each is a consequence of the semantic conditions
 
 One `exact` each. Compare `Soundness.lean`, where the same facts cost
@@ -460,11 +502,31 @@ theorem scmRng2_sound {I : Interp} (C : Conditions I) : SatRule I scmRng2 := fun
   C.rng_sp _ _ _ (hb ⟨.var "p2", .const V.range, .var "c"⟩ (by simp [scmRng2]))
     (hb ⟨.var "p1", .const V.subPropertyOf, .var "p2"⟩ (by simp [scmRng2]))
 
-/-- The built-in rules that are Horn rules, as a rule set. Twenty-nine of the
-thirty-four rule ids the engine emits qualify; `cls-int1`, `cls-int2`, `cls-uni`,
-`cls-oo` and `prp-spo2` do not, for the reason given at the top of this file, and
+/-- Each of the two below is one `exact` against the field of `Conditions`
+that carries its rule, `fp` and `maxqc3`. Neither touches `Conditions.same`:
+the field hands the `owl:sameAs` pair back directly, which is why these two do
+not pick up the `Classical.choice` the four replacement rules above do. -/
+theorem prpFp_sound {I : Interp} (C : Conditions I) : SatRule I prpFp := fun s hb =>
+  C.fp _ (hb ⟨.var "p", .const V.type, .const V.functionalProperty⟩ (by simp [prpFp])) _ _ _
+    (hb ⟨.var "x", .var "p", .var "y1"⟩ (by simp [prpFp]))
+    (hb ⟨.var "x", .var "p", .var "y2"⟩ (by simp [prpFp]))
+
+theorem clsMaxqc3_sound {I : Interp} (C : Conditions I) : SatRule I clsMaxqc3 := fun s hb =>
+  C.maxqc3 _ _ _
+    (hb ⟨.var "x", .const V.maxQualifiedCardinality, .const V.one⟩ (by simp [clsMaxqc3]))
+    (hb ⟨.var "x", .const V.onProperty, .var "p"⟩ (by simp [clsMaxqc3]))
+    (hb ⟨.var "x", .const V.onClass, .var "c"⟩ (by simp [clsMaxqc3])) _ _ _
+    (hb ⟨.var "u", .const V.type, .var "x"⟩ (by simp [clsMaxqc3]))
+    (hb ⟨.var "u", .var "p", .var "y1"⟩ (by simp [clsMaxqc3]))
+    (hb ⟨.var "y1", .const V.type, .var "c"⟩ (by simp [clsMaxqc3]))
+    (hb ⟨.var "u", .var "p", .var "y2"⟩ (by simp [clsMaxqc3]))
+    (hb ⟨.var "y2", .const V.type, .var "c"⟩ (by simp [clsMaxqc3]))
+
+/-- The built-in rules that are Horn rules, as a rule set. Thirty-one of the
+thirty-seven rule ids the engine emits qualify; `cls-int1`, `cls-int2`, `cls-uni`,
+`cls-oo`, `prp-spo2` and `prp-key` do not, for the reason given at the top of this file, and
 `scm-eqc1` and `scm-eqp1` each contribute two entries because each licenses two
-conclusions, so the table has thirty-one entries.
+conclusions, so the table has thirty-three entries.
 
 The ORDER is a contract. A certificate cites a rule by its index into this
 list, and `oo-horn` grants the absolute verdict only to a supplied table equal to
@@ -472,19 +534,21 @@ this one line for line, so the order here is the order of
 `tests/fixtures/horn/builtin_rules.tsv`. The four equality rules of issue #454
 sit directly after `eq-sym` there and here, which moved every entry from
 `scm-eqc1` on down by four: a certificate written against the old table cites
-those by an index that is now four too small. -/
+those by an index that is now four too small. `prp-fp` and `cls-maxqc3` were
+APPENDED, after `scm-rng2`, so that addition moved nothing. -/
 def asHorn : List RulePattern :=
   [rdfs2, rdfs3, rdfs5, rdfs7, rdfs9, rdfs11,
    prpTrp, prpSymp, prpInv1, prpInv2, eqSym,
    eqTrans, eqRepS, eqRepP, eqRepO,
    scmEqc1, scmEqc1b, scmEqp1, scmEqp1b, clsSvf1, clsAvf, clsHv1, clsHv2,
-   scmSvf1, scmSvf2, scmAvf1, scmAvf2, scmDom1, scmDom2, scmRng1, scmRng2]
+   scmSvf1, scmSvf2, scmAvf1, scmAvf2, scmDom1, scmDom2, scmRng1, scmRng2,
+   prpFp, clsMaxqc3]
 
 theorem asHorn_sound (I : Interp) (C : Conditions I) : ∀ r ∈ asHorn, SatRule I r := by
   intro r hr
   simp only [asHorn, List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hr with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|
-    rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+    rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
   · exact rdfs2_sound C
   · exact rdfs3_sound C
   · exact rdfs5_sound C
@@ -516,6 +580,8 @@ theorem asHorn_sound (I : Interp) (C : Conditions I) : ∀ r ∈ asHorn, SatRule
   · exact scmDom2_sound C
   · exact scmRng1_sound C
   · exact scmRng2_sound C
+  · exact prpFp_sound C
+  · exact clsMaxqc3_sound C
 
 end Builtin
 

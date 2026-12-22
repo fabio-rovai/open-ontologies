@@ -39,13 +39,27 @@ AUDITED=(
   no_substitution_extends_a_duplicate_key
   two_extensions_of_an_uncovered_binding_disagree
   builtin_sound
+  arm_prp_fp
+  arm_cls_maxqc3
   the_conditions_are_satisfiable
   not_everything_is_absolutely_entailed
   the_relative_verdict_is_strictly_weaker
+  prp_fp_fires_in_a_model
+  cls_maxqc3_fires_in_a_model
+  neither_condition_holds_with_a_tested_hypothesis_dropped
+  RL_is_the_one_way_bundle_and_reflexivity
+  the_two_new_conditions_do_not_make_sameAs_reflexive
   the_built_in_table_is_the_committed_fixture
   good_is_accepted_with_the_absolute_verdict
   deep_mutual_support_is_rejected
   deep_mutual_seeded_is_accepted
+  the_literal_is_spelled_with_its_quotes_carets_and_brackets
+  the_committed_row_33_fixes_that_literal
+  prp_fp_good_is_accepted_with_the_absolute_verdict
+  prp_fp_two_subjects_is_rejected
+  cls_maxqc3_good_is_accepted_with_the_absolute_verdict
+  cls_maxqc3_integer_literal_is_rejected
+  cls_maxqc3_missing_second_typing_is_rejected
 )
 
 build() {
@@ -90,7 +104,7 @@ audit_gate() {
   fi
 
   # The report has to actually mention every audited name, or the count above
-  # could be satisfied by printing one theorem fifteen times.
+  # could be satisfied by printing one theorem twenty-nine times.
   local missing=()
   for n in "${AUDITED[@]}"; do
     if ! grep -q "Print Assumptions $n\." theories/Audit.v; then missing+=("$n"); fi

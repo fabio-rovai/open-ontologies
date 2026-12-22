@@ -1,0 +1,4 @@
+<http://ex.org/hasMother>	<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>	<http://www.w3.org/2002/07/owl#FunctionalProperty>
+<http://ex.org/ann>	<http://ex.org/hasMother>	<http://ex.org/beth>
+<http://ex.org/ann>	<http://ex.org/hasMother>	<http://ex.org/elizabeth>
+<http://ex.org/zoe>	<http://ex.org/hasMother>	<http://ex.org/liz>

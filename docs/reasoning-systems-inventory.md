@@ -157,8 +157,8 @@ decide, and strict prefix visibility — a step may cite only what came strictly
 itself, which is the property both inductions rest on — was differentially exercised by a single
 two-step fixture.
 On 15 September 2026 the corpus gained generated chains and fans, six mutations a flat
-certificate cannot express, and two hand-built adversarial certificates. It is now 2,075 rows
-reaching depth 19 and fan-out 12, of which 484 exercise the ordering discipline rather than 123.
+certificate cannot express, and two hand-built adversarial certificates. It is now 2,374 rows
+reaching depth 19 and fan-out 12, of which 523 exercise the ordering discipline rather than 123.
 Depth found no new divergence, which is a result about the two formalisations and not a null
 one — the property their inductions are built on was, until then, barely tested against data
 that could violate it.
@@ -223,7 +223,7 @@ Rocq 9.2, the proof assistant formerly called Coq, is used for the same job Isab
 for a deliberately smaller slice of it: an independent THIRD formalisation of the Horn certificate
 checker, in `rocq/`, covering the Horn layer and nothing else. It builds with no `Admitted`, no
 `Axiom`, and an axiom footprint that comes back EMPTY rather than small: `Print Assumptions` reports
-all fifteen advertised theorems closed under the global context, with none of the three classical
+all twenty-nine advertised theorems closed under the global context, with none of the three classical
 axioms the Lean layer pins. Its checker is extracted to OCaml so it can be run over the same bytes.
 
 The independence is real but weaker than Isabelle's, and `rocq/README.md` says exactly where it stops
@@ -244,7 +244,7 @@ verdict about the file. Nothing in the output said the checker had failed. The o
 looked is that the two checkers differed by one in an exit code. Both halves are fixed: count fields
 are binary, and the driver now exits 70 on any exception so a crash cannot wear a verdict's clothes.
 
-What this does NOT do is cover any of the rest of `lean/`. The five non-Horn rules, the mixed
+What this does NOT do is cover any of the rest of `lean/`. The six non-Horn rules, the mixed
 certificate layer, refutations, the description-logic and first-order model certificates, SHACL and
 the institution material are all outside it, and `rocq/README.md` states the boundary in the negative
 for that reason.

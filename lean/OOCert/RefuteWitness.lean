@@ -45,12 +45,39 @@ between distinct terms therefore needs a quotient of the term domain, which is a
 larger construction and is NOT done here. The hypothesis is an explicit argument
 of every theorem that needs it, and both concrete graphs discharge it by
 containing no `owl:sameAs` at all.
+
+**21 December 2026: the hypothesis now excludes graphs it used to admit.** Until
+this date no constructor of `Der` concluded an `owl:sameAs` triple, so the
+closure held one only where the graph ASSERTED it, and the hypothesis read "the
+graph asserts no identity between two different spellings". `Conditions.fp`,
+`Conditions.maxqc3` and `Model.key` are closure rules whose conclusion is an
+identity, and `Der` has a constructor for each (`Der.fp`, `Der.maxqc3`,
+`Der.key`). The closure can therefore
+DERIVE `y1 owl:sameAs y2` for two distinct terms out of a graph that mentions
+`owl:sameAs` nowhere: a functional property with two values is enough. On such a
+graph the hypothesis is false, the Herbrand closure is not a model (it violates
+`Conditions.same`), and none of `closure_is_a_model`,
+`no_violation_means_a_joint_model` and `unsat_means_a_violation` says anything
+about it. Their statements are unchanged and they are still conditional on the
+same hypothesis; what changed is which graphs meet it.
+`the_closure_can_identify_two_distinct_terms` and
+`and_then_the_closure_is_not_a_model` below are that paragraph as theorems, on
+`Witness.lean`'s three-triple `fpPremises`. A model of such a graph exists all
+the same, on a domain where the two terms denote one element
+(`W3CWitness.lean`'s `mergeI`); what does not exist is a Herbrand one, and
+building the quotient that would replace it is still not done here.
+
+The same widening reaches `Violation`: its `owl:sameAs`/`owl:differentFrom`
+disjunct reads `Der`, so it now also fires on an identity the closure derived
+through one of the three new constructors and not only on an asserted one.
 -/
 namespace OOCert
 
 /-! ## The closure of a graph, as an inductive predicate
 
-One constructor per condition of `Model`, `Conditions.same` excepted. Read it as
+One constructor per condition of `Model`, `Conditions.same` excepted (and that
+exception is the only one: `Conditions.fp`, `Conditions.maxqc3` and `Model.key`,
+added on 21 December 2026, are closure rules and have constructors). Read it as
 the definition of "the semantics forces this triple": `Der_sound` proves it
 derives nothing that is not entailed, and `closure_is_a_model` proves it derives
 everything a model must contain.
@@ -104,6 +131,59 @@ theorem isPath_of_herbrandP {P : Triple → Prop} :
               intro t ht
               cases ht with
               | head => exact hxz
+              | tail _ ht => exact hall t ht
+
+/-- The triples of one agreement on a key, written out:
+`SharesKey x y [p₁, p₂] ts` holds exactly when `ts` is
+`[⟨x, p₁, z₁⟩, ⟨y, p₁, z₁⟩, ⟨x, p₂, z₂⟩, ⟨y, p₂, z₂⟩]` for some `z₁` and `z₂`,
+and `SharesKey x y [] ts` when `ts` is empty.
+
+It is to `Der.key` what `IsPath` is to `Der.spo2`, and it is here for the same
+reason: it relates plain lists and does not mention the closure, so the
+constructor can take the value triples as `∀ t ∈ ts, Der G t` and `Der` stays an
+ordinary inductive predicate. -/
+inductive SharesKey (x y : Term) : List Term → List Triple → Prop
+  | nil : SharesKey x y [] []
+  | cons {p z : Term} {ps : List Term} {ts : List Triple} :
+      SharesKey x y ps ts → SharesKey x y (p :: ps) (⟨x, p, z⟩ :: ⟨y, p, z⟩ :: ts)
+
+/-- An agreement whose triples all hold in an interpretation gives, at every
+key property, one value the denotations of both subjects have. -/
+theorem shared_of_sharesKey {I : Interp} {x y : Term} {ps : List Term} {ts : List Triple}
+    (h : SharesKey x y ps ts) (hall : ∀ t ∈ ts, I.sat t) :
+    ∀ p ∈ ps, ∃ z, I.iext (I.ι p) (I.ι x) z ∧ I.iext (I.ι p) (I.ι y) z := by
+  induction h with
+  | nil => intro p hp; nomatch hp
+  | @cons p z ps ts _ ih =>
+      intro q hq
+      cases hq with
+      | head =>
+          exact ⟨I.ι z, hall _ (List.Mem.head _), hall _ (List.Mem.tail _ (List.Mem.head _))⟩
+      | tail _ hq =>
+          exact ih (fun t ht => hall t (List.Mem.tail _ (List.Mem.tail _ ht))) q hq
+
+/-- And back, over a Herbrand interpretation: a shared value at every key
+property is a list of triples of `P`, which is what `closure_is_a_model` hands
+to `Der.key`. -/
+theorem sharesKey_of_herbrandP {P : Triple → Prop} {x y : Term} :
+    ∀ {ps : List Term},
+      (∀ p ∈ ps, ∃ z, (herbrandP P).iext ((herbrandP P).ι p) x z ∧
+        (herbrandP P).iext ((herbrandP P).ι p) y z) →
+      ∃ ts, SharesKey x y ps ts ∧ ∀ t ∈ ts, P t := by
+  intro ps
+  induction ps with
+  | nil => intro _; exact ⟨[], SharesKey.nil, fun _ ht => nomatch ht⟩
+  | cons p ps ih =>
+      intro h
+      match h p (List.Mem.head _), ih (fun q hq => h q (List.Mem.tail _ hq)) with
+      | ⟨z, hx, hy⟩, ⟨ts, hs, hall⟩ =>
+          refine ⟨⟨x, p, z⟩ :: ⟨y, p, z⟩ :: ts, SharesKey.cons hs, ?_⟩
+          intro t ht
+          cases ht with
+          | head => exact hx
+          | tail _ ht =>
+              cases ht with
+              | head => exact hy
               | tail _ ht => exact hall t ht
 
 inductive Der (G : List Triple) : Triple → Prop
@@ -167,6 +247,20 @@ inductive Der (G : List Triple) : Triple → Prop
       Der G ⟨p, V.range, c1⟩ → Der G ⟨c1, V.subClassOf, c2⟩ → Der G ⟨p, V.range, c2⟩
   | rng_sp {p1 p2 c : Term} :
       Der G ⟨p2, V.range, c⟩ → Der G ⟨p1, V.subPropertyOf, p2⟩ → Der G ⟨p1, V.range, c⟩
+  /-- `Conditions.fp`. With `maxqc3` below and `key` at the end, the first
+  constructor whose conclusion is an `owl:sameAs` triple: `y1` and `y2` are any two terms, and
+  when they are different spellings this is what makes the `hsame` hypothesis of
+  `closure_is_a_model` fail. -/
+  | fp {p x y1 y2 : Term} :
+      Der G ⟨p, V.type, V.functionalProperty⟩ → Der G ⟨x, p, y1⟩ → Der G ⟨x, p, y2⟩ →
+      Der G ⟨y1, V.sameAs, y2⟩
+  /-- `Conditions.maxqc3`, with the literal `V.one` in the object position of
+  the first premise, compared by spelling as everywhere else. -/
+  | maxqc3 {r p c u y1 y2 : Term} :
+      Der G ⟨r, V.maxQualifiedCardinality, V.one⟩ → Der G ⟨r, V.onProperty, p⟩ →
+      Der G ⟨r, V.onClass, c⟩ → Der G ⟨u, V.type, r⟩ → Der G ⟨u, p, y1⟩ →
+      Der G ⟨y1, V.type, c⟩ → Der G ⟨u, p, y2⟩ → Der G ⟨y2, V.type, c⟩ →
+      Der G ⟨y1, V.sameAs, y2⟩
   | int {c l x : Term} {ms : List Term} :
       (⟨c, V.intersectionOf, l⟩ : Triple) ∈ G → Chain G l ms →
       (∀ m ∈ ms, Der G ⟨x, V.type, m⟩) → Der G ⟨x, V.type, c⟩
@@ -183,6 +277,15 @@ inductive Der (G : List Triple) : Triple → Prop
   | spo2 {p l x y : Term} {ps : List Term} {ts : List Triple} :
       (⟨p, V.propertyChainAxiom, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
       IsPath ps x y ts → (∀ t ∈ ts, Der G t) → Der G ⟨x, p, y⟩
+  /-- `Model.key`. The third constructor whose conclusion is an `owl:sameAs`
+  triple, and the one that reads a list: both typings are in the closure, and
+  so is every triple `ts` of one agreement on the key. `x` and `y` are any two
+  terms, so this too can make the `hsame` hypothesis of `closure_is_a_model`
+  fail. -/
+  | key {c l x y : Term} {ps : List Term} {ts : List Triple} :
+      (⟨c, V.hasKey, l⟩ : Triple) ∈ G → Chain G l ps → ps ≠ [] →
+      Der G ⟨x, V.type, c⟩ → Der G ⟨y, V.type, c⟩ →
+      SharesKey x y ps ts → (∀ t ∈ ts, Der G t) → Der G ⟨x, V.sameAs, y⟩
 
 /-- **The closure derives only what the semantics forces.** Every case is a
 one-line appeal to the matching field of `Model`, which is what it means for the
@@ -222,12 +325,17 @@ theorem Der_sound {G : List Triple} {I : Interp} (M : Model I G) :
   | @dom_sp p1 p2 c _ _ ih1 ih2 => exact M.conds.dom_sp _ _ _ ih1 ih2
   | @rng_sc p c1 c2 _ _ ih1 ih2 => exact M.conds.rng_sc _ _ _ ih1 ih2
   | @rng_sp p1 p2 c _ _ ih1 ih2 => exact M.conds.rng_sp _ _ _ ih1 ih2
+  | @fp p x y1 y2 _ _ _ ih1 ih2 ih3 => exact M.conds.fp _ ih1 _ _ _ ih2 ih3
+  | @maxqc3 r p c u y1 y2 _ _ _ _ _ _ _ _ ih1 ih2 ih3 ih4 ih5 ih6 ih7 ih8 =>
+      exact M.conds.maxqc3 _ _ _ ih1 ih2 ih3 _ _ _ ih4 ih5 ih6 ih7 ih8
   | @int c l x ms hin hch _ ih => exact M.int _ _ _ hin hch _ ih
   | @int2 c l x m ms hin hch _ hm ih => exact M.int2 _ _ _ hin hch _ ih _ hm
   | @uni c l x m ms hin hch hm _ ih => exact M.uni _ _ _ hin hch _ _ hm ih
   | @oneOf c l m ms hin hch hm => exact M.oneOf _ _ _ hin hch _ hm
   | @spo2 p l x y ps ts hin hch hne hpath _ ih =>
       exact M.spo2 _ _ _ hin hch hne _ _ (path_of_isPath hpath ih)
+  | @key c l x y ps ts hin hch hne _ _ hs _ ihx ihy ih =>
+      exact M.key _ _ _ hin hch hne _ _ ihx ihy (shared_of_sharesKey hs ih)
 
 /-- The closure is contained in every model, in particular in every finite
 Herbrand model, which is how the concrete graphs below settle negatives. -/
@@ -237,7 +345,14 @@ theorem Der_entails {G : List Triple} {t : Triple} (h : Der G t) : Entails G t :
 /-- **The closure of any graph is a model of it.** Each field is the matching
 constructor, because that is how the constructors were chosen. The one
 hypothesis is `Conditions.same`, which is not a closure rule: see the module
-docstring. -/
+docstring.
+
+21 December 2026: `hsame` is the same sentence and a stronger demand than it
+was, because `Der.fp`, `Der.maxqc3` and `Der.key` put identities into the
+closure that the graph never asserted. A graph on which the closure derives `y1 owl:sameAs y2`
+for two distinct terms does not meet it, and for that graph this theorem is
+silent; `and_then_the_closure_is_not_a_model` shows the silence is not a gap in
+the proof, the Herbrand closure really is not a model there. -/
 theorem closure_is_a_model (G : List Triple)
     (hsame : ∀ a b : Term, Der G ⟨a, V.sameAs, b⟩ → a = b) :
     Model (herbrandP (Der G)) G where
@@ -264,7 +379,10 @@ theorem closure_is_a_model (G : List Triple)
       dom_sc := fun _ _ _ h1 h2 => Der.dom_sc h1 h2
       dom_sp := fun _ _ _ h1 h2 => Der.dom_sp h1 h2
       rng_sc := fun _ _ _ h1 h2 => Der.rng_sc h1 h2
-      rng_sp := fun _ _ _ h1 h2 => Der.rng_sp h1 h2 }
+      rng_sp := fun _ _ _ h1 h2 => Der.rng_sp h1 h2
+      fp := fun _ h _ _ _ h1 h2 => Der.fp h h1 h2
+      maxqc3 := fun _ _ _ h1 h2 h3 _ _ _ h4 h5 h6 h7 h8 =>
+        Der.maxqc3 h1 h2 h3 h4 h5 h6 h7 h8 }
   facts := fun _ ht => Der.base ht
   int := fun _ _ _ hin hch _ hall => Der.int hin hch hall
   int2 := fun _ _ _ hin hch _ hx _ hm => Der.int2 hin hch hx hm
@@ -273,12 +391,78 @@ theorem closure_is_a_model (G : List Triple)
   spo2 := fun _ _ _ hin hch hne _ _ hpath =>
     match isPath_of_herbrandP hpath with
     | ⟨_, hp, hall⟩ => Der.spo2 hin hch hne hp hall
+  key := fun _ _ _ hin hch hne _ _ hx hy hv =>
+    match sharesKey_of_herbrandP hv with
+    | ⟨_, hs, hall⟩ => Der.key hin hch hne hx hy hs hall
+
+/-- **The hypothesis is exactly what is needed, in both directions.** The closure
+of a graph is a model of it if and only if the closure identifies no two
+distinct terms. Left to right is `Conditions.same` read off the model; right to
+left is `closure_is_a_model`.
+
+So `hsame` is not a convenience of the proof that a cleverer proof would drop.
+Where it fails there is no Herbrand model on the closure at all, and what is
+needed is a quotient of the term domain. -/
+theorem closure_is_a_model_iff (G : List Triple) :
+    Model (herbrandP (Der G)) G ↔ ∀ a b : Term, Der G ⟨a, V.sameAs, b⟩ → a = b :=
+  ⟨fun M a b h => M.conds.same a b h, closure_is_a_model G⟩
+
+/-- **The hypothesis can fail, and since 21 December 2026 it fails on a graph
+that asserts no `owl:sameAs` at all.** `Witness.lean`'s `fpPremises` types `f` as
+an `owl:FunctionalProperty` and gives `x` two `f`-values, spelled `y1` and `y2`.
+`Der.fp` puts `y1 owl:sameAs y2` into the closure, and the two terms are
+different strings.
+
+The statement is the negation of `hsame`, word for word, at that graph. Before
+`Der.fp` existed the closure of `fpPremises` held no `owl:sameAs` triple and the
+hypothesis held of it. -/
+theorem the_closure_can_identify_two_distinct_terms :
+    ¬ ∀ a b : Term, Der fpPremises ⟨a, V.sameAs, b⟩ → a = b := fun h =>
+  absurd
+    (h fpY1 fpY2
+      (Der.fp (p := fpF) (x := fpX) (Der.base (by decide)) (Der.base (by decide))
+        (Der.base (by decide))))
+    (by decide)
+
+/-- **And then the closure is not a model.** On `fpPremises` the Herbrand
+interpretation of the closure violates `Conditions.same`, so the silence of
+`closure_is_a_model` about that graph is not a gap in its proof.
+
+The graph is satisfiable all the same: `W3CWitness.lean`'s `mergeI false` is a
+model of it, on a domain where `y1` and `y2` denote one element. What this
+theorem rules out is the Herbrand route to a model, and with it the use of
+`no_violation_means_a_joint_model` and `unsat_means_a_violation` on any graph
+whose closure identifies two terms. -/
+theorem and_then_the_closure_is_not_a_model :
+    ¬ Model (herbrandP (Der fpPremises)) fpPremises := fun M =>
+  the_closure_can_identify_two_distinct_terms ((closure_is_a_model_iff fpPremises).mp M)
+
+/-- **The same failure through a key.** `Witness.lean`'s `keyPremises` gives
+`m` and `n` a shared value of both properties of the key of their class, and
+`Der.key` puts `m owl:sameAs n` into the closure. The graph asserts no
+`owl:sameAs` and no functional property; the list rule is enough. -/
+theorem the_closure_can_identify_two_keyed_members :
+    ¬ ∀ a b : Term, Der keyPremises ⟨a, V.sameAs, b⟩ → a = b := fun h =>
+  absurd
+    (h kM kN
+      (Der.key (c := kC) (l := kL0) (ps := [kP1, kP2])
+        (ts := [⟨kM, kP1, kZ1⟩, ⟨kN, kP1, kZ1⟩, ⟨kM, kP2, kZ2⟩, ⟨kN, kP2, kZ2⟩])
+        (by decide)
+        (Chain.cons (l' := kL1) (by decide) (by decide)
+          (Chain.cons (l' := V.nil) (by decide) (by decide) Chain.nil))
+        (by simp) (Der.base (by decide)) (Der.base (by decide))
+        (SharesKey.cons (SharesKey.cons SharesKey.nil))
+        (fun t ht => Der.base (by revert t; decide))))
+    (by decide)
 
 /-- **The replacement for `saturated_is_a_model`.** A graph whose closure has no
 disjointness violation has a model that satisfies `Model` AND `RefuteConditions`,
 so `refutation_sound` is not a theorem about an empty model class.
 
-Conditional on the `owl:sameAs` hypothesis, which is stated and not buried. -/
+Conditional on the `owl:sameAs` hypothesis, which is stated and not buried.
+Since 21 December 2026 that hypothesis also excludes every graph whose closure
+DERIVES an identity between two distinct terms through `Der.fp`, `Der.maxqc3`
+or `Der.key`; see `closure_is_a_model` and the module docstring. -/
 theorem no_violation_means_a_joint_model (G : List Triple)
     (hsame : ∀ a b : Term, Der G ⟨a, V.sameAs, b⟩ → a = b)
     (hdw : ∀ c1 c2 x : Term, Der G ⟨c1, RV.disjointWith, c2⟩ → Der G ⟨x, V.type, c1⟩ →
@@ -408,14 +592,24 @@ Both concrete graphs below use only `rdf:type`, `rdfs:subClassOf` and
 `owl:disjointWith`. In that fragment every semantic condition except `sc_sub`
 and `sc_trans` has a premise no triple can supply, so a list closed under those
 two is a model of everything it contains. `Plain` packages the four side
-conditions in a form `decide` can settle over a concrete list. -/
+conditions in a form `decide` can settle over a concrete list.
+
+21 December 2026: `noMeta` gained `owl:FunctionalProperty`. A list that typed
+`rdf:type` or `rdfs:subClassOf` as functional would meet the antecedent of
+`Conditions.fp` on the triples the fragment does allow, and the `owl:sameAs`
+conclusion is outside the fragment's vocabulary, so the typing has to be
+excluded for the same reason the transitive and symmetric typings are.
+`Conditions.maxqc3` needs nothing new: `owl:maxQualifiedCardinality` is not one
+of the three predicates. Neither does `Model.key`: `owl:hasKey` is not one of
+them either, so no graph inside a `Plain` list has a key. -/
 
 /-- The side conditions, all decidable over a concrete list. `scClosed` and
 `scTrans` are written over pairs of triples of `H` rather than over arbitrary
 terms for exactly that reason. -/
 structure Plain (H : List Triple) : Prop where
   vocab : ∀ t ∈ H, t.p = V.type ∨ t.p = V.subClassOf ∨ t.p = RV.disjointWith
-  noMeta : ∀ t ∈ H, ¬(t.p = V.type ∧ (t.o = V.transitiveProperty ∨ t.o = V.symmetricProperty))
+  noMeta : ∀ t ∈ H, ¬(t.p = V.type ∧ (t.o = V.transitiveProperty ∨
+    t.o = V.symmetricProperty ∨ t.o = V.functionalProperty))
   scClosed : ∀ t ∈ H, ∀ u ∈ H, t.p = V.subClassOf → u.p = V.type → u.o = t.s →
     (⟨u.s, V.type, t.o⟩ : Triple) ∈ H
   scTrans : ∀ t ∈ H, ∀ u ∈ H, t.p = V.subClassOf → u.p = V.subClassOf → u.s = t.o →
@@ -439,7 +633,11 @@ theorem notTrans {H : List Triple} (hP : Plain H) (p : Term) :
 
 theorem notSymm {H : List Triple} (hP : Plain H) (p : Term) :
     (⟨p, V.type, V.symmetricProperty⟩ : Triple) ∉ H :=
-  fun hm => hP.noMeta _ hm ⟨rfl, Or.inr rfl⟩
+  fun hm => hP.noMeta _ hm ⟨rfl, Or.inr (Or.inl rfl)⟩
+
+theorem notFunc {H : List Triple} (hP : Plain H) (p : Term) :
+    (⟨p, V.type, V.functionalProperty⟩ : Triple) ∉ H :=
+  fun hm => hP.noMeta _ hm ⟨rfl, Or.inr (Or.inr rfl)⟩
 
 /-- The Herbrand interpretation of a `Plain` list models every graph contained
 in it. -/
@@ -481,7 +679,11 @@ theorem model {H G : List Triple} (hP : Plain H) (hGH : ∀ t ∈ G, t ∈ H) :
       rng_sc := fun p c1 _ h =>
         absurd h (hP.absent V.range (by decide) (by decide) (by decide) p c1)
       rng_sp := fun _ p2 c h =>
-        absurd h (hP.absent V.range (by decide) (by decide) (by decide) p2 c) }
+        absurd h (hP.absent V.range (by decide) (by decide) (by decide) p2 c)
+      fp := fun p h => absurd h (hP.notFunc p)
+      maxqc3 := fun r _ _ h =>
+        absurd h
+          (hP.absent V.maxQualifiedCardinality (by decide) (by decide) (by decide) r V.one) }
   facts := fun t ht => hGH t ht
   int := fun c l _ hin =>
     absurd (hGH _ hin) (hP.absent V.intersectionOf (by decide) (by decide) (by decide) c l)
@@ -494,6 +696,9 @@ theorem model {H G : List Triple} (hP : Plain H) (hGH : ∀ t ∈ G, t ∈ H) :
   spo2 := fun p l _ hin =>
     absurd (hGH _ hin)
       (hP.absent V.propertyChainAxiom (by decide) (by decide) (by decide) p l)
+  key := fun p l _ hin =>
+    absurd (hGH _ hin)
+      (hP.absent V.hasKey (by decide) (by decide) (by decide) p l)
 
 /-- The closure of `G` is inside `H`, which is what turns a `decide` over the
 list into a fact about the inductive predicate. -/
@@ -1062,6 +1267,23 @@ theorem ref_avf_typ : ∀ (h : Bool) (z c : RefD),
 theorem ref_onp_typ : ∀ (h : Bool) (z p : RefD), refIext h (refι V.onProperty) z p = true →
     refIext h .ty z (refι V.Restriction) = true ∧ refIP p := by decide
 
+/-- The two composite rows of 21 December 2026 hold here for want of an instance,
+and that is said rather than left to be found: `owl:FunctionalProperty`,
+`owl:maxQualifiedCardinality` and `owl:onClass` all denote `other`, whose class
+and property extensions are empty. The structure in which both rows FIRE is
+`W3CWitness.lean`'s `mergeI`. -/
+theorem ref_fp_same : ∀ (h : Bool) (p : RefD),
+    refIext h .ty p (refι V.functionalProperty) = true →
+    ∀ x y1 y2, refIext h p x y1 = true → refIext h p x y2 = true →
+      refIext h (refι V.sameAs) y1 y2 = true := by decide
+
+theorem ref_maxqc3_same : ∀ (h : Bool) (r p c : RefD),
+    refIext h (refι V.maxQualifiedCardinality) r (refι V.one) = true →
+    refIext h (refι V.onProperty) r p = true → refIext h (refι V.onClass) r c = true →
+    ∀ u y1 y2, refIext h .ty u r = true → refIext h p u y1 = true →
+      refIext h .ty y1 c = true → refIext h p u y2 = true → refIext h .ty y2 c = true →
+      refIext h (refι V.sameAs) y1 y2 = true := by decide
+
 /-- The conditions, at either row. -/
 theorem ref_meets_the_w3c_conditions (h : Bool) : W3C (refI h) refIP where
   sc_fwd := ref_sc_fwd h
@@ -1085,6 +1307,8 @@ theorem ref_meets_the_w3c_conditions (h : Bool) : W3C (refI h) refIP where
   svf_typ := ref_svf_typ h
   avf_typ := ref_avf_typ h
   onp_typ := ref_onp_typ h
+  fp_same := ref_fp_same h
+  maxqc3_same := ref_maxqc3_same h
 
 theorem ref_feed_facts :
     ∀ t ∈ feed, refIext false (refι t.p) (refι t.s) (refι t.o) = true := by decide
@@ -1101,6 +1325,8 @@ theorem feedI_is_a_w3c_model : W3CModel (refI false) refIP feed where
   oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred feed V.oneOf (by decide) c l)
   chain_fwd := fun p l _ hc =>
     absurd hc (not_mem_pred feed V.propertyChainAxiom (by decide) p l)
+  key_same := fun p l _ hc =>
+    absurd hc (not_mem_pred feed V.hasKey (by decide) p l)
 
 /-- **A `W3CModel` of `graze`.** `graze` is refuted, and that does not stop it
 having models: `Model` and `W3CModel` both ignore disjointness, which is the
@@ -1113,6 +1339,8 @@ theorem grazeI_is_a_w3c_model : W3CModel (refI true) refIP graze where
   oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred graze V.oneOf (by decide) c l)
   chain_fwd := fun p l _ hc =>
     absurd hc (not_mem_pred graze V.propertyChainAxiom (by decide) p l)
+  key_same := fun p l _ hc =>
+    absurd hc (not_mem_pred graze V.hasKey (by decide) p l)
 
 /-- The eleven further negative conditions, over the same concrete model.
 
@@ -1295,6 +1523,18 @@ theorem the_old_verdict_does_not_notice_over_w3c : ¬ W3CEntails graze rJunk := 
 #guard_msgs in
 #print axioms Der_sound
 
+/-- info: 'OOCert.closure_is_a_model_iff' does not depend on any axioms -/
+#guard_msgs in
+#print axioms closure_is_a_model_iff
+
+/-- info: 'OOCert.the_closure_can_identify_two_distinct_terms' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms the_closure_can_identify_two_distinct_terms
+
+/-- info: 'OOCert.and_then_the_closure_is_not_a_model' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms and_then_the_closure_is_not_a_model
+
 /-- info: 'OOCert.no_violation_means_a_joint_model' does not depend on any axioms -/
 #guard_msgs in
 #print axioms no_violation_means_a_joint_model
@@ -1355,6 +1595,18 @@ theorem the_old_verdict_does_not_notice_over_w3c : ¬ W3CEntails graze rJunk := 
 /-- info: 'OOCert.path_of_isPath' does not depend on any axioms -/
 #guard_msgs in
 #print axioms path_of_isPath
+
+/-- info: 'OOCert.shared_of_sharesKey' does not depend on any axioms -/
+#guard_msgs in
+#print axioms shared_of_sharesKey
+
+/-- info: 'OOCert.sharesKey_of_herbrandP' does not depend on any axioms -/
+#guard_msgs in
+#print axioms sharesKey_of_herbrandP
+
+/-- info: 'OOCert.the_closure_can_identify_two_keyed_members' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms the_closure_can_identify_two_keyed_members
 
 /-- info: 'OOCert.isPath_of_herbrandP' does not depend on any axioms -/
 #guard_msgs in

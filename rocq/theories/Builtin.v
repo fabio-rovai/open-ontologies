@@ -1,4 +1,4 @@
-(** * The built-in rule table, and the thirty-one arms that discharge it.
+(** * The built-in rule table, and the thirty-three arms that discharge it.
 
     [Sound.v] gives the relative warrant, which assumes the table. This file
     removes the assumption for ONE table, the built-in one, by deriving each of
@@ -10,8 +10,8 @@
     R-BLT-1. THE TABLE IS TRANSCRIBED FROM [tests/fixtures/horn/builtin_rules.tsv]
     AND FROM NOWHERE ELSE. [Fixtures.v] parses those committed bytes with this
     development's own parser and checks the result equals the table below, so
-    the transcription is a gate rather than a claim. Thirty-one rows for
-    twenty-nine W3C rules, because [scm-eqc1] and [scm-eqp1] each license two
+    the transcription is a gate rather than a claim. Thirty-three rows for
+    thirty-one W3C rules, because [scm-eqc1] and [scm-eqp1] each license two
     conclusions and each therefore occupies two rows.
 
     R-BLT-2. EVERY ARM TAKES EXACTLY THE CONDITIONS IT USES, as separate
@@ -47,6 +47,31 @@
     specification they come from. It is not the count of arms that use an [iff].
     A reader who wants the second number can get it from the statements, which is
     the point of writing them this way.
+
+    R-BLT-4. AMENDMENT, 21 December 2026: THE TWO ROWS THAT CONCLUDE AN
+    [owl:sameAs] TRIPLE FROM PREMISES THAT CONTAIN NONE. [prp-fp] and
+    [cls-maxqc3] are rows 32 and 33, at the end of the table, where the
+    committed fixture has them. Each arm takes ONE condition, [C_fp] and
+    [C_maxqc3], and neither takes [C_sameAs]. Neither is counted in the
+    fourteen and neither belongs there: the two conditions run in the direction
+    their cells are stated in, and the half of Table 5.9 folded into each is a
+    half the specification states (R-INT-7 in [Interp.v] has the cells and the
+    argument). Neither condition is a biconditional, so the six of R-BLT-3 stay
+    six.
+
+    What the two arms consume, inside their own condition, is the right-to-left
+    half of Table 5.9 at ONE pair: the pair the row's cell has proved equal.
+    [eq-sym] and [eq-trans] below read [C_sameAs] right to left as well, and
+    that condition gives the half at every pair of the domain; R-INT-7 records
+    that this file's two arms do not lean on it, and [Witness.v] checks it. The
+    count of arms whose STATEMENT names [C_sameAs] is still five, and the count
+    of arms that conclude an [owl:sameAs] triple goes from two to four.
+
+    [cls-maxqc3] is the first row with eight body atoms and six variables, and
+    the first whose pattern fixes a literal. Nothing in [Checker.v] or
+    [Parse.v] is bounded by a body length, by a variable count or by a term's
+    first byte other than [?], so nothing there changed. The premise tactics
+    below stopped at five and gained three siblings.
 *)
 
 From Stdlib Require Import String List Bool.
@@ -218,6 +243,28 @@ Definition r_scm_rng2 := Rule "scm-rng2"
   [TP (V "p2") (T rdfs_range) (V "c"); TP (V "p1") (T rdfs_subPropertyOf) (V "p2")]
   (TP (V "p1") (T rdfs_range) (V "c")).
 
+(** Rows 32 and 33. The shared [?x] in the second and third atoms of [prp-fp]
+    is the whole of "two values of ONE subject", and the shared [?u] and [?p]
+    in the fifth and seventh atoms of [cls-maxqc3] do the same job there. *)
+Definition r_prp_fp := Rule "prp-fp"
+  [TP (V "p") (T rdf_type) (T owl_FunctionalProperty);
+   TP (V "x") (V "p") (V "y1");
+   TP (V "x") (V "p") (V "y2")]
+  (TP (V "y1") (T owl_sameAs) (V "y2")).
+
+(** The object of the first atom is a LITERAL and it is a constant of the
+    pattern: [T lit_one], never a variable. See R-INT-6. *)
+Definition r_cls_maxqc3 := Rule "cls-maxqc3"
+  [TP (V "x") (T owl_maxQualifiedCardinality) (T lit_one);
+   TP (V "x") (T owl_onProperty) (V "p");
+   TP (V "x") (T owl_onClass) (V "c");
+   TP (V "u") (T rdf_type) (V "x");
+   TP (V "u") (V "p") (V "y1");
+   TP (V "y1") (T rdf_type) (V "c");
+   TP (V "u") (V "p") (V "y2");
+   TP (V "y2") (T rdf_type) (V "c")]
+  (TP (V "y1") (T owl_sameAs) (V "y2")).
+
 Definition builtin : list rule :=
   [r_rdfs2; r_rdfs3; r_rdfs5; r_rdfs7; r_rdfs9; r_rdfs11;
    r_prp_trp; r_prp_symp; r_prp_inv1; r_prp_inv2; r_eq_sym;
@@ -225,7 +272,8 @@ Definition builtin : list rule :=
    r_scm_eqc1a; r_scm_eqc1b; r_scm_eqp1a; r_scm_eqp1b;
    r_cls_svf1; r_cls_avf; r_cls_hv1; r_cls_hv2;
    r_scm_svf1; r_scm_svf2; r_scm_avf1; r_scm_avf2;
-   r_scm_dom1; r_scm_dom2; r_scm_rng1; r_scm_rng2].
+   r_scm_dom1; r_scm_dom2; r_scm_rng1; r_scm_rng2;
+   r_prp_fp; r_cls_maxqc3].
 
 (** ** Proof plumbing *)
 
@@ -244,6 +292,15 @@ Ltac prem3 B H := pose proof (B _ (or_intror (or_intror (or_introl eq_refl)))) a
 Ltac prem4 B H := pose proof (B _ (or_intror (or_intror (or_intror (or_introl eq_refl))))) as H; unf.
 Ltac prem5 B H :=
   pose proof (B _ (or_intror (or_intror (or_intror (or_intror (or_introl eq_refl)))))) as H; unf.
+Ltac prem6 B H :=
+  pose proof (B _ (or_intror (or_intror (or_intror (or_intror (or_intror
+    (or_introl eq_refl))))))) as H; unf.
+Ltac prem7 B H :=
+  pose proof (B _ (or_intror (or_intror (or_intror (or_intror (or_intror (or_intror
+    (or_introl eq_refl)))))))) as H; unf.
+Ltac prem8 B H :=
+  pose proof (B _ (or_intror (or_intror (or_intror (or_intror (or_intror (or_intror
+    (or_intror (or_introl eq_refl))))))))) as H; unf.
 
 (** ** The arms
 
@@ -511,12 +568,33 @@ Proof.
   intros u v Huv. exact (Hsub1 _ _ (Hsub2 _ _ Huv)).
 Qed.
 
+(** *** The two that conclude an [owl:sameAs] triple from premises with none
+
+    R-BLT-4. One condition each, and not [C_sameAs]. Each proof is the
+    condition applied to the premises in the row's order, which is all a
+    composite leaves to do. *)
+
+Lemma arm_prp_fp : forall I, C_fp I -> sat_rule (itrue I) r_prp_fp.
+Proof.
+  intros I Hf. arm. prem1 Hb H1. prem2 Hb H2. prem3 Hb H3.
+  exact (Hf _ H1 _ _ _ H2 H3).
+Qed.
+
+Lemma arm_cls_maxqc3 : forall I, C_maxqc3 I -> sat_rule (itrue I) r_cls_maxqc3.
+Proof.
+  intros I Hq. arm.
+  prem1 Hb H1. prem2 Hb H2. prem3 Hb H3. prem4 Hb H4.
+  prem5 Hb H5. prem6 Hb H6. prem7 Hb H7. prem8 Hb H8.
+  exact (Hq _ _ _ H1 H2 H3 _ _ _ H4 H5 H6 H7 H8).
+Qed.
+
 (** ** The table, discharged *)
 
 Theorem builtin_sound : forall I, RL I -> sat_rules (itrue I) builtin.
 Proof.
   intros I HRL r Hr.
-  destruct HRL as [Hdf Hdb Hrf Hrb Hpf Hpb Hcf Hcb Htrp Hsymp Hinv Hsame Heqc Heqp Hsvf Havf Hhv].
+  destruct HRL as [Hdf Hdb Hrf Hrb Hpf Hpb Hcf Hcb Htrp Hsymp Hinv Hsame Heqc Heqp Hsvf Havf Hhv
+                   Hfp Hmaxqc3].
   cbv [builtin In] in Hr.
   destruct Hr as [<-|Hr]; [now apply arm_rdfs2|].
   destruct Hr as [<-|Hr]; [now apply arm_rdfs3|].
@@ -549,6 +627,8 @@ Proof.
   destruct Hr as [<-|Hr]; [now apply arm_scm_dom2|].
   destruct Hr as [<-|Hr]; [now apply arm_scm_rng1|].
   destruct Hr as [<-|Hr]; [now apply arm_scm_rng2|].
+  destruct Hr as [<-|Hr]; [now apply arm_prp_fp|].
+  destruct Hr as [<-|Hr]; [now apply arm_cls_maxqc3|].
   contradiction.
 Qed.
 

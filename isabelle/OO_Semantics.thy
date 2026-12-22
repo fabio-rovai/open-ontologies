@@ -219,10 +219,141 @@ definition c_rng_bwd :: "'d interp \<Rightarrow> bool" where
    the predicate's denotation in IP.  Until #454 symmetry alone was the true minimum.  It
    no longer is: the eq-rep rows need sameAs-related elements to be interchangeable in
    every position of every extension and in IP, which symmetry does not give.  That
-   indiscernibility is now the minimum, and it is implied by what is written here. *)
+   indiscernibility is now the minimum, and it is implied by what is written here.
+
+   AMENDMENT TO M12, 21 December 2026 (#505, #506).  The text above is kept as it was
+   written, and one sentence of it is no longer true of this table: "NO arm of this table
+   consumes that".  Rows 31 and 32 (0-based, as M23), prp-fp and cls-maxqc3, CONCLUDE an
+   owl:sameAs triple, which no row did before.  The cell each of them rests on (RBS Table
+   5.13 and RBS Table 5.6, quoted at c_fp and c_maxqc3 below) concludes an IDENTITY,
+   y1 = y2, and the rule concludes a TRIPLE.  The step from one to the other is the
+   right-to-left half of the Table 5.9 row
+       ( a\<^sub>1 , a\<^sub>2 ) \<in> IEXT(I(owl:sameAs))   iff   a\<^sub>1 = a\<^sub>2
+   (re-read in the raw HTML of the Recommendation on 21 December 2026; written here with
+   Isabelle's symbols, subscripts as in the document), and each row needs it at exactly
+   ONE pair: the pair its own cell has just proved equal.
+
+   WHAT CHANGED.  Two conditions were added, c_fp and c_maxqc3, one per row.  Each is ONE
+   RESTRICTED CONSEQUENCE: the composite of the row's own cell with the right-to-left half
+   of Table 5.9 applied at the pair that cell yields, together with the membership of
+   I(owl:sameAs) in IP that M5 needs before the concluded triple can be true.  Nothing
+   else changed.  c_sameAs_fwd is as it was, and the universe-wide converse is STILL NOT
+   ASSUMED, at any strength: no condition says that every element, or every element of
+   IR, or the denotation of every term, is owl:sameAs itself.  eq-ref is still absent.
+
+   WHY IT IS SOUND TO ASSUME.  Every OWL 2 RDF-Based interpretation satisfies the full iff
+   of Table 5.9 and both cells, hence both composites.  The model class therefore still
+   contains every conforming interpretation, and a row proved sound over it is sound
+   under the specification.
+
+   WHY THE WEAKEST-CONDITIONS CHOICE STILL HOLDS.  The converse is consumed now, by these
+   two rows, at one pair each, and that is all that is assumed.  An interpretation in
+   which owl:sameAs is not reflexive stays in the model class wherever no functional
+   property and no qualified maximum-1 restriction applies: M3 in OO_NonVacuity, whose
+   owl:sameAs extension is empty, is still a model.  And where they do apply the
+   extension need hold nothing beyond the pairs they name: the witness MP of section N5
+   in OO_NonVacuity is a model in which both rows fire, the owl:sameAs extension is the
+   single pair they conclude, and every other element of the universe is not owl:sameAs
+   itself (MP_sameAs_is_one_pair).  That model is the machine-checked form of this
+   paragraph. *)
 
 definition c_sameAs_fwd :: "'d interp \<Rightarrow> bool" where
   "c_sameAs_fwd I \<longleftrightarrow> (\<forall>a b. (a,b) \<in> IEXT I (IS I owl_sameAs) \<longrightarrow> a = b)"
+
+(* DECISION M12-FP (21 December 2026, #505).  The restricted consequence prp-fp consumes.
+   RBS Table 5.13 (Property Characteristics), the owl:FunctionalProperty row, under the
+   table's iff:
+       p \<in> ICEXT(I(owl:FunctionalProperty))   iff   p \<in> IP ,
+       \<forall> x , y\<^sub>1 , y\<^sub>2 : ( x , y\<^sub>1 ) \<in> IEXT(p) and ( x , y\<^sub>2 ) \<in> IEXT(p) implies y\<^sub>1 = y\<^sub>2
+   RBS Table 5.9 (Equivalence and Disjointness), the owl:sameAs row, under the table's iff:
+       ( a\<^sub>1 , a\<^sub>2 ) \<in> IEXT(I(owl:sameAs))   iff   a\<^sub>1 = a\<^sub>2
+   RBS Table 5.3 (Vocabulary Properties), the owl:sameAs row:
+       owl:sameAs | \<in> IP | \<subseteq> IR \<times> IR
+   All three re-read in the raw HTML of the Recommendation on 21 December 2026.
+
+   THE COMPOSITE.  Left to right in Table 5.13: a member p of ICEXT(I(owl:FunctionalProperty))
+   with ( x , y1 ) and ( x , y2 ) in IEXT(p) has y1 = y2.  Right to left in Table 5.9, at
+   that one pair: ( y1 , y2 ) is in IEXT(I(owl:sameAs)).  Table 5.3: I(owl:sameAs) is in
+   IP.  c_fp is the conjunction of the last two under the antecedent of the first, and
+   nothing more.
+
+   WHAT IT IS WEAKER THAN.  Than the cell: "p in IP" and "y1 = y2" are not delivered,
+   because no arm consumes them (the head predicate is owl:sameAs, not ?p, and the
+   identity is recovered from the pair by c_sameAs_fwd when a later step wants it).  Than
+   the right-to-left half of Table 5.9: that half puts ( a , a ) in the extension for
+   EVERY a, and this puts in one pair per firing.  Than Table 5.3's row: the membership
+   in IP is delivered only under the same antecedent, so an interpretation with no
+   functional property that has a value may keep I(owl:sameAs) outside IP, as M3 does
+   and as the_IP_clause_has_content needs.
+
+   WHY EVERY CONFORMING INTERPRETATION SATISFIES IT, including where it reads IEXT.  The
+   variables of Table 5.9 range over IR, so the right-to-left half applies to y1 only if
+   y1 is in IR.  It is: p is in IP by Table 5.13 itself, and RBS Table 5.1 gives IEXT(p)
+   as a subset of IR \<times> IR for p in IP.  wf_interp is NOT needed for this and is not a
+   conjunct (M22): the argument is about conforming interpretations, and the condition
+   is stated for the representation as it stands. *)
+
+definition c_fp :: "'d interp \<Rightarrow> bool" where
+  "c_fp I \<longleftrightarrow> (\<forall>p. p \<in> ICEXT I (IS I owl_FunctionalProperty) \<longrightarrow>
+       (\<forall>x y1 y2. (x,y1) \<in> IEXT I p \<longrightarrow> (x,y2) \<in> IEXT I p \<longrightarrow>
+          IS I owl_sameAs \<in> IP I \<and> (y1,y2) \<in> IEXT I (IS I owl_sameAs)))"
+
+(* DECISION M12-MAXQC3 (21 December 2026, #506).  The restricted consequence cls-maxqc3
+   consumes, and THE FIRST CONDITION THAT READS IL.
+   RBS Table 5.6 (Property Restrictions), the qualified maximum row.  It is an if-then
+   row, as M16 records for the whole table; the three memberships are the "if" column
+   and the set equality is the "then" column:
+       ( z , n ) \<in> IEXT(I(owl:maxQualifiedCardinality)) ,
+       ( z , p ) \<in> IEXT(I(owl:onProperty)) ,
+       ( z , c ) \<in> IEXT(I(owl:onClass))
+       then  ICEXT(z) = { x | #{ y | ( x , y ) \<in> IEXT(p) and y \<in> ICEXT(c) } \<le> n }
+   RBS Table 5.9 and RBS Table 5.3, the owl:sameAs rows, as quoted at c_fp.  Re-read in
+   the raw HTML of the Recommendation on 21 December 2026.
+
+   THE COMPOSITE.  Take n to be what the literal "1"^^xsd:nonNegativeInteger denotes.
+   SUBSET half of the row's set equality: u in ICEXT(z) gives
+   #{ y | ( u , y ) in IEXT(p) and y in ICEXT(c) } \<le> n.  With n the number one, two
+   members y1 and y2 of a set of at most one element are equal.  Right to left in Table
+   5.9 at that one pair, and Table 5.3 for IP, exactly as in c_fp.
+
+   THE LITERAL (M1, M3).  lit_one_nni is an opaque term, compared by spelling.  Nothing
+   in this development has a datatype value space, so "n is the number one" cannot be
+   said here and is not: the condition is stated on the DENOTATION of exactly that term,
+   den I (Lit lit_one_nni), whatever element that is.  IL is partial (M3), so the
+   antecedent asks that the term denote at all; if it does not, the first body triple of
+   the row is false by RDF11 section 5 and the condition says nothing, which is the
+   weaker reading.
+   THE STEP THAT IS ARGUED AND NOT FORMALISED: that in a conforming interpretation this
+   term denotes the number one.  RBS Definition 4.1 requires an OWL 2 RDF-Based datatype
+   map to contain every datatype of RBS Table 3.3, which lists xsd:nonNegativeInteger,
+   with its specified lexical-to-value mapping; "1" is in that lexical space and maps to
+   one.  From there the cardinality bound gives y1 = y2 as above.  A reader who doubts
+   the condition should doubt it THERE, in this paragraph, and not in a proof: the
+   proofs below start from the condition as written.
+
+   WHAT IT IS WEAKER THAN.  Than the row: only the subset half of the equality, only at
+   this one n, and only its consequence for two fillers; the superset half and every
+   other cardinality are consumed by no arm.  Than Table 5.9's right-to-left half and
+   Table 5.3's row: as for c_fp, one pair and one conditional membership.  The typing
+   rows Table 5.3 gives owl:maxQualifiedCardinality and owl:onClass
+   (\<subseteq> ICEXT(I(owl:Restriction)) \<times> INNI and \<subseteq> ICEXT(I(owl:Restriction)) \<times> IC) are NOT
+   imported: no arm consumes them.
+
+   WHY EVERY CONFORMING INTERPRETATION SATISFIES IT, including where it reads IEXT.  As
+   for c_fp, y1 must be in IR for Table 5.9 to apply.  ( z , p ) in
+   IEXT(I(owl:onProperty)) puts p in IP by the Table 5.3 row M17 already quotes
+   (owl:onProperty, subset of ICEXT(owl:Restriction) \<times> IP), and IEXT(p) is then a subset
+   of IR \<times> IR by RBS Table 5.1. *)
+
+definition c_maxqc3 :: "'d interp \<Rightarrow> bool" where
+  "c_maxqc3 I \<longleftrightarrow> (\<forall>z n p c. den I (Lit lit_one_nni) = Some n \<longrightarrow>
+       (z,n) \<in> IEXT I (IS I owl_maxQualifiedCardinality) \<longrightarrow>
+       (z,p) \<in> IEXT I (IS I owl_onProperty) \<longrightarrow>
+       (z,c) \<in> IEXT I (IS I owl_onClass) \<longrightarrow>
+       (\<forall>u y1 y2. u \<in> ICEXT I z \<longrightarrow>
+          (u,y1) \<in> IEXT I p \<longrightarrow> y1 \<in> ICEXT I c \<longrightarrow>
+          (u,y2) \<in> IEXT I p \<longrightarrow> y2 \<in> ICEXT I c \<longrightarrow>
+          IS I owl_sameAs \<in> IP I \<and> (y1,y2) \<in> IEXT I (IS I owl_sameAs)))"
 
 (* DECISION M13.  equivalentClass, equivalentProperty, inverseOf: forward direction only.
    RBS Tables 5.9 and 5.12 give iffs; the converses are consumed by nothing.
@@ -320,7 +451,10 @@ definition c_onp_typ :: "'d interp \<Rightarrow> bool" where
    (M-SORT), reflexivity of subClassOf (M11), the converse of sameAs (M12), the
    axiomatic triple TABLES as opposed to three of their consequences (M8), and the
    Table 5.2 equality ICEXT(rdf:Property) = IP -- which is spec-faithful but consumed by
-   no arm, so adding it would only shrink the model class. *)
+   no arm, so adding it would only shrink the model class.
+   21 December 2026: "the converse of sameAs (M12)" now reads the UNIVERSE-WIDE converse.
+   Two restricted consequences of it, c_fp and c_maxqc3, are the last two conjuncts
+   below, which makes twenty-eight; see the amendment to M12. *)
 
 definition owl_rl_interp :: "'d interp \<Rightarrow> bool" where
   "owl_rl_interp I \<longleftrightarrow>
@@ -331,7 +465,8 @@ definition owl_rl_interp :: "'d interp \<Rightarrow> bool" where
      \<and> c_sameAs_fwd I \<and> c_eqc_fwd I \<and> c_eqp_fwd I \<and> c_inv_fwd I
      \<and> c_sym_fwd I \<and> c_trp_fwd I
      \<and> c_svf I \<and> c_avf I \<and> c_hv I
-     \<and> c_restr_IC I \<and> c_svf_typ I \<and> c_avf_typ I \<and> c_onp_typ I"
+     \<and> c_restr_IC I \<and> c_svf_typ I \<and> c_avf_typ I \<and> c_onp_typ I
+     \<and> c_fp I \<and> c_maxqc3 I"
 
 section \<open>Entailment\<close>
 

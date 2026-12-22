@@ -27,6 +27,11 @@ const OWL_INTERSECTION: &str = "<http://www.w3.org/2002/07/owl#intersectionOf>";
 const OWL_UNION: &str = "<http://www.w3.org/2002/07/owl#unionOf>";
 const OWL_ONEOF: &str = "<http://www.w3.org/2002/07/owl#oneOf>";
 const OWL_PROPERTY_CHAIN_AXIOM: &str = "<http://www.w3.org/2002/07/owl#propertyChainAxiom>";
+const OWL_FUNCTIONAL: &str = "<http://www.w3.org/2002/07/owl#FunctionalProperty>";
+const OWL_HAS_KEY: &str = "<http://www.w3.org/2002/07/owl#hasKey>";
+const OWL_MAX_QUALIFIED_CARDINALITY: &str =
+    "<http://www.w3.org/2002/07/owl#maxQualifiedCardinality>";
+const OWL_ON_CLASS: &str = "<http://www.w3.org/2002/07/owl#onClass>";
 const RDF_FIRST: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#first>";
 const RDF_REST: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>";
 const RDF_NIL: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>";
@@ -274,6 +279,18 @@ fn clash_is_certifiable(rule: &str) -> bool {
 /// is asked per witness below.
 const CANONICAL_ZERO: &str = "\"0\"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>";
 
+/// The one spelling of the cardinality `cls-maxqc3` fires on: canonical lexical
+/// form, typed `xsd:nonNegativeInteger`.
+///
+/// It is a term of the rule's first premise, as `owl:sameAs` is a term of its
+/// conclusion, and it is compared the way every term here is compared, by its
+/// spelling. Nothing in this engine or in the semantics under it has a datatype
+/// value space, so a restriction written `"1"^^xsd:integer` or
+/// `"01"^^xsd:nonNegativeInteger` is a different term and the rule does not
+/// fire on it. That is deriving less, which is the sound direction, and it is
+/// what the checkers do with the same premise.
+const CANONICAL_ONE: &str = "\"1\"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>";
+
 /// Whether THIS clash has a witness the Lean checker can judge, which is
 /// narrower than whether its rule appears in [`CLASH_RULES_CERTIFIABLE`].
 ///
@@ -324,8 +341,8 @@ pub const CLASH_RULES_NOT_DETECTED: &[(&str, &str)] = &[
 /// Every rule the forward-chaining fixpoint evaluates, with the profile that
 /// switches it on, spelled exactly as the `emit` call in this file spells it.
 ///
-/// **This is the rule table, written down.** Thirty-four names, and the figure
-/// "34 of OWL 2 RL's 78 rules" that six other files repeat is this list's
+/// **This is the rule table, written down.** Thirty-seven names, and the figure
+/// "37 of OWL 2 RL's 78 rules" that six other files repeat is this list's
 /// length rather than a number somebody typed. `src/dlp.rs` reads it to decide
 /// whether an axiom a user wrote is one the rule engine can actually see, and
 /// `the_evaluated_rule_list_is_the_rules_this_file_emits` in
@@ -340,7 +357,7 @@ pub const CLASH_RULES_NOT_DETECTED: &[(&str, &str)] = &[
 /// find it here.
 ///
 /// The profile matters and is not decoration: a run at `rdfs` evaluates SIX of
-/// these and a report that said 34 to such a run would be describing a table
+/// these and a report that said 37 to such a run would be describing a table
 /// the run never used.
 pub const RULES_EVALUATED: &[(&str, &str)] = &[
     ("rdfs2", "rdfs"),
@@ -354,8 +371,10 @@ pub const RULES_EVALUATED: &[(&str, &str)] = &[
     ("eq-rep-s", "owl-rl"),
     ("eq-rep-p", "owl-rl"),
     ("eq-rep-o", "owl-rl"),
+    ("prp-fp", "owl-rl"),
     ("prp-inv1", "owl-rl"),
     ("prp-inv2", "owl-rl"),
+    ("prp-key", "owl-rl"),
     ("prp-spo2", "owl-rl"),
     ("prp-symp", "owl-rl"),
     ("prp-trp", "owl-rl"),
@@ -370,6 +389,7 @@ pub const RULES_EVALUATED: &[(&str, &str)] = &[
     ("cls-hv2", "owl-rl-ext"),
     ("cls-int1", "owl-rl-ext"),
     ("cls-int2", "owl-rl-ext"),
+    ("cls-maxqc3", "owl-rl-ext"),
     ("cls-oo", "owl-rl-ext"),
     ("cls-svf1", "owl-rl-ext"),
     ("cls-uni", "owl-rl-ext"),
@@ -1210,18 +1230,18 @@ fn push_triple_fields(out: &mut Vec<u8>, s: &str, p: &str, o: &str) -> Result<()
 // This is the single source. Each rule is a pattern over numbered variables,
 // in the order `lean/OOCert/Rules.lean` matches them, and the emitter computes
 // both the premise list AND the conclusion from it. A call site supplies the
-// BINDING and nothing else, so it has no order to get wrong: the thirty-one
+// BINDING and nothing else, so it has no order to get wrong: the thirty-three
 // fixed-arity rules cannot drift from the checker by a mistake at the site.
 // `tests/lean_certificate_test.rs` still runs the real checker over the corpus,
 // and `tests/premise_order_test.rs` parses the arms out of `Rules.lean` and
 // compares them with this table, so a change to either side that the other does
 // not follow fails at `cargo test` rather than at a user's certificate.
 //
-// The five list rules (`cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `prp-spo2`)
-// are not here. Their premises include an RDF list chain whose length is the
-// length of the list, so they are not a fixed pattern and the checker matches
-// them with `takeChain` rather than positionally. They keep an explicit premise vector
-// and say so at the site.
+// The six list rules (`cls-int1`, `cls-int2`, `cls-uni`, `cls-oo`, `prp-spo2`,
+// `prp-key`) are not here. Their premises include an RDF list chain whose length
+// is the length of the list, so they are not a fixed pattern and the checker
+// matches them with `takeChain` rather than positionally. They keep an explicit
+// premise vector and say so at the site.
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// A vocabulary term a built-in rule's pattern fixes.
@@ -1242,13 +1262,22 @@ pub enum Kw {
     SomeValuesFrom,
     AllValuesFrom,
     HasValue,
+    FunctionalProperty,
+    MaxQualifiedCardinality,
+    OnClass,
+    /// The literal `"1"^^xsd:nonNegativeInteger`, the one entry here that is
+    /// not an IRI. `cls-maxqc3` fixes it as the object of its first premise.
+    One,
 }
 
 impl Kw {
-    /// The IRI, in the N-Triples spelling the store uses. Reading this out is
-    /// how `tests/premise_order_test.rs` maps a `V.foo` in the Lean source onto
-    /// a row of this table.
-    pub fn iri(self) -> &'static str {
+    /// The term, in the N-Triples spelling the store uses: an IRI in angle
+    /// brackets for every entry but [`Kw::One`], which is a typed literal in
+    /// quotes. It was called `iri` while every entry was one. Reading this out
+    /// is how a rule head is matched against a triple, and how
+    /// `tests/premise_order_test.rs` maps a `V.foo` in the Lean source onto a
+    /// row of this table.
+    pub fn term(self) -> &'static str {
         match self {
             Kw::Type => RDF_TYPE,
             Kw::SubClassOf => RDFS_SUBCLASS,
@@ -1265,6 +1294,10 @@ impl Kw {
             Kw::SomeValuesFrom => OWL_SOME_VALUES,
             Kw::AllValuesFrom => OWL_ALL_VALUES,
             Kw::HasValue => OWL_HAS_VALUE,
+            Kw::FunctionalProperty => OWL_FUNCTIONAL,
+            Kw::MaxQualifiedCardinality => OWL_MAX_QUALIFIED_CARDINALITY,
+            Kw::OnClass => OWL_ON_CLASS,
+            Kw::One => CANONICAL_ONE,
         }
     }
 
@@ -1286,6 +1319,10 @@ impl Kw {
             Kw::SomeValuesFrom => "someValuesFrom",
             Kw::AllValuesFrom => "allValuesFrom",
             Kw::HasValue => "hasValue",
+            Kw::FunctionalProperty => "functionalProperty",
+            Kw::MaxQualifiedCardinality => "maxQualifiedCardinality",
+            Kw::OnClass => "onClass",
+            Kw::One => "one",
         }
     }
 }
@@ -1303,6 +1340,7 @@ const V1: Slot = Slot::Var(1);
 const V2: Slot = Slot::Var(2);
 const V3: Slot = Slot::Var(3);
 const V4: Slot = Slot::Var(4);
+const V5: Slot = Slot::Var(5);
 const TYPE: Slot = Slot::Fixed(Kw::Type);
 const SUBCLASS: Slot = Slot::Fixed(Kw::SubClassOf);
 const SUBPROP: Slot = Slot::Fixed(Kw::SubPropertyOf);
@@ -1318,6 +1356,10 @@ const ON_PROP: Slot = Slot::Fixed(Kw::OnProperty);
 const SVF: Slot = Slot::Fixed(Kw::SomeValuesFrom);
 const AVF: Slot = Slot::Fixed(Kw::AllValuesFrom);
 const HAS_VALUE: Slot = Slot::Fixed(Kw::HasValue);
+const FUNCTIONAL: Slot = Slot::Fixed(Kw::FunctionalProperty);
+const MAX_QC: Slot = Slot::Fixed(Kw::MaxQualifiedCardinality);
+const ON_CLASS: Slot = Slot::Fixed(Kw::OnClass);
+const ONE: Slot = Slot::Fixed(Kw::One);
 
 /// A built-in rule with a fixed premise arity, as a pattern.
 pub struct BuiltinRule {
@@ -1370,6 +1412,8 @@ pub enum Rl {
     ScmDom2,
     ScmRng1,
     ScmRng2,
+    PrpFp,
+    ClsMaxqc3,
 }
 
 impl Rl {
@@ -1384,6 +1428,7 @@ impl Rl {
         Rl::ClsSvf1, Rl::ClsAvf, Rl::ClsHv1, Rl::ClsHv2,
         Rl::ScmSvf1, Rl::ScmSvf2, Rl::ScmAvf1, Rl::ScmAvf2,
         Rl::ScmDom1, Rl::ScmDom2, Rl::ScmRng1, Rl::ScmRng2,
+        Rl::PrpFp, Rl::ClsMaxqc3,
     ];
 }
 
@@ -1473,13 +1518,26 @@ pub const BUILTIN_RULES: &[BuiltinRule] = &[
         body: &[[V0, RANGE, V1], [V1, SUBCLASS, V2]], head: [V0, RANGE, V2] },
     BuiltinRule { name: "scm-rng2", vars: &["p2", "c", "p1"],
         body: &[[V0, RANGE, V1], [V2, SUBPROP, V0]], head: [V2, RANGE, V1] },
+    // The two fixed-arity rules that conclude an identity from something other
+    // than an identity (#505, #506). Appended, so no earlier row changed its
+    // index, and in the W3C premise order (Profiles, Tables 5 and 6).
+    BuiltinRule { name: "prp-fp", vars: &["p", "x", "y1", "y2"],
+        body: &[[V0, TYPE, FUNCTIONAL], [V1, V0, V2], [V1, V0, V3]],
+        head: [V2, SAMEAS, V3] },
+    // Six variables and a literal constant, both firsts for this table. The
+    // literal is the object of the first premise and is matched by spelling.
+    BuiltinRule { name: "cls-maxqc3", vars: &["x", "p", "c", "u", "y1", "y2"],
+        body: &[[V0, MAX_QC, ONE], [V0, ON_PROP, V1], [V0, ON_CLASS, V2], [V3, TYPE, V0],
+                [V3, V1, V4], [V4, TYPE, V2], [V3, V1, V5], [V5, TYPE, V2]],
+        head: [V4, SAMEAS, V5] },
 ];
 
-/// The rule names the five list rules use. Not in [`BUILTIN_RULES`] because
+/// The rule names the six list rules use. Not in [`BUILTIN_RULES`] because
 /// their premises are a variable-length chain, listed here so a test can assert
 /// that the two sets together are exactly the checker's rule set and that
 /// nothing fell between them.
-pub const CHAINED_RULES: &[&str] = &["cls-int1", "cls-int2", "cls-uni", "cls-oo", "prp-spo2"];
+pub const CHAINED_RULES: &[&str] =
+    &["cls-int1", "cls-int2", "cls-uni", "cls-oo", "prp-spo2", "prp-key"];
 
 /// The interned id of each vocabulary term a rule pattern can fix.
 struct RuleVocab {
@@ -1498,15 +1556,21 @@ struct RuleVocab {
     svf: u32,
     avf: u32,
     has_value: u32,
+    functional: u32,
+    max_qualified_cardinality: u32,
+    on_class: u32,
+    /// The canonical literal one. An id like the others: a term is a term.
+    one: u32,
 }
 
 /// What a rule site hands the emitter.
 ///
 /// `Bound` is a row of [`BUILTIN_RULES`] plus the binding for its variables:
 /// the site chooses the terms, the table chooses the order and the conclusion.
-/// `Chained` is one of the five list rules, whose premises are an axiom triple,
+/// `Chained` is one of the six list rules, whose premises are an axiom triple,
 /// an RDF list chain of the list's own length, and the typings (for
-/// `prp-spo2`, the path), and which therefore has no fixed pattern to be a row
+/// `prp-spo2`, the path; for `prp-key`, the typing and the key values of each
+/// of the two instances), and which therefore has no fixed pattern to be a row
 /// of.
 enum Fired<'a> {
     Bound(Rl, &'a [u32]),
@@ -1531,6 +1595,10 @@ impl RuleVocab {
             Kw::SomeValuesFrom => self.svf,
             Kw::AllValuesFrom => self.avf,
             Kw::HasValue => self.has_value,
+            Kw::FunctionalProperty => self.functional,
+            Kw::MaxQualifiedCardinality => self.max_qualified_cardinality,
+            Kw::OnClass => self.on_class,
+            Kw::One => self.one,
         }
     }
 
@@ -1618,15 +1686,18 @@ fn merge_sorted(all: &mut Vec<Fact>, mut added: Vec<Fact>) {
 ///   "owl-rl"     — RDFS + core OWL-RL (transitive, symmetric, inverse,
 ///                  property chains, sameAs: symmetry, transitivity and
 ///                  replacement in each position, equivalentClass/Property)
+///                  + the two rules that conclude a sameAs from a
+///                  functional property (prp-fp) and from a key (prp-key)
 ///                  + the schema rules that
 ///                  move a domain or a range along the class and property
 ///                  hierarchies (scm-dom1, scm-dom2, scm-rng1, scm-rng2)
 ///   "owl-rl-ext" — All above + someValuesFrom, allValuesFrom, hasValue,
-///                  intersectionOf (both directions), unionOf, oneOf, and the
+///                  intersectionOf (both directions), unionOf, oneOf, a
+///                  qualified maximum cardinality of one (cls-maxqc3), and the
 ///                  four rules that order two restrictions by their filler or
 ///                  by their property (scm-svf1, scm-svf2, scm-avf1, scm-avf2)
 ///
-/// Thirty-four rule ids in all, every one of them with an arm in
+/// Thirty-seven rule ids in all, every one of them with an arm in
 /// `lean/OOCert/Rules.lean` and a lemma in `lean/OOCert/Soundness.lean`. A rule
 /// the checker cannot prove sound is a rule this file does not run: that is the
 /// contract, and `tests/lean_certificate_test.rs` walks the whole corpus to
@@ -1647,9 +1718,20 @@ fn merge_sorted(all: &mut Vec<Fact>, mut added: Vec<Fact>) {
 ///     the cost was certain and the benefit nothing. #454 was a user's graph
 ///     that asserted one: `owl-rl` closed `a sameAs c, c sameAs b` without
 ///     `a sameAs b` and missed the `cax-dw` clash an identity between members
-///     of two disjoint classes is. They are evaluated now. The cost is still
-///     quadratic in a clique, and it is paid only by a graph that states an
-///     identity: with no `owl:sameAs` triple the index they read is empty.
+///     of two disjoint classes is. They are evaluated now. The closure of a
+///     clique of k names holds k squared identities, and the rules meet k
+///     cubed instances over them on every round; an instance whose identity
+///     is already held costs one comparison and is not concluded again. All
+///     of it is paid only by a graph that states an identity: with no
+///     `owl:sameAs` triple the index they read is empty.
+///   * `prp-fp`, `prp-key` and `cls-maxqc3` (#503, #505, #506) conclude an
+///     identity between two DIFFERENT terms only. Each also licenses
+///     `y owl:sameAs y`, when its two values are one. That is `eq-ref`'s
+///     conclusion and stays out for the reason above, though the checkers
+///     accept the step. Their siblings `prp-ifp`, `cls-maxc2` and `cls-maxqc4`
+///     conclude an identity the same way and are not evaluated: no checker has
+///     an arm for them, and by the contract above this file then does not run
+///     them.
 ///   * `scm-cls`, `scm-op` and `scm-dp` are sound and emit reflexive trivia
 ///     (`c rdfs:subClassOf c`, `c owl:equivalentClass c`) of exactly the kind
 ///     the `a != b` guards elsewhere in this file exist to suppress.
@@ -2017,6 +2099,13 @@ impl Reasoner {
         let owl_union = interner.intern(OWL_UNION);
         let owl_oneof = interner.intern(OWL_ONEOF);
         let owl_chain = interner.intern(OWL_PROPERTY_CHAIN_AXIOM);
+        let owl_functional = interner.intern(OWL_FUNCTIONAL);
+        let owl_has_key = interner.intern(OWL_HAS_KEY);
+        let owl_max_qc = interner.intern(OWL_MAX_QUALIFIED_CARDINALITY);
+        let owl_on_class = interner.intern(OWL_ON_CLASS);
+        // A literal, interned like any other term: `cls-maxqc3` matches the
+        // cardinality by this id, which is to say by its spelling.
+        let canonical_one = interner.intern(CANONICAL_ONE);
         let rdf_first = interner.intern(RDF_FIRST);
         let rdf_rest = interner.intern(RDF_REST);
         let rdf_nil = interner.intern(RDF_NIL);
@@ -2040,6 +2129,10 @@ impl Reasoner {
             svf: owl_some_values,
             avf: owl_all_values,
             has_value: owl_has_value,
+            functional: owl_functional,
+            max_qualified_cardinality: owl_max_qc,
+            on_class: owl_on_class,
+            one: canonical_one,
         };
 
         // The clash detector's vocabulary. Nothing below drives a rule in the
@@ -2089,10 +2182,10 @@ impl Reasoner {
         all.sort_unstable();
 
         // The list-shaped axioms, read ONCE and from the asserted triples
-        // alone (#509): the `owl:propertyChainAxiom` triples at owl-rl and up
-        // (#504), the `owl:intersectionOf`, `owl:unionOf` and `owl:oneOf`
-        // triples at owl-rl-ext, and the `rdf:first` and `rdf:rest` cells under
-        // them.
+        // alone (#509): the `owl:propertyChainAxiom` triples (#504) and the
+        // `owl:hasKey` triples (#503) at owl-rl and up, the
+        // `owl:intersectionOf`, `owl:unionOf` and `owl:oneOf` triples at
+        // owl-rl-ext, and the `rdf:first` and `rdf:rest` cells under them.
         //
         // An RDF list is syntax. The checker takes the axiom triple and every
         // cell of a list step from `asserted.tsv` and from nowhere else, and
@@ -2111,7 +2204,8 @@ impl Reasoner {
         // `owl:intersectionOf`, say). The checker has no step that accepts
         // one, and deriving less is the sound direction. prp-spo2 reads its
         // chain here for the same reason, and only its path triples come from
-        // the closure.
+        // the closure. prp-key reads its key here, and takes the typings and
+        // the key values from the closure.
         //
         // A list is read only when it is well formed: every node carries the
         // rdf:first and rdf:rest the certificate checker will look for, and
@@ -2125,7 +2219,10 @@ impl Reasoner {
         //
         // A list with no member is not kept. The checker refuses a cls-int1
         // step over `rdf:nil` (#507) and a prp-spo2 step over it, and an empty
-        // union or enumeration has nothing to conclude.
+        // union or enumeration has nothing to conclude. An empty key is the
+        // dangerous one: with no key property nothing ties one instance to
+        // another, and a prp-key step over `rdf:nil` would identify every two
+        // members of the class.
         //
         // The cells are indexed for every profile that runs a list rule, which
         // since prp-spo2 is owl-rl as well as owl-rl-ext. The three class
@@ -2135,13 +2232,22 @@ impl Reasoner {
         let mut union_classes: Vec<ListAxiom> = Vec::new();
         let mut oneof_classes: Vec<ListAxiom> = Vec::new();
         let mut property_chains: Vec<ListAxiom> = Vec::new();
+        let mut key_axioms: Vec<ListAxiom> = Vec::new();
         if include_owl {
             let mut syntax: Vec<Fact> = facts
                 .iter()
                 .copied()
                 .filter(|&(_, p, _)| {
-                    [rdf_first, rdf_rest, owl_intersection, owl_union, owl_oneof, owl_chain]
-                        .contains(&p)
+                    [
+                        rdf_first,
+                        rdf_rest,
+                        owl_intersection,
+                        owl_union,
+                        owl_oneof,
+                        owl_chain,
+                        owl_has_key,
+                    ]
+                    .contains(&p)
                 })
                 .collect();
             syntax.sort_unstable();
@@ -2172,6 +2278,8 @@ impl Reasoner {
             for &(s, p, o) in &syntax {
                 let into = if p == owl_chain {
                     &mut property_chains
+                } else if p == owl_has_key {
+                    &mut key_axioms
                 } else if !include_ext {
                     continue;
                 } else if p == owl_intersection {
@@ -2271,6 +2379,9 @@ impl Reasoner {
             let symmetric_set: Vec<u32> = all.iter()
                 .filter(|&&(_, p, o)| p == rdf_type && o == owl_symmetric)
                 .map(|&(s, _, _)| s).collect();
+            let functional_set: Vec<u32> = all.iter()
+                .filter(|&&(_, p, o)| p == rdf_type && o == owl_functional)
+                .map(|&(s, _, _)| s).collect();
             let inverse_pairs: Vec<(u32, u32)> = all.iter()
                 .filter(|&&(_, p, _)| p == owl_inverse)
                 .map(|&(s, _, o)| (s, o)).collect();
@@ -2294,6 +2405,9 @@ impl Reasoner {
             let mut svf_rules: Vec<(u32, u32, u32)> = Vec::new();
             let mut hv_rules: Vec<(u32, u32, u32)> = Vec::new();
             let mut avf_rules: Vec<(u32, u32, u32)> = Vec::new();
+            // The restrictions whose qualified maximum is the canonical one,
+            // in id order (cls-maxqc3).
+            let mut maxqc_one: Vec<u32> = Vec::new();
             if include_ext {
                 let mut restr_avf: BTreeMap<u32, u32> = BTreeMap::new();
                 for &(s, p, o) in all.iter() {
@@ -2301,6 +2415,7 @@ impl Reasoner {
                     if p == owl_some_values { restr_svf.insert(s, o); }
                     if p == owl_all_values { restr_avf.insert(s, o); }
                     if p == owl_has_value { restr_hv.insert(s, o); }
+                    if p == owl_max_qc && o == canonical_one { maxqc_one.push(s); }
                 }
                 avf_rules = restr_avf.iter()
                     .filter_map(|(&r, &filler)| restr_prop.get(&r).map(|&prop| (prop, filler, r)))
@@ -2342,7 +2457,7 @@ impl Reasoner {
             // the `checkStep` arms in `lean/OOCert/Rules.lean`. A site that got
             // the order wrong used to produce a certificate the checker
             // rejected for a reason no user could act on; there is now no order
-            // at a site to get wrong. The five list rules keep an explicit
+            // at a site to get wrong. The six list rules keep an explicit
             // premise vector, because an RDF list chain is not a fixed pattern,
             // and they say so where they fire.
             //
@@ -2509,6 +2624,15 @@ impl Reasoner {
             // scope, made explicit. Pinned by `tests/reason_literal_subject_test.rs`.
             let is_literal = |id: u32| interner.resolve(id).starts_with('"');
 
+            // The triples of one subject under one property. `all` is sorted,
+            // so they are one run of it, found by binary search, and the run
+            // is sorted on the object.
+            let objects = |s: u32, p: u32| -> &[Fact] {
+                let lo = all.partition_point(|&(s2, p2, _)| (s2, p2) < (s, p));
+                let hi = all.partition_point(|&(s2, p2, _)| (s2, p2) <= (s, p));
+                &all[lo..hi]
+            };
+
             // ── OWL-RL rules ────────────────────────────────────────
             if include_owl {
                 // prp-trp: x P y, y P z → x P z
@@ -2577,30 +2701,96 @@ impl Reasoner {
                 // SUBJECT (eq-rep-s) or a literal or blank PREDICATE
                 // (eq-rep-p), which no RDF serialisation can write; eq-sym
                 // keeps the same scope. A literal OBJECT is fine (eq-rep-o).
+                //
+                // An identity the closure already holds is not concluded
+                // again. Over a clique of k names the three rules below meet
+                // k cubed instances whose conclusion is an identity, on every
+                // round, and once the clique is closed every one of them
+                // concludes a triple that is there: three hundred names took
+                // 42 seconds on a debug build, almost all of it in the round
+                // that finds nothing new. Such an instance changes neither the
+                // closure nor the certificate, which records the first
+                // derivation of a triple the closure does not hold. So it is
+                // recognised by a mark on the name, one comparison, and
+                // skipped. Only the derivation DAG wants every instance, and
+                // a capture skips none.
                 let mut same: HashMap<u32, Vec<u32>> = HashMap::new();
+                // The same pairs from the other end: who is stated the same
+                // as `o`. Read only by the marks below.
+                let mut same_of: HashMap<u32, Vec<u32>> = HashMap::new();
                 for &(s, p, o) in all.iter() {
                     if p == owl_sameas && s != o {
                         same.entry(s).or_default().push(o);
+                        if !every_instance {
+                            same_of.entry(o).or_default().push(s);
+                        }
                     }
                 }
                 if !same.is_empty() {
                     let is_blank = |id: u32| interner.resolve(id).starts_with("_:");
+                    // One slot per term and a counter, so that marking a set
+                    // of names and forgetting it again are both one write.
+                    // `held` marks the names an identity is already held or
+                    // already concluded for, under the subject in hand.
+                    let skip_held = !every_instance;
+                    let terms = if skip_held { interner.to_str.len() } else { 0 };
+                    let mut held: Vec<u32> = vec![0; terms];
+                    let mut mark: u32 = 0;
                     for (&x, ys) in &same {
+                        if skip_held {
+                            mark += 1;
+                            for &z in ys {
+                                held[z as usize] = mark;
+                            }
+                        }
                         for &y in ys {
                             if let Some(zs) = same.get(&y) {
                                 for &z in zs {
                                     if x != z {
+                                        if skip_held {
+                                            // Held, or concluded for this `x`
+                                            // through an earlier `y`.
+                                            if held[z as usize] == mark {
+                                                continue;
+                                            }
+                                            held[z as usize] = mark;
+                                        }
                                         emit(Fired::Bound(Rl::EqTrans, &[x, y, z]));
                                     }
                                 }
                             }
                         }
                     }
+                    // The replacement rules over an identity triple
+                    // `s owl:sameAs o`. eq-rep-s concludes `s2 owl:sameAs o`,
+                    // which is held when `s2` is among the names stated the
+                    // same as `o`: a second set of marks, set per triple.
+                    //
+                    // eq-rep-o concludes `s owl:sameAs o2` from that triple
+                    // and `o owl:sameAs o2`, and those two premises are an
+                    // eq-trans instance with the same conclusion, which the
+                    // loop above has met in this round already. The one case
+                    // it does not meet is `s` = `o`, a stated reflexive
+                    // identity, and there the conclusion is the premise
+                    // `s owl:sameAs o2` itself. So eq-rep-o has nothing to add
+                    // over an identity triple, and needs no mark to know it.
+                    let mut held_of_object: Vec<u32> = vec![0; terms];
+                    let mut object_mark: u32 = 0;
                     for &(s, p, o) in all.iter() {
+                        let identity = skip_held && p == owl_sameas;
                         if let Some(s2s) = same.get(&s) {
+                            if identity {
+                                object_mark += 1;
+                                if let Some(ss) = same_of.get(&o) {
+                                    for &s2 in ss {
+                                        held_of_object[s2 as usize] = object_mark;
+                                    }
+                                }
+                            }
                             for &s2 in s2s {
                                 let reflexive = p == owl_sameas && s2 == o;
-                                if !is_literal(s2) && !reflexive {
+                                let is_held = identity && held_of_object[s2 as usize] == object_mark;
+                                if !is_literal(s2) && !reflexive && !is_held {
                                     emit(Fired::Bound(Rl::EqRepS, &[s, s2, p, o]));
                                 }
                             }
@@ -2613,7 +2803,7 @@ impl Reasoner {
                                 }
                             }
                         }
-                        if let Some(o2s) = same.get(&o) {
+                        if !identity && let Some(o2s) = same.get(&o) {
                             for &o2 in o2s {
                                 let reflexive = p == owl_sameas && s == o2;
                                 if !reflexive {
@@ -2834,6 +3024,252 @@ impl Reasoner {
                                         break;
                                     }
                                     frames.pop();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // prp-fp (#505): p rdf:type owl:FunctionalProperty,
+                //                x p y1, x p y2 → y1 owl:sameAs y2
+                //
+                // Every ordered pair of two DIFFERENT values of one subject.
+                // A value paired with itself is an instance of the rule too,
+                // and what it concludes is `y owl:sameAs y`: eq-ref's trivia,
+                // which this engine leaves out.
+                //
+                // Both directions are concluded here and neither is left to
+                // eq-sym, because the two are not always both writable. A
+                // functional DATA property has literal values, and an identity
+                // with a literal subject is a triple no RDF serialisation can
+                // express. This site has no guard for that. The emitter
+                // refuses the unwritable direction and counts it, so two
+                // literal values are reported as two refused conclusions and
+                // a literal beside an IRI gives the one direction that can be
+                // written.
+                //
+                // The values of one subject under one property are one run of
+                // the sorted closure, and the property is looked up once per
+                // run that holds two values. A graph that declares no
+                // functional property pays one comparison here.
+                if !functional_set.is_empty() {
+                    for run in all.chunk_by(|a, b| a.0 == b.0 && a.1 == b.1) {
+                        let (x, p, _) = run[0];
+                        if run.len() < 2 || functional_set.binary_search(&p).is_err() {
+                            continue;
+                        }
+                        for &(_, _, y1) in run {
+                            for &(_, _, y2) in run {
+                                if y1 != y2 {
+                                    emit(Fired::Bound(Rl::PrpFp, &[p, x, y1, y2]));
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // prp-key (#503): c owl:hasKey ( p1 ... pn ),
+                //                 x rdf:type c, x p1 z1, ..., x pn zn,
+                //                 y rdf:type c, y p1 z1, ..., y pn zn
+                //                 → x owl:sameAs y
+                //
+                // The axiom triple and the list are the asserted ones, read
+                // once above the loop, and a key of no properties was not
+                // kept. The typings and the key values are read from the
+                // closure, so an instance typed by rdfs9 or keyed by rdfs7 is
+                // keyed.
+                //
+                // Two instances are tied when, at EVERY position of the key,
+                // they share a value. A key property may have several values,
+                // so the instances of the rule over one pair number the
+                // product of the shared values at each position: eight shared
+                // values under a key of twelve properties is 68 thousand
+                // million instances for one conclusion. Only the derivation
+                // DAG keeps them all, because there each is a justification
+                // of its own. Without a capture the rule takes the LEAST
+                // shared value at each position, which is the first instance
+                // an enumeration in id order would meet, and the work for a
+                // pair is one pass over the two sorted runs of values at each
+                // position.
+                //
+                // Nor is every pair of instances tried. The instances are
+                // bucketed by their values of ONE key property, the one whose
+                // buckets make the fewest pairs, and only two instances that
+                // share a bucket are compared at the other positions. A class
+                // of a few thousand instances with a key value each of their
+                // own costs a pass over them, where comparing each with each
+                // would be millions of pairs to learn that none is tied.
+                //
+                // `x` and `y` are different terms: `x owl:sameAs x` is
+                // eq-ref's trivia. Both directions are concluded here, each
+                // with its own instance block first, and both are writable,
+                // because each is the subject of a typing.
+                if !key_axioms.is_empty() {
+                    let mut keyed: HashMap<u32, Vec<u32>> = HashMap::new();
+                    for (c, _, _, _) in &key_axioms {
+                        keyed.entry(*c).or_default();
+                    }
+                    // `type_idx` is sorted on the instance, so each class's
+                    // instances come out in id order.
+                    for &(x, c) in &type_idx {
+                        if let Some(xs) = keyed.get_mut(&c) {
+                            xs.push(x);
+                        }
+                    }
+                    // The least term two sorted runs of values share.
+                    let least_shared = |a: &[Fact], b: &[Fact]| -> Option<u32> {
+                        let (mut i, mut j) = (0, 0);
+                        while i < a.len() && j < b.len() {
+                            match a[i].2.cmp(&b[j].2) {
+                                std::cmp::Ordering::Less => i += 1,
+                                std::cmp::Ordering::Greater => j += 1,
+                                std::cmp::Ordering::Equal => return Some(a[i].2),
+                            }
+                        }
+                        None
+                    };
+                    for (c, head, chain, members) in &key_axioms {
+                        let xs = &keyed[c];
+                        let n = members.len();
+                        if xs.len() < 2 {
+                            continue;
+                        }
+                        // values[i * n + k]: the values of instance i at
+                        // position k of the key.
+                        let mut values: Vec<&[Fact]> = Vec::with_capacity(xs.len() * n);
+                        for &x in xs {
+                            for &m in members {
+                                values.push(objects(x, m));
+                            }
+                        }
+                        // An instance with no value at some position is tied
+                        // to nobody.
+                        let keyed_here: Vec<usize> = (0..xs.len())
+                            .filter(|&i| values[i * n..(i + 1) * n].iter().all(|v| !v.is_empty()))
+                            .collect();
+                        if keyed_here.len() < 2 {
+                            continue;
+                        }
+                        // The position to bucket on, and its buckets: value to
+                        // the instances that have it, in id order. Ties go to
+                        // the earlier position.
+                        let mut buckets: HashMap<u32, Vec<u32>> = HashMap::new();
+                        let mut fewest: Option<(u64, usize)> = None;
+                        for k in 0..n {
+                            let mut at_k: HashMap<u32, Vec<u32>> = HashMap::new();
+                            for &i in &keyed_here {
+                                for &(_, _, z) in values[i * n + k] {
+                                    at_k.entry(z).or_default().push(i as u32);
+                                }
+                            }
+                            let pairs: u64 =
+                                at_k.values().map(|b| (b.len() as u64).pow(2)).sum();
+                            if fewest.is_none_or(|(least, _)| pairs < least) {
+                                fewest = Some((pairs, k));
+                                buckets = at_k;
+                            }
+                        }
+                        // Never taken: a key of no properties was not kept.
+                        let Some((_, on)) = fewest else { continue };
+
+                        let mut candidates: Vec<u32> = Vec::new();
+                        let mut shared: Vec<Vec<u32>> = vec![Vec::new(); n];
+                        let mut witness: Vec<u32> = vec![0; n];
+                        let mut choice: Vec<usize> = vec![0; n];
+                        for &i in &keyed_here {
+                            let x = xs[i];
+                            candidates.clear();
+                            for &(_, _, z) in values[i * n + on] {
+                                candidates.extend_from_slice(&buckets[&z]);
+                            }
+                            candidates.sort_unstable();
+                            candidates.dedup();
+                            'pairs: for &j in &candidates {
+                                let j = j as usize;
+                                if j == i {
+                                    continue;
+                                }
+                                let y = xs[j];
+                                // A key that names owl:sameAs can read the
+                                // conclusion as one of its key values. That
+                                // instance would put a triple among its own
+                                // premises, and it says nothing.
+                                let cites_itself = |w: &[u32]| {
+                                    (0..n).any(|k| members[k] == owl_sameas && w[k] == y)
+                                };
+                                let mut fire = |w: &[u32]| {
+                                    let premises: Vec<Fact> = if certify {
+                                        let mut v = Vec::with_capacity(chain.len() + 2 * n + 3);
+                                        v.push((*c, owl_has_key, *head));
+                                        v.extend(chain.iter().copied());
+                                        v.push((x, rdf_type, *c));
+                                        v.extend((0..n).map(|k| (x, members[k], w[k])));
+                                        v.push((y, rdf_type, *c));
+                                        v.extend((0..n).map(|k| (y, members[k], w[k])));
+                                        v
+                                    } else {
+                                        Vec::new()
+                                    };
+                                    emit(Fired::Chained("prp-key", (x, owl_sameas, y), &premises));
+                                };
+                                if !every_instance {
+                                    for k in 0..n {
+                                        let Some(z) =
+                                            least_shared(values[i * n + k], values[j * n + k])
+                                        else {
+                                            continue 'pairs;
+                                        };
+                                        witness[k] = z;
+                                    }
+                                    // Then the identity is a premise, so it is
+                                    // held and there is nothing to conclude.
+                                    if !cites_itself(&witness) {
+                                        fire(&witness);
+                                    }
+                                    continue;
+                                }
+                                // For the DAG: every choice of a shared value
+                                // at every position, in id order, the last
+                                // position turning fastest.
+                                for k in 0..n {
+                                    let (a, b) = (values[i * n + k], values[j * n + k]);
+                                    shared[k].clear();
+                                    let (mut ia, mut ib) = (0, 0);
+                                    while ia < a.len() && ib < b.len() {
+                                        match a[ia].2.cmp(&b[ib].2) {
+                                            std::cmp::Ordering::Less => ia += 1,
+                                            std::cmp::Ordering::Greater => ib += 1,
+                                            std::cmp::Ordering::Equal => {
+                                                shared[k].push(a[ia].2);
+                                                ia += 1;
+                                                ib += 1;
+                                            }
+                                        }
+                                    }
+                                    if shared[k].is_empty() {
+                                        continue 'pairs;
+                                    }
+                                }
+                                choice.fill(0);
+                                'choices: loop {
+                                    for k in 0..n {
+                                        witness[k] = shared[k][choice[k]];
+                                    }
+                                    if !cites_itself(&witness) {
+                                        fire(&witness);
+                                    }
+                                    let mut k = n;
+                                    loop {
+                                        if k == 0 {
+                                            break 'choices;
+                                        }
+                                        k -= 1;
+                                        choice[k] += 1;
+                                        if choice[k] < shared[k].len() {
+                                            break;
+                                        }
+                                        choice[k] = 0;
+                                    }
                                 }
                             }
                         }
@@ -3109,6 +3545,59 @@ impl Reasoner {
                                 Vec::new()
                             };
                             emit(Fired::Chained("cls-uni", (x, rdf_type, *cls), &premises));
+                        }
+                    }
+                }
+
+                // cls-maxqc3 (#506):
+                //   x owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger,
+                //   x owl:onProperty p, x owl:onClass c, u rdf:type x,
+                //   u p y1, y1 rdf:type c, u p y2, y2 rdf:type c
+                //   → y1 owl:sameAs y2
+                //
+                // A member of the restriction has at most one `p` value in
+                // `c`, so any two it has are one. Every ordered pair of two
+                // DIFFERENT fillers, for the reasons prp-fp gives: the
+                // reflexive pair is eq-ref's trivia, and both directions are
+                // concluded here. A filler is the subject of a typing, so it
+                // is never a literal and both directions can be written.
+                //
+                // The cardinality is matched by its id, which is its
+                // spelling: `maxqc_one` holds the restrictions whose
+                // cardinality is the canonical literal and no other. A
+                // restriction with two properties or two classes is malformed
+                // and is read as each combination, which is what the rule's
+                // premises say; the certificate names the triples used.
+                if !maxqc_one.is_empty() {
+                    let mut fillers: Vec<u32> = Vec::new();
+                    for &(u, r) in &type_idx {
+                        if maxqc_one.binary_search(&r).is_err() {
+                            continue;
+                        }
+                        for &(_, _, p) in objects(r, owl_on_property) {
+                            let values = objects(u, p);
+                            if values.len() < 2 {
+                                continue;
+                            }
+                            for &(_, _, c) in objects(r, owl_on_class) {
+                                fillers.clear();
+                                fillers.extend(
+                                    values
+                                        .iter()
+                                        .map(|&(_, _, y)| y)
+                                        .filter(|&y| type_idx.binary_search(&(y, c)).is_ok()),
+                                );
+                                for &y1 in &fillers {
+                                    for &y2 in &fillers {
+                                        if y1 != y2 {
+                                            emit(Fired::Bound(
+                                                Rl::ClsMaxqc3,
+                                                &[r, p, c, u, y1, y2],
+                                            ));
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

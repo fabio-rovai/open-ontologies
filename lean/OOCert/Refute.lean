@@ -161,9 +161,13 @@ def assertionProperty : Term := "<http://www.w3.org/2002/07/owl#assertionPropert
 def targetIndividual : Term := "<http://www.w3.org/2002/07/owl#targetIndividual>"
 def targetValue : Term := "<http://www.w3.org/2002/07/owl#targetValue>"
 def maxCardinality : Term := "<http://www.w3.org/2002/07/owl#maxCardinality>"
-def maxQualifiedCardinality : Term :=
-  "<http://www.w3.org/2002/07/owl#maxQualifiedCardinality>"
-def onClass : Term := "<http://www.w3.org/2002/07/owl#onClass>"
+/-- `owl:maxQualifiedCardinality`. Since 21 December 2026 this is
+`V.maxQualifiedCardinality` under its older name: `cls-maxqc3` in `Rules.lean`
+reads the same IRI, and one spelling in one place is what stops the entailment
+checker and the refutation checker drifting apart on it. -/
+def maxQualifiedCardinality : Term := V.maxQualifiedCardinality
+/-- `owl:onClass`. `V.onClass` under its older name, for the same reason. -/
+def onClass : Term := V.onClass
 def thing : Term := "<http://www.w3.org/2002/07/owl#Thing>"
 /-- The literal `"0"^^xsd:nonNegativeInteger`, in the spelling the rules use.
 

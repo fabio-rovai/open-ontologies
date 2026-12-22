@@ -90,7 +90,15 @@ section \<open>Rows\<close>
 
 (* Rule row: name TAB n TAB (3n body fields) TAB (3 head fields), so the field count is
    5 + 3n.  Re-verified against tests/fixtures/horn/builtin_rules.tsv: the invariant holds
-   for all 31 rows, for all 28 rows of user_rules.tsv, and for all 3 of short_rules.tsv. *)
+   for all 31 rows, for all 28 rows of user_rules.tsv, and for all 3 of short_rules.tsv.
+   21 December 2026 (#505, #506): builtin_rules.tsv has 33 rows and the invariant was
+   re-verified for all 33.  The longest is now cls-maxqc3, with n = 8 and 29 fields, six
+   variables and one literal constant; the longest before it had n = 5 and 20 fields.
+   NOTHING HERE BOUNDS n, the number of variables or the length of a field:
+   parse_rule_row computes 5 + 3n from the row's own second field, group3 and seq_opt
+   recurse over lists, and a certificate row's 2 + 2k + 3 + 3m is handled the same way
+   (41 fields for a cls-maxqc3 step).  OO_Fixtures pins both counts on the real bytes
+   (fx_the_literal_is_carried_verbatim, fx_good_maxqc3). *)
 
 definition pat3_of :: "string list \<Rightarrow> pat_triple option" where
   "pat3_of fs = (if length fs = 3 then Some (mk_pt (fs ! 0, fs ! 1, fs ! 2)) else None)"

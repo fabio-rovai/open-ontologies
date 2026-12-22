@@ -50,6 +50,15 @@
      scm-dom2    c_dom_fwd, c_spo_fwd, c_dom_bwd
      scm-rng1    c_rng_fwd, c_sco_fwd, c_rng_bwd
      scm-rng2    c_rng_fwd, c_spo_fwd, c_rng_bwd
+     prp-fp      c_fp, both conjuncts: the pair, and SAMEAS IN IP
+     cls-maxqc3  c_maxqc3, both conjuncts likewise
+
+   The last two rows (21 December 2026, #505 and #506) are the only arms whose head
+   predicate is owl:sameAs and whose body has no owl:sameAs triple.  In every eq-* row a
+   premise is itself a true owl:sameAs triple, so I(owl:sameAs) is in IP by M5 before the
+   arm starts.  Here nothing in the body puts it there, and each of the two conditions
+   delivers it with the pair.  Neither arm consumes c_sameAs_fwd, c_type_IP or
+   c_onp_typ: the head needs no identity and no predicate other than owl:sameAs.
 
    Twelve arms (scm-eqc1 x2, scm-eqp1 x2, scm-svf1, scm-svf2, scm-avf1, scm-avf2,
    scm-dom1, scm-dom2, scm-rng1, scm-rng2) consume a BACKWARD half of RBS Table 5.8.
@@ -135,6 +144,40 @@ lemma D_spo_trans:
 
 lemma D_sameAs: "\<lbrakk>owl_rl_interp I; (a,b) \<in> IEXT I (IS I owl_sameAs)\<rbrakk> \<Longrightarrow> a = b"
   by (auto simp: owl_rl_interp_def c_sameAs_fwd_def)
+
+(* The two restricted consequences of 21 December 2026.  Each condition has TWO conjuncts
+   in its consequent, so each has two derived lemmas, and each lemma is a one-line
+   consequence of exactly that one condition.  The typing premises are written as the
+   membership in IEXT I (IS I rdf_type) that a body triple gives, as D_sym and D_trp do. *)
+lemma D_fp:
+  "\<lbrakk>owl_rl_interp I; (p, IS I owl_FunctionalProperty) \<in> IEXT I (IS I rdf_type);
+    (x,y1) \<in> IEXT I p; (x,y2) \<in> IEXT I p\<rbrakk>
+     \<Longrightarrow> (y1,y2) \<in> IEXT I (IS I owl_sameAs)"
+  by (simp add: owl_rl_interp_def c_fp_def ICEXT_def)
+lemma D_fp_IP:
+  "\<lbrakk>owl_rl_interp I; (p, IS I owl_FunctionalProperty) \<in> IEXT I (IS I rdf_type);
+    (x,y1) \<in> IEXT I p; (x,y2) \<in> IEXT I p\<rbrakk>
+     \<Longrightarrow> IS I owl_sameAs \<in> IP I"
+  by (simp add: owl_rl_interp_def c_fp_def ICEXT_def)
+
+lemma D_maxqc3:
+  "\<lbrakk>owl_rl_interp I; den I (Lit lit_one_nni) = Some n;
+    (z,n) \<in> IEXT I (IS I owl_maxQualifiedCardinality);
+    (z,p) \<in> IEXT I (IS I owl_onProperty); (z,c) \<in> IEXT I (IS I owl_onClass);
+    (u,z) \<in> IEXT I (IS I rdf_type);
+    (u,y1) \<in> IEXT I p; (y1,c) \<in> IEXT I (IS I rdf_type);
+    (u,y2) \<in> IEXT I p; (y2,c) \<in> IEXT I (IS I rdf_type)\<rbrakk>
+     \<Longrightarrow> (y1,y2) \<in> IEXT I (IS I owl_sameAs)"
+  by (simp add: owl_rl_interp_def c_maxqc3_def ICEXT_def)
+lemma D_maxqc3_IP:
+  "\<lbrakk>owl_rl_interp I; den I (Lit lit_one_nni) = Some n;
+    (z,n) \<in> IEXT I (IS I owl_maxQualifiedCardinality);
+    (z,p) \<in> IEXT I (IS I owl_onProperty); (z,c) \<in> IEXT I (IS I owl_onClass);
+    (u,z) \<in> IEXT I (IS I rdf_type);
+    (u,y1) \<in> IEXT I p; (y1,c) \<in> IEXT I (IS I rdf_type);
+    (u,y2) \<in> IEXT I p; (y2,c) \<in> IEXT I (IS I rdf_type)\<rbrakk>
+     \<Longrightarrow> IS I owl_sameAs \<in> IP I"
+  by (simp add: owl_rl_interp_def c_maxqc3_def ICEXT_def)
 
 lemma D_eqc_IC1: "\<lbrakk>owl_rl_interp I; (a,b) \<in> IEXT I (IS I owl_equivalentClass)\<rbrakk> \<Longrightarrow> a \<in> IC I"
   by (auto simp: owl_rl_interp_def c_eqc_fwd_def)
@@ -419,6 +462,56 @@ lemma s_scm_rng1: "owl_rl_interp I \<Longrightarrow> sat_rule I r_scm_rng1"
   by (auto simp: sat_rule_def r_scm_rng1_def PI_def dest: D_rng_mono1)
 lemma s_scm_rng2: "owl_rl_interp I \<Longrightarrow> sat_rule I r_scm_rng2"
   by (auto simp: sat_rule_def r_scm_rng2_def PI_def dest: D_rng_mono2)
+
+(* The two rows of 21 December 2026.  Written out instead of left to one auto, because
+   these are the arms the amendment to M12 exists for and a reader should be able to see
+   that the head is discharged from D_fp / D_fp_IP (resp. D_maxqc3 / D_maxqc3_IP) and
+   from nothing else: the body gives the memberships, the condition gives the pair and
+   the membership of I(owl:sameAs) in IP, and M5's truth clause asks for exactly those
+   two.  The denotations of ?y1 and ?y2 are defined because each occurs in a true body
+   triple. *)
+lemma s_prp_fp: "owl_rl_interp I \<Longrightarrow> sat_rule I r_prp_fp"
+  unfolding sat_rule_def
+proof (intro allI impI)
+  fix \<sigma> :: bnd
+  assume I: "owl_rl_interp I"
+    and body: "\<forall>u \<in> set (rbody r_prp_fp). sat I (apt \<sigma> u)"
+  from body obtain p x a b where
+      ty: "(p, IS I owl_FunctionalProperty) \<in> IEXT I (IS I rdf_type)"
+      and dp: "den I (\<sigma> ''p'') = Some p"
+      and da: "den I (\<sigma> ''y1'') = Some a" and db: "den I (\<sigma> ''y2'') = Some b"
+      and e1: "(x,a) \<in> IEXT I p" and e2: "(x,b) \<in> IEXT I p"
+    by (auto simp: r_prp_fp_def PI_def)
+  have "(a,b) \<in> IEXT I (IS I owl_sameAs)" by (rule D_fp[OF I ty e1 e2])
+  moreover have "IS I owl_sameAs \<in> IP I" by (rule D_fp_IP[OF I ty e1 e2])
+  ultimately show "sat I (apt \<sigma> (rhead r_prp_fp))"
+    using da db by (simp add: r_prp_fp_def PI_def)
+qed
+
+lemma s_cls_maxqc3: "owl_rl_interp I \<Longrightarrow> sat_rule I r_cls_maxqc3"
+  unfolding sat_rule_def
+proof (intro allI impI)
+  fix \<sigma> :: bnd
+  assume I: "owl_rl_interp I"
+    and body: "\<forall>u \<in> set (rbody r_cls_maxqc3). sat I (apt \<sigma> u)"
+  from body obtain z n p c u a b where
+      lit: "den I (Lit lit_one_nni) = Some n"
+      and mq: "(z,n) \<in> IEXT I (IS I owl_maxQualifiedCardinality)"
+      and op: "(z,p) \<in> IEXT I (IS I owl_onProperty)"
+      and oc: "(z,c) \<in> IEXT I (IS I owl_onClass)"
+      and tu: "(u,z) \<in> IEXT I (IS I rdf_type)"
+      and da: "den I (\<sigma> ''y1'') = Some a" and db: "den I (\<sigma> ''y2'') = Some b"
+      and e1: "(u,a) \<in> IEXT I p" and t1: "(a,c) \<in> IEXT I (IS I rdf_type)"
+      and e2: "(u,b) \<in> IEXT I p" and t2: "(b,c) \<in> IEXT I (IS I rdf_type)"
+    by (auto simp: r_cls_maxqc3_def PI_def PL_def)
+  have "(a,b) \<in> IEXT I (IS I owl_sameAs)"
+    by (rule D_maxqc3[OF I lit mq op oc tu e1 t1 e2 t2])
+  moreover have "IS I owl_sameAs \<in> IP I"
+    by (rule D_maxqc3_IP[OF I lit mq op oc tu e1 t1 e2 t2])
+  ultimately show "sat I (apt \<sigma> (rhead r_cls_maxqc3))"
+    using da db by (simp add: r_cls_maxqc3_def PI_def)
+qed
+
 section \<open>T2: every arm of the shipped table is sound\<close>
 
 theorem builtin_table_sound:
@@ -430,14 +523,15 @@ theorem builtin_table_sound:
       s_scm_eqc1a s_scm_eqc1b s_scm_eqp1a s_scm_eqp1b
       s_cls_svf1 s_cls_avf s_cls_hv1 s_cls_hv2
       s_scm_svf1 s_scm_svf2 s_scm_avf1 s_scm_avf2
-      s_scm_dom1 s_scm_dom2 s_scm_rng1 s_scm_rng2)
+      s_scm_dom1 s_scm_dom2 s_scm_rng1 s_scm_rng2
+      s_prp_fp s_cls_maxqc3)
 
 section \<open>T3: the absolute verdict\<close>
 
 (* The ONLY place in the development where the semantics of the vocabulary is consumed.
    Read the difference from T1 carefully: T1 concludes entails_under, which quantifies
    over interpretations satisfying the USER's rules and nothing else; T3 concludes
-   entails, which quantifies over interpretations satisfying the 26 conditions of
+   entails, which quantifies over interpretations satisfying the 28 conditions of
    owl_rl_interp.  T3 is available only because builtin_table_sound discharges every arm
    of THIS table against THOSE conditions. *)
 

@@ -40,7 +40,7 @@ two-element structure, so nobody reads the institution's `Entails` as
 
 A sixth refutes the other easy misreading. `OOCert.Entails`, the relation
 `certificate_sound` is about, is NOT entailment in `Rdf.rl`: it quantifies over
-strictly fewer interpretations, because `OOCert.Model` carries five conditions
+strictly fewer interpretations, because `OOCert.Model` carries six conditions
 read off the asserted graph that no signature can hold. The implication runs one
 way only and `the_checker_entails_more_than_the_institution` is the countermodel
 for the other.
@@ -329,7 +329,7 @@ theorem fol_does_not_entail_the_universal_closure : ¬ Fol.Entails [openP] close
 institution is an `OOCert.Entails`. The converse used to be recorded as "not
 proved and not claimed". It is now refuted.
 
-`OOCert.Model I G` carries five conditions — `int`, `int2`, `uni`, `oneOf`, `spo2` —
+`OOCert.Model I G` carries six conditions (`int`, `int2`, `uni`, `oneOf`, `spo2`, `key`)
 stated over `Chain G`, the RDF list read off the ASSERTED GRAPH. A condition
 relative to a graph is not a condition on a signature and not a sentence, so
 there is nowhere in an institution to put it, and `Rdf.rl.Mod` does not carry it.
@@ -339,8 +339,8 @@ the weaker relation.
 `cls-oo` is where the gap is visible. `Witness.lean` proves
 `an_enumerated_member_is_entailed`: the members of an `owl:oneOf` list are typed
 by the enumerated class, on schema alone. The Herbrand interpretation of those
-same premises satisfies every one of the twenty-three `Conditions` fields —
-vacuously, because the graph has no reserved predicate in it at all — and it does
+same premises satisfies every one of the twenty-five `Conditions` fields
+(vacuously, because the graph has no reserved predicate in it at all) and it does
 NOT type `a` as an `E`. So the same premises and the same conclusion come out
 `Entails` and not `Rdf.rl.EntailsL`.
 
@@ -382,6 +382,9 @@ theorem oo_premises_conditions : Conditions (herbrand ooPremises) where
   dom_sp := fun _ p2 c hd => absurd hd (not_mem_pred ooPremises V.domain (by decide) p2 c)
   rng_sc := fun p c1 _ hr => absurd hr (not_mem_pred ooPremises V.range (by decide) p c1)
   rng_sp := fun _ p2 c hr => absurd hr (not_mem_pred ooPremises V.range (by decide) p2 c)
+  fp := fun p hp => absurd hp (not_typed ooPremises V.functionalProperty (by decide) p)
+  maxqc3 := fun r _ _ h =>
+    absurd h (not_mem_pred ooPremises V.maxQualifiedCardinality (by decide) r V.one)
 
 /-- The predicates `ooPremises` and its `cls-oo` conclusion use. -/
 def sigOO : Rdf.Sig := [V.oneOf, V.first, V.rest, V.type]
@@ -412,7 +415,7 @@ theorem the_enumeration_is_not_rl_entailed : ¬ Rdf.rl.EntailsL ooSen ooGoal := 
 
 /-- **The gap, measured.** The checker's relation holds of this premise set and
 this conclusion; the institution's does not. `cls-oo` is what separates them, and
-the four graph-relative conditions of `OOCert.Model` are why. -/
+the six graph-relative conditions of `OOCert.Model` are why. -/
 theorem the_checker_entails_more_than_the_institution :
     Entails ooPremises ooGoal.1 ∧ ¬ Rdf.rl.EntailsL ooSen ooGoal :=
   ⟨an_enumerated_member_is_entailed, the_enumeration_is_not_rl_entailed⟩

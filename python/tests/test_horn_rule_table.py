@@ -65,14 +65,17 @@ EXPECTED_TABLE = [
     (28, "scm-dom2", 2),
     (29, "scm-rng1", 2),
     (30, "scm-rng2", 2),
+    (31, "prp-fp", 3),
+    (32, "cls-maxqc3", 8),
 ]
 
 
-def test_the_builtin_table_has_thirty_one_rows_in_this_order():
+def test_the_builtin_table_has_thirty_three_rows_in_this_order():
     """Twenty-seven until #454 added eq-trans, eq-rep-s, eq-rep-p and eq-rep-o,
-    after eq-sym."""
+    after eq-sym. Thirty-one until #505 and #506 added prp-fp and cls-maxqc3,
+    at the end."""
     table = builtin_rules()
-    assert len(table) == 31
+    assert len(table) == 33
     got = [(i, r.name, len(r.body)) for i, r in enumerate(table)]
     assert got == EXPECTED_TABLE
 

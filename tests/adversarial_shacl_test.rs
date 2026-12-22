@@ -717,6 +717,17 @@ fn the_report_cannot_tell_an_asserted_claim_from_a_laundered_one() {
 // functional-property clash is looked for, and the reasoner reports no
 // inconsistency: the merged cardinality is visible to SHACL and not to the
 // clash detector.
+//
+// 21 December 2026: `prp-fp` runs since #505, so the first clause above is no
+// longer true and the conclusion still is. `prp-fp` concludes an identity and
+// not `false`, which is why it was never on `CLASH_RULES_NOT_DETECTED`. This
+// graph does not declare `ex:lei` functional, so the rule has nothing to fire
+// on, and declaring it does not make the reasoner report anything either: the
+// two LEIs are literals, the identity between them has a literal subject, the
+// engine refuses to write it and counts it under `skipped_unserialisable`, and
+// no rule here says that two distinct literals differ (`dt-diff` is not
+// evaluated). The merged cardinality is visible to SHACL and not to the clash
+// detector, with or without the declaration.
 
 const NEITHER_DATA: &str = r#"
     ex:ent1 a ex:LegalEntity ; ex:lei "213800XJ1M4RSM3DQ21" .
@@ -739,11 +750,13 @@ fn owl_same_as_merges_a_cardinality_that_shacl_sees_after_reasoning() {
         "eq-rep-s carries each LEI across the identity; without it this test is the old \
          coverage statement again"
     );
-    assert!(!RULES_EVALUATED.iter().any(|(r, _)| *r == "prp-fp"), "prp-fp is still not run");
+    assert!(
+        RULES_EVALUATED.iter().any(|(r, _)| *r == "prp-fp"),
+        "prp-fp runs since #505; this said `is still not run` until then"
+    );
     assert!(
         !CLASH_RULES_NOT_DETECTED.iter().any(|(r, _)| *r == "prp-fp"),
-        "prp-fp is not even on the list of clash rules this engine knows it does not look for, \
-         which is the gap worth recording"
+        "prp-fp concludes an identity and not `false`, so it is not a clash rule"
     );
 
     // Materialised under owl-rl, each entity carries both LEIs, and SHACL over
@@ -754,9 +767,33 @@ fn owl_same_as_merges_a_cardinality_that_shacl_sees_after_reasoning() {
         run.get("inconsistency").is_none(),
         "no clash rule here sees a functional-property violation: {run}"
     );
+    assert!(
+        run.get("skipped_unserialisable").is_none(),
+        "`ex:lei` is not declared functional here, so prp-fp concluded nothing: {run}"
+    );
     let merged = report(&store, &format!("{PREFIXES}{S2_SHAPES}"));
     assert_eq!(merged["conforms"], serde_json::json!(false), "{merged}");
     assert_eq!(merged["violation_count"], serde_json::json!(2), "{merged}");
+
+    // Declared functional, the two LEIs of the merged entity are the two
+    // values `prp-fp` reads. Both are literals, so the identity it concludes
+    // has a literal subject in either direction: the engine refuses both and
+    // says how many, and there is still no inconsistency to report.
+    let declared = loaded(&format!(
+        "{PREFIXES}{NEITHER_DATA} ex:lei a owl:FunctionalProperty .\n"
+    ));
+    let run: serde_json::Value =
+        serde_json::from_str(&Reasoner::run(&declared, "owl-rl", true).unwrap()).unwrap();
+    assert!(
+        run.get("inconsistency").is_none(),
+        "two distinct literals under a functional property are not a clash this engine \
+         reports: {run}"
+    );
+    assert_eq!(
+        run["skipped_unserialisable"],
+        serde_json::json!(2),
+        "the identity between the two LEIs, once in each direction: {run}"
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

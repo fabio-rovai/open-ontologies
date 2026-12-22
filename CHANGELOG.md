@@ -10,8 +10,7 @@ All notable changes to Open Ontologies are documented here.
   `owl:propertyChainAxiom` is now evaluated at `owl-rl` and `owl-rl-ext`.
   Before this change, the reasoner did not evaluate `prp-spo2`: from
   `:t owl:propertyChainAxiom ( :r :s )`, `:a :r :b` and `:b :s :c` it
-  concluded nothing, and now it concludes `:a :t :c`. The rule table is now
-  34 of OWL 2 RL's 78 rules.
+  concluded nothing, and now it concludes `:a :t :c`.
 
   In the case of `prp-spo2`, the certificate cites the axiom triple, the list
   cells and the path, and `oo-cert` checks them. The axiom and its list are
@@ -19,6 +18,31 @@ All notable changes to Open Ontologies are documented here.
   concludes nothing. If the chain has an inverse property as a member, then
   it also concludes nothing (see #512). `onto_reason_incremental` hands a
   store that states a chain to the full reasoner.
+- **The reasoner now evaluates `prp-fp`, `prp-key` and `cls-maxqc3` (#503,
+  #505, #506).** The reasoner now evaluates three more OWL 2 RL rules:
+  `prp-fp` and `prp-key` at `owl-rl`, and `cls-maxqc3` at `owl-rl-ext`. These
+  rules all conclude `owl:sameAs`. The rule table is now 37 of OWL 2 RL's 78
+  rules.
+
+  A functional property with two values for one subject now makes the two
+  values the same. If the graph also says they are different, the reasoner
+  reports the clash and writes a refutation. Before, the reasoner reported
+  nothing and exited 0. In a restriction with a qualified maximum cardinality
+  of one, two fillers of one member are now the same. Two members of a class
+  that share a value for every property of its key are now the same.
+
+  No rule writes `x owl:sameAs x`. `cls-maxqc3` fires only on the literal
+  `"1"^^xsd:nonNegativeInteger`. A key is read from the asserted triples, and
+  an empty key does not conclude anything. A conclusion with a literal subject
+  is not written and is counted in `skipped_unserialisable`.
+
+  Lean proves the three rules sound, and Isabelle and Rocq prove `prp-fp` and
+  `cls-maxqc3`, the two that are rows of the built-in table. Each rule has one
+  condition: the pair it concludes is in `owl:sameAs`. Lean and Isabelle do
+  not assume that every element is `owl:sameAs` itself. Decision 0021 records
+  it. `onto_reason_incremental` hands a store that declares a functional
+  property, a key or a qualified maximum cardinality of one to the full
+  reasoner.
 - **The first community skill in `skills/community` is `evidence-receipts`
   (#500).** This skill was contributed by bayfitt. The purpose of this skill
   is to verify whether the verification receipts support an outcome for a
@@ -27,6 +51,12 @@ All notable changes to Open Ontologies are documented here.
   query to find the receipts that match the task and version. The results
   are then classified as verified, failed, conflict, or unverified. The
   source IDs of the receipts are also reported.
+
+### Changed
+
+- **The equality rules no longer conclude again an identity the closure
+  already holds.** A clique of 300 names took 24 seconds on a debug build
+  and now takes 2 seconds. The closure is the same.
 
 ### Security
 

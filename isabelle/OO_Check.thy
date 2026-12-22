@@ -152,7 +152,7 @@ section \<open>The built-in rule table\<close>
    between this formalisation and any other, and the rows themselves are not independent
    evidence.  What IS independent is which rows each side can JUSTIFY from the
    specification, and from which conditions -- that is OO_Builtin_Sound.
-   Re-dumped field by field before transcription: 31 rows, NF = 5 + 3n holds for all 31,
+   Re-dumped field by field before transcription: 33 rows, NF = 5 + 3n holds for all 33,
    and the row order is load-bearing because good.tsv cites index 4.
 
    DECISION M33 and C7, A FINDING RECORDED AND DELIBERATELY NOT ACTED ON.  The first six
@@ -337,6 +337,49 @@ definition r_scm_rng2 :: hrule where
                            (V ''p1'', PI rdfs_subPropertyOf, V ''p2'')],
                   rhead = (V ''p1'', PI rdfs_range, V ''c'') \<rparr>"
 
+(* ROWS 31 AND 32, 0-based as M23 (lines 32 and 33 of the fixture), issues #505 and #506.
+   prp-fp is OWL 2 RL Table 5 and cls-maxqc3 is OWL 2 RL Table 6, each in the W3C premise
+   order and with the W3C variable names, placed at the END of the table as in the
+   fixture, so no earlier index moves.  Both rules re-read in the raw HTML of the
+   Profiles Recommendation on 21 December 2026.
+
+   THREE THINGS ARE NEW FOR THE TABLE, AND NONE IS NEW FOR THE CHECKER.
+   1. Both rows CONCLUDE an owl:sameAs triple.  That is a matter for the semantics only:
+      see the amendment to DECISION M12 in OO_Semantics and c_fp, c_maxqc3 there.
+   2. cls-maxqc3 fixes a LITERAL: the object of its first body atom is the ground term
+      Lit lit_one_nni.  A pattern has always been V or Tm of ANY term (pat, in
+      OO_Format), so the rule language needs nothing new; PL below is PI for a literal.
+      The term is opaque and compared by spelling (M1 and its amendment).
+   3. cls-maxqc3 has EIGHT body atoms and SIX variables; the longest row before it had
+      five and five.  Nothing in this file has an arity: body_strict, premises_known and
+      body_lenient recurse over lists, binding_covers folds over rule_var_list, and the
+      parser's field count is 5 + 3n for the n the row itself declares (29 here).
+      r_cls_maxqc3_shape states the two numbers so that a transcription which drops an
+      atom or merges two variables fails here, by name, and not only in the comparison
+      against the fixture. *)
+definition PL :: "string \<Rightarrow> pat" where "PL l = Tm (Lit l)"
+
+definition r_prp_fp :: hrule where
+  "r_prp_fp = \<lparr> rname = ''prp-fp'',
+                rbody = [(V ''p'', PI rdf_type, PI owl_FunctionalProperty),
+                         (V ''x'', V ''p'', V ''y1''), (V ''x'', V ''p'', V ''y2'')],
+                rhead = (V ''y1'', PI owl_sameAs, V ''y2'') \<rparr>"
+definition r_cls_maxqc3 :: hrule where
+  "r_cls_maxqc3 = \<lparr> rname = ''cls-maxqc3'',
+                    rbody = [(V ''x'', PI owl_maxQualifiedCardinality, PL lit_one_nni),
+                             (V ''x'', PI owl_onProperty, V ''p''),
+                             (V ''x'', PI owl_onClass, V ''c''),
+                             (V ''u'', PI rdf_type, V ''x''),
+                             (V ''u'', V ''p'', V ''y1''), (V ''y1'', PI rdf_type, V ''c''),
+                             (V ''u'', V ''p'', V ''y2''), (V ''y2'', PI rdf_type, V ''c'')],
+                    rhead = (V ''y1'', PI owl_sameAs, V ''y2'') \<rparr>"
+
+lemma r_cls_maxqc3_shape:
+  "length (rbody r_cls_maxqc3) = 8"
+  "set (rule_var_list r_cls_maxqc3) = {''x'', ''p'', ''c'', ''u'', ''y1'', ''y2''}"
+  "length (rule_var_list r_cls_maxqc3) = 6"
+  by (simp_all add: r_cls_maxqc3_def rule_var_list_def PI_def PL_def insert_commute)
+
 definition builtin_table :: rtable where
   "builtin_table = [r_rdfs2, r_rdfs3, r_rdfs5, r_rdfs7, r_rdfs9, r_rdfs11,
                     r_prp_trp, r_prp_symp, r_prp_inv1, r_prp_inv2, r_eq_sym,
@@ -344,13 +387,20 @@ definition builtin_table :: rtable where
                     r_scm_eqc1a, r_scm_eqc1b, r_scm_eqp1a, r_scm_eqp1b,
                     r_cls_svf1, r_cls_avf, r_cls_hv1, r_cls_hv2,
                     r_scm_svf1, r_scm_svf2, r_scm_avf1, r_scm_avf2,
-                    r_scm_dom1, r_scm_dom2, r_scm_rng1, r_scm_rng2]"
+                    r_scm_dom1, r_scm_dom2, r_scm_rng1, r_scm_rng2,
+                    r_prp_fp, r_cls_maxqc3]"
 
-lemma builtin_table_length: "length builtin_table = 31"
+lemma builtin_table_length: "length builtin_table = 33"
   by (simp add: builtin_table_def)
 
 lemma builtin_index_4: "builtin_table ! 4 = r_rdfs9"
   by (simp add: builtin_table_def)
+
+(* The two rows of 21 December 2026 sit where the fixture has them, and a certificate
+   that cites index 31 or 32 cites these. *)
+lemma builtin_index_31_32:
+  "builtin_table ! 31 = r_prp_fp" "builtin_table ! 32 = r_cls_maxqc3"
+  by (simp_all add: builtin_table_def)
 
 section \<open>The verdict\<close>
 

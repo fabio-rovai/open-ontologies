@@ -59,6 +59,19 @@ here. The two coverage figures are reported apart and must never be added: 20 of
 the repository's own RDF, 31 of 31 once graphs written for the purpose are included. A
 rule covered only by its own fixture has been compared on one graph made to fire it and
 on no real ontology, which is a great deal better than zero and is not the same claim.
+
+21 DECEMBER 2026, TWO MORE ROWS. #505 and #506 added `prp-fp` and `cls-maxqc3`, so the
+table has 33 rows and the figures above are about its first 31. `prp-fp` needs no
+fixture: the bundle `benchmark/ontoaxiom` fires it. `cls-maxqc3` has no fixture either,
+because none can work here. The row matches the cardinality
+`"1"^^xsd:nonNegativeInteger` and nothing else, and the pyoxigraph store every case is
+parsed into hands that literal back as `"1"^^xsd:integer` (measured on 0.5.9, 0.5.12 and
+0.5.14). The Python engine reads the store, and the Rust engine reads the N-Triples
+dumped from it, so neither is ever shown the literal the row names and the rule fires
+on no document, written for the purpose or not. With the fixtures the table is covered
+on 32 of its 33 rows, and this file says nothing whatever about `cls-maxqc3`. The Rust
+engine keeps the datatype when it loads a document itself, and
+`tests/same_as_rules_test.rs` is where its own `cls-maxqc3` is tested.
 """
 
 import importlib.util
@@ -222,10 +235,12 @@ def test_the_slice_is_not_vacuous(slice_rows):
     fired = set()
     for r in rows:
         fired |= {k for k, v in r["by_rule"].items() if v}
-    # 20 and not 31: eleven rules fire in no document this repository ships, and the
+    # 20 and not 33: eleven rules fire in no document this repository ships, and the
     # slice is made of documents. The other eleven are covered by
     # `test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures`, from
     # graphs written for the purpose, and the two counts are never added together.
+    # `prp-fp` and `cls-maxqc3` joined on 21 December 2026 and are in neither count:
+    # see the note of that date at the top of this file.
     assert len(fired) >= 20, (
         f"only {len(fired)} of the 20 corpus-reachable rules fired: {sorted(fired)}"
     )
@@ -322,7 +337,7 @@ def test_the_coverage_fixtures_are_not_part_of_the_corpus():
     assert not leaked, f"coverage fixtures reached the corpus: {leaked}"
     assert module.coverage_cases(), (
         "no coverage fixtures were found at all. The eleven rules the corpus cannot reach "
-        "are then uncovered again and the headline is back to 20 of 31"
+        "are then uncovered again and the headline is back to what the corpus alone fires"
     )
 
 
@@ -344,7 +359,8 @@ def test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures(capsys):
     """Each fixture fires the rule its filename names, and only that rule, or only rules
     of its own family for the eq-* fixtures (see EQUALITY_FAMILY).
 
-    This is the whole of what moves the headline from 20 of 31 to 31 of 31, so it is
+    This is the whole of what moves the headline from the rows the corpus fires to
+    every row but `cls-maxqc3`'s (see the note of 21 December 2026 at the top), so it is
     checked rather than asserted: every fixture goes through both engines and the Lean
     checker like any other case, and the per-rule credit is read out of the run.
 

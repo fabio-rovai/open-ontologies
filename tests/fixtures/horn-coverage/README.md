@@ -9,9 +9,14 @@ them:
     prp-inv2  eq-sym  cls-avf  cls-hv1  cls-hv2  scm-svf2  scm-avf2
 
 #454 added four rows to the table, and they need a stated identity that no tracked
-document has, so they are silent too. The table has 31 rows and the corpus reaches 20:
+document has, so they are silent too. The table then had 31 rows and the corpus reached 20:
 
     eq-trans  eq-rep-s  eq-rep-p  eq-rep-o
+
+#505 and #506 added two more rows, so the table has 33. `prp-fp` doesn't need a file since
+the bundle `benchmark/ontoaxiom` fires it. `cls-maxqc3` doesn't have one either, since the
+Python store reads the literal back as an `xsd:integer`, so the rule can't fire through this
+tool.
 
 This directory holds one Turtle file per silent rule. Each is the smallest graph that
 makes exactly that rule fire — one derivation, credited to that rule, nothing else — and

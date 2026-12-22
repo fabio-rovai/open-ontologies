@@ -70,6 +70,15 @@ now denote elements of their own, and `r1`, `sy`, `tr` and `H1` are the property
 and restriction rows those five conditions read. `live_fires_every_field`
 exhibits a satisfied antecedent for each of the twenty-one.
 
+21 December 2026: `W3C` has twenty-three fields from this date. The two new
+ones, `fp_same` and `maxqc3_same`, conclude an `owl:sameAs` pair and have no
+instance in `live`. They fire in a second structure, `mergeI`, in the last
+section of this file before the pinned axioms, and the reason it is a second
+structure is given at `live_fires_every_field`. `W3CModel` gained one field on
+the same date, `key_same`, which reads a list and has no instance in `live` or
+in `mergeI`. It fires in a third structure, `keyI`, in the section after
+`mergeI`'s.
+
 The note that used to sit here said `same_fwd` "cannot be exercised
 non-trivially by ANY model", and as a statement about the extension being empty
 that is false. RBS Table 5.9 row 1 is an `iff` whose right-hand side is
@@ -722,6 +731,23 @@ theorem live_avf_typ : ∀ z c : LiveD, liveIext (liveι V.allValuesFrom) z c = 
 theorem live_onp_typ : ∀ z p : LiveD, liveIext (liveι V.onProperty) z p = true →
     liveIext .ty z (liveι V.Restriction) = true ∧ liveIP p := by decide
 
+/-- RBS Tables 5.13 and 5.6 composed with Table 5.9, the two rows of
+21 December 2026. `owl:FunctionalProperty`, `owl:maxQualifiedCardinality` and
+`owl:onClass` denote `other` here, so both hold for want of an instance, and that
+is said rather than left to be found: see the note at
+`live_fires_every_field`. The structure in which both fire is `mergeI`, at the
+end of this file. -/
+theorem live_fp_same : ∀ p : LiveD, liveIext .ty p (liveι V.functionalProperty) = true →
+    ∀ x y1 y2, liveIext p x y1 = true → liveIext p x y2 = true →
+      liveIext (liveι V.sameAs) y1 y2 = true := by decide
+
+theorem live_maxqc3_same : ∀ r p c : LiveD,
+    liveIext (liveι V.maxQualifiedCardinality) r (liveι V.one) = true →
+    liveIext (liveι V.onProperty) r p = true → liveIext (liveι V.onClass) r c = true →
+    ∀ u y1 y2, liveIext .ty u r = true → liveIext p u y1 = true → liveIext .ty y1 c = true →
+      liveIext p u y2 = true → liveIext .ty y2 c = true →
+      liveIext (liveι V.sameAs) y1 y2 = true := by decide
+
 /-- Every asserted triple of `avfPremises` holds. -/
 theorem live_facts : ∀ t ∈ avfPremises, liveIext (liveι t.p) (liveι t.s) (liveι t.o) = true := by
   decide
@@ -751,11 +777,13 @@ theorem live_w3c : W3C live liveIP where
   svf_typ := live_svf_typ
   avf_typ := live_avf_typ
   onp_typ := live_onp_typ
+  fp_same := live_fp_same
+  maxqc3_same := live_maxqc3_same
 
-/-- **A `W3CModel` of `avfPremises`.** The four list fields are vacuous
+/-- **A `W3CModel` of `avfPremises`.** The five list fields are vacuous
 because `avfPremises` carries no `owl:intersectionOf`, `owl:unionOf`,
-`owl:oneOf` or `owl:propertyChainAxiom` triple; the model says nothing about
-those rows and does not pretend to. -/
+`owl:oneOf`, `owl:propertyChainAxiom` or `owl:hasKey` triple; the model says
+nothing about those rows and does not pretend to. -/
 theorem live_is_a_w3c_model : W3CModel live liveIP avfPremises where
   conds := live_w3c
   facts := live_facts
@@ -765,6 +793,8 @@ theorem live_is_a_w3c_model : W3CModel live liveIP avfPremises where
   oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred avfPremises V.oneOf (by decide) c l)
   chain_fwd := fun p l _ hc =>
     absurd hc (not_mem_pred avfPremises V.propertyChainAxiom (by decide) p l)
+  key_same := fun p l _ hc =>
+    absurd hc (not_mem_pred avfPremises V.hasKey (by decide) p l)
 
 /-! ## Non-vacuity, compiled into the build
 
@@ -989,10 +1019,40 @@ What is true is narrower and is proved below rather than asserted:
 about every interpretation rather than about this one, which is why it is stated
 over an arbitrary `Interp`. The condition can be exercised, it is exercised here
 at thirty-five instances, and every one of them is a diagonal pair. That is the
-whole of the residual limitation, and it is one line rather than five. -/
+whole of the residual limitation, and it is one line rather than five.
+
+**Amended 21 December 2026: twenty-one of twenty-three.** `W3C` gained two
+fields on that date, `fp_same` and `maxqc3_same`, the rows behind `prp-fp` and
+`cls-maxqc3`. `live` has no functional property and no qualified maximum
+restriction: `owl:FunctionalProperty`, `owl:maxQualifiedCardinality` and
+`owl:onClass` fall through its denotation table to `other`, so both new fields
+hold here for want of an instance, which is the defect the paragraphs above
+describe. They are NOT left that way. `mergeI`, at the end of this file, is a
+second hand-built structure in which both fire, and
+`mergeI_fires_both_composite_rows` and `mergeI_exercises_both_arms` are the
+gates for those two fields that `live_fires_every_field` and
+`live_exercises_every_arm` are for the other twenty-one.
+
+`live` itself was not extended, and the reason is not the `decide` budget. What
+the two rows conclude is an identity, and a model in which that says anything
+has two TERMS denoting one element, which is a property of the denotation table
+and not of the extensions. `mergeI` is built around that, with a second
+denotation table for the weakened premises, and folding it into this carrier
+would have made neither easier to read.
+
+The same date added `key_same` to `W3CModel`, which is a field of the model of
+a GRAPH and not one of the twenty-three: `avfPremises` asserts no key, so it has
+no instance here either. `keyI`, after `mergeI`, is the structure in which it
+fires, and `keyI_fires_the_key_row` and `keyI_exercises_the_key_arm` are its
+gates. -/
 
 /-- **All twenty-one fields fire**, one satisfied antecedent each. Nothing in
 `W3C` holds here for want of anything to check.
+
+Amended 21 December 2026: that sentence was true of the twenty-one fields `W3C`
+had when it was written and is true of those twenty-one still. The two fields
+added on that date, `fp_same` and `maxqc3_same`, have no instance in `live`;
+`mergeI_fires_both_composite_rows` exhibits a satisfied antecedent for each.
 
 `sc_fwd`, `sp_fwd`, `dom_fwd`, `rng_fwd`, `eqc_fwd`, `eqp_fwd`, `same_fwd`,
 `inv_fwd`, `sym_fwd`, `trp_fwd`, `svf_eq`, `svf_typ`, `avf_eq`, `avf_typ`,
@@ -1071,6 +1131,14 @@ cannot be exercised at all; it is exercised here thirty-five times. -/
 theorem sameAs_has_no_off_diagonal_instance {I : Interp} (h : SameAsIsTheDiagonal I)
     {a b : I.D} (hne : a ≠ b) : ¬ I.iext (I.ι V.sameAs) a b :=
   fun hab => hne ((h a b).mp hab)
+
+/-- The whole cell contains its right-to-left half, which is the hypothesis
+`W3C.lean`'s `fp_of_cells` and `maxqc3_of_cells` take. So a structure meeting
+the cell in both directions gets its composite rows by those two theorems, and
+`mergeI` below does exactly that. -/
+theorem sameAsBackward_of_diagonal {I : Interp} (h : SameAsIsTheDiagonal I) :
+    SameAsBackward I :=
+  fun a b hab => (h a b).mpr hab
 
 theorem live_sameAs_is_the_diagonal_raw :
     ∀ a b : LiveD, liveIext (liveι V.sameAs) a b = true ↔ a = b := by decide
@@ -1215,6 +1283,8 @@ theorem saturated_meets_the_w3c_conditions : W3C saturated (fun _ => True) where
   svf_typ := fun _ _ _ => ⟨trivial, trivial⟩
   avf_typ := fun _ _ _ => ⟨trivial, trivial⟩
   onp_typ := fun _ _ _ => ⟨trivial, trivial⟩
+  fp_same := by intros; trivial
+  maxqc3_same := by intros; trivial
 
 /-- A one-triple graph enumerating nothing: `E owl:oneOf rdf:nil`. -/
 def emptyOneOfG : List Triple := [⟨"<e:E>", V.oneOf, V.nil⟩]
@@ -1275,7 +1345,10 @@ theorem empty_herbrand_is_a_w3c_model : W3CModel (herbrand []) (fun _ => False) 
       restr_IC := fun x hx => absurd hx (not_typed [] V.Restriction (by simp) x)
       svf_typ := fun z c h => absurd h (not_mem_pred [] V.someValuesFrom (by simp) z c)
       avf_typ := fun z c h => absurd h (not_mem_pred [] V.allValuesFrom (by simp) z c)
-      onp_typ := fun z p h => absurd h (not_mem_pred [] V.onProperty (by simp) z p) }
+      onp_typ := fun z p h => absurd h (not_mem_pred [] V.onProperty (by simp) z p)
+      fp_same := fun p h => absurd h (not_typed [] V.functionalProperty (by simp) p)
+      maxqc3_same := fun r _ _ h =>
+        absurd h (not_mem_pred [] V.maxQualifiedCardinality (by simp) r V.one) }
   facts := by intro t ht; simp at ht
   int_eq := by intro c l _ hc; exact absurd hc (not_mem_pred [] V.intersectionOf (by simp) c l)
   uni_eq := by intro c l _ hc; exact absurd hc (not_mem_pred [] V.unionOf (by simp) c l)
@@ -1283,6 +1356,9 @@ theorem empty_herbrand_is_a_w3c_model : W3CModel (herbrand []) (fun _ => False) 
   chain_fwd := by
     intro p l _ hc
     exact absurd hc (not_mem_pred [] V.propertyChainAxiom (by simp) p l)
+  key_same := by
+    intro p l _ hc
+    exact absurd hc (not_mem_pred [] V.hasKey (by simp) p l)
 
 /-- **`W3CEntails` is not trivial**, so `certificate_w3c_sound` is not a theorem
 about a relation that holds of everything. This is obligation (2) of
@@ -1299,6 +1375,24 @@ theorem not_everything_is_w3c_entailed :
   intro h
   have hs := h (herbrand []) (fun _ => False) empty_herbrand_is_a_w3c_model
   simp at hs
+
+/-- **The specification-strength conditions do not make `owl:sameAs` reflexive.**
+There is a `W3CModel` whose `owl:sameAs` extension is EMPTY, so RBS Table 5.9's
+right-to-left half, `a₁ = a₂` implies `( a₁ , a₂ ) ∈ IEXT(I(owl:sameAs))`, is not
+a consequence of `W3C` or of `W3CModel`.
+
+This is the theorem that guards the decision recorded at `W3C.same_fwd`. The
+three composite rows added on 21 December 2026 (`W3C.fp_same`,
+`W3C.maxqc3_same` and `W3CModel.key_same`) each carry that half at the one pair
+their own cell has proved equal, and nothing carries it at every pair. A later
+edit that strengthened any of the three, or `same_fwd`, to the whole cell would
+make the empty graph's Herbrand interpretation stop being a model and this
+would stop compiling. -/
+theorem the_w3c_conditions_do_not_make_sameAs_reflexive :
+    ∃ (I : Interp) (IP : I.D → Prop) (G : List Triple),
+      W3CModel I IP G ∧ ∀ a b : I.D, ¬ I.iext (I.ι V.sameAs) a b :=
+  ⟨herbrand [], fun _ => False, [], empty_herbrand_is_a_w3c_model,
+    fun a b h => absurd h (not_mem_pred [] V.sameAs (by simp) a b)⟩
 
 
 /-! ## Two more non-entailments here, a third in `Mixed.lean`, on the interpretations they already had
@@ -1335,6 +1429,14 @@ the list called it open. The rest needed a finite structure each, and have one.
 | `feed_is_not_refuted` | on `refI false`, built for it: `feed_is_not_w3c_refuted`, in `RefuteWitness.lean` |
 | `and_the_old_verdict_does_not_notice` | on `refI true`, built for it: `the_old_verdict_does_not_notice_over_w3c`, in `RefuteWitness.lean` |
 | `not_unsat_of_joint_model` | by unfolding: `not_w3cUnsat_of_joint_w3c_model`, in `RefuteWitness.lean` |
+| `without_the_functional_typing_the_values_are_not_identified` | on `mergeI true`, built for it: `without_the_functional_typing_the_values_are_not_w3c_identified`, in the last section of this file |
+| `an_unqualified_filler_is_not_identified` | on `mergeI true` again: `an_unqualified_filler_is_not_w3c_identified` |
+| `two_members_agreeing_on_one_key_property_are_not_identified` | on `keyI true`, built for it: `two_members_agreeing_on_one_key_property_are_not_w3c_identified`, in the section after `mergeI`'s |
+
+The last three rows were added on 21 December 2026 with the three rules that
+conclude `owl:sameAs`. "Seven" in the heading of the `svfI` section below counts
+the transfers that existed when it was written, and "the three at the bottom" in
+the next paragraph are the three rows above these.
 
 The three at the bottom of that table used to read "no", with the field that
 fails pinned as a checked theorem. Those theorems said the HERBRAND witness is
@@ -1388,7 +1490,10 @@ theorem oo_witness_is_a_w3c_model :
       restr_IC := fun x h => absurd h (not_typed ooWitness V.Restriction (by decide) x)
       svf_typ := fun z c h => absurd h (not_mem_pred ooWitness V.someValuesFrom (by decide) z c)
       avf_typ := fun z c h => absurd h (not_mem_pred ooWitness V.allValuesFrom (by decide) z c)
-      onp_typ := fun z p h => absurd h (not_mem_pred ooWitness V.onProperty (by decide) z p) }
+      onp_typ := fun z p h => absurd h (not_mem_pred ooWitness V.onProperty (by decide) z p)
+      fp_same := fun p h => absurd h (not_typed ooWitness V.functionalProperty (by decide) p)
+      maxqc3_same := fun r _ _ h =>
+        absurd h (not_mem_pred ooWitness V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun t ht => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ht)
   int_eq := fun c l _ hc => absurd hc (not_mem_pred ooPremises V.intersectionOf (by decide) c l)
   uni_eq := fun c l _ hc => absurd hc (not_mem_pred ooPremises V.unionOf (by decide) c l)
@@ -1411,6 +1516,8 @@ theorem oo_witness_is_a_w3c_model :
         · cases hm
   chain_fwd := fun p l _ hc =>
     absurd hc (not_mem_pred ooPremises V.propertyChainAxiom (by decide) p l)
+  key_same := fun p l _ hc =>
+    absurd hc (not_mem_pred ooPremises V.hasKey (by decide) p l)
 
 /-- **`cls-oo` stops at the members, over the `W3CModel` class.** The same
 statement as `an_unlisted_individual_is_not_entailed` with `W3CEntails` for
@@ -1459,7 +1566,10 @@ theorem int_witness_is_a_w3c_model :
       restr_IC := fun x h => absurd h (not_typed intWitness V.Restriction (by decide) x)
       svf_typ := fun z c h => absurd h (not_mem_pred intWitness V.someValuesFrom (by decide) z c)
       avf_typ := fun z c h => absurd h (not_mem_pred intWitness V.allValuesFrom (by decide) z c)
-      onp_typ := fun z p h => absurd h (not_mem_pred intWitness V.onProperty (by decide) z p) }
+      onp_typ := fun z p h => absurd h (not_mem_pred intWitness V.onProperty (by decide) z p)
+      fp_same := fun p h => absurd h (not_typed intWitness V.functionalProperty (by decide) p)
+      maxqc3_same := fun r _ _ h =>
+        absurd h (not_mem_pred intWitness V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun t ht => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ht)
   int_eq := by
     intro c l ms hc hchain x
@@ -1480,6 +1590,8 @@ theorem int_witness_is_a_w3c_model :
   oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred intPremises V.oneOf (by decide) c l)
   chain_fwd := fun p l _ hc =>
     absurd hc (not_mem_pred intPremises V.propertyChainAxiom (by decide) p l)
+  key_same := fun p l _ hc =>
+    absurd hc (not_mem_pred intPremises V.hasKey (by decide) p l)
 
 /-- **`cls-int1` still needs every member, over the `W3CModel` class.**
 The same statement as `membership_in_one_member_does_not_give_the_intersection`
@@ -1538,7 +1650,10 @@ theorem spo_without_axiom_is_a_w3c_model :
       avf_typ := fun z c h =>
         absurd h (not_mem_pred spoWithoutAxiom V.allValuesFrom (by decide) z c)
       onp_typ := fun z p h =>
-        absurd h (not_mem_pred spoWithoutAxiom V.onProperty (by decide) z p) }
+        absurd h (not_mem_pred spoWithoutAxiom V.onProperty (by decide) z p)
+      fp_same := fun p h => absurd h (not_typed spoWithoutAxiom V.functionalProperty (by decide) p)
+      maxqc3_same := fun r _ _ h =>
+        absurd h (not_mem_pred spoWithoutAxiom V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun _ ht => ht
   int_eq := fun c l _ hc =>
     absurd hc (not_mem_pred spoWithoutAxiom V.intersectionOf (by decide) c l)
@@ -1548,6 +1663,8 @@ theorem spo_without_axiom_is_a_w3c_model :
     absurd hc (not_mem_pred spoWithoutAxiom V.oneOf (by decide) c l)
   chain_fwd := fun p l _ hc =>
     absurd hc (not_mem_pred spoWithoutAxiom V.propertyChainAxiom (by decide) p l)
+  key_same := fun p l _ hc =>
+    absurd hc (not_mem_pred spoWithoutAxiom V.hasKey (by decide) p l)
 
 /-- **The conclusion of `prp-spo2` is owed to the axiom, over the `W3CModel`
 class.** The same statement as `without_the_chain_axiom_the_pair_is_not_entailed`
@@ -1593,13 +1710,18 @@ theorem spo_witness_is_a_w3c_model :
       avf_typ := fun z c h =>
         absurd h (not_mem_pred spoWitness V.allValuesFrom (by decide) z c)
       onp_typ := fun z p h =>
-        absurd h (not_mem_pred spoWitness V.onProperty (by decide) z p) }
+        absurd h (not_mem_pred spoWitness V.onProperty (by decide) z p)
+      fp_same := fun p h => absurd h (not_typed spoWitness V.functionalProperty (by decide) p)
+      maxqc3_same := fun r _ _ h =>
+        absurd h (not_mem_pred spoWitness V.maxQualifiedCardinality (by decide) r V.one) }
   facts := fun t ht => List.mem_cons_of_mem _ ht
   int_eq := fun c l _ hc =>
     absurd hc (not_mem_pred spoPremises V.intersectionOf (by decide) c l)
   uni_eq := fun c l _ hc => absurd hc (not_mem_pred spoPremises V.unionOf (by decide) c l)
   oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred spoPremises V.oneOf (by decide) c l)
   chain_fwd := spo_witness_chain
+  key_same := fun c l _ hc =>
+    absurd hc (not_mem_pred spoPremises V.hasKey (by decide) c l)
 
 /-- **`prp-spo2` still needs every link, over the `W3CModel` class.** The same
 statement as `one_link_of_the_chain_is_not_the_chain` with `W3CEntails` for
@@ -1890,6 +2012,20 @@ theorem svf_avf_typ : ∀ z c : SvfD, svfIext (svfι V.allValuesFrom) z c = true
 theorem svf_onp_typ : ∀ z p : SvfD, svfIext (svfι V.onProperty) z p = true →
     svfIext .ty z (svfι V.Restriction) = true ∧ svfIP p := by decide
 
+/-- The two composite rows of 21 December 2026, which hold here for want of an
+instance: `owl:FunctionalProperty`, `owl:maxQualifiedCardinality` and
+`owl:onClass` denote the junk element. `mergeI` is where they fire. -/
+theorem svf_fp_same : ∀ p : SvfD, svfIext .ty p (svfι V.functionalProperty) = true →
+    ∀ x y1 y2, svfIext p x y1 = true → svfIext p x y2 = true →
+      svfIext (svfι V.sameAs) y1 y2 = true := by decide
+
+theorem svf_maxqc3_same : ∀ r p c : SvfD,
+    svfIext (svfι V.maxQualifiedCardinality) r (svfι V.one) = true →
+    svfIext (svfι V.onProperty) r p = true → svfIext (svfι V.onClass) r c = true →
+    ∀ u y1 y2, svfIext .ty u r = true → svfIext p u y1 = true → svfIext .ty y1 c = true →
+      svfIext p u y2 = true → svfIext .ty y2 c = true →
+      svfIext (svfι V.sameAs) y1 y2 = true := by decide
+
 /-- Every asserted triple of `svfPremises` holds. -/
 theorem svf_facts :
     ∀ t ∈ svfPremises, svfIext (svfι t.p) (svfι t.s) (svfι t.o) = true := by decide
@@ -1916,10 +2052,12 @@ theorem svf_meets_the_w3c_conditions : W3C svfI svfIP where
   svf_typ := svf_svf_typ
   avf_typ := svf_avf_typ
   onp_typ := svf_onp_typ
+  fp_same := svf_fp_same
+  maxqc3_same := svf_maxqc3_same
 
-/-- **A `W3CModel` of `svfPremises`.** The four list fields are vacuous because
-`svfPremises` carries no `owl:intersectionOf`, `owl:unionOf`, `owl:oneOf` or
-`owl:propertyChainAxiom` triple. -/
+/-- **A `W3CModel` of `svfPremises`.** The five list fields are vacuous because
+`svfPremises` carries no `owl:intersectionOf`, `owl:unionOf`, `owl:oneOf`,
+`owl:propertyChainAxiom` or `owl:hasKey` triple. -/
 theorem svfI_is_a_w3c_model : W3CModel svfI svfIP svfPremises where
   conds := svf_meets_the_w3c_conditions
   facts := svf_facts
@@ -1929,6 +2067,8 @@ theorem svfI_is_a_w3c_model : W3CModel svfI svfIP svfPremises where
   oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred svfPremises V.oneOf (by decide) c l)
   chain_fwd := fun p l _ hc =>
     absurd hc (not_mem_pred svfPremises V.propertyChainAxiom (by decide) p l)
+  key_same := fun p l _ hc =>
+    absurd hc (not_mem_pred svfPremises V.hasKey (by decide) p l)
 
 theorem svfI_is_live_raw :
     (svfIext .ty .ex_x .cR = true ∧ svfIext .ty .ex_y .cD = true) ∧
@@ -1970,6 +2110,1162 @@ pins, and it is strictly stronger than the Herbrand result it stands beside. -/
 theorem the_old_svf_derivation_is_not_w3c_entailed :
     ¬ W3CEntails svfPremises ⟨tx, V.type, tC⟩ := fun h =>
   absurd (h svfI svfIP svfI_is_a_w3c_model) svfI_refutes_the_conclusion
+
+/-! ## The two rows that conclude `owl:sameAs`, on a model in which they fire
+
+`W3C.fp_same` and `W3C.maxqc3_same` (21 December 2026) hold in `live`, in `svfI`
+and in every Herbrand `W3CModel` above for want of an instance: none of those
+structures has a functional property or a qualified maximum restriction. Left
+there, the two rows and the arms that rest on them (`prp-fp`, `cls-maxqc3`)
+would be exactly the kind of vacuous field the second rebuild of `live` was
+made to remove. This section is the structure in which they fire.
+
+It cannot be a Herbrand interpretation, and `Witness.lean` proves that rather
+than remarking on it (`no_herbrand_interpretation_models_the_fp_premises`): the
+premises of either rule, written with two terms for the two values, entail an
+identity between those terms, and a Herbrand term denotes itself. So `mergeI` is
+a hand-built finite structure in which `y1` and `y2` denote ONE element, and
+`w1` and `w2` another.
+
+One carrier serves four graphs, by the device `RefuteWitness.lean`'s `refI`
+uses. `mergeI false` is the model of `fpPremises` and of `mqPremises`: the two
+names of each pair are merged. `mergeI true` is the model of
+`fpWithoutTyping` and of `mqWithoutSecondTyping`, the same premises with one
+triple removed each: there `y2` denotes a second element `yb`, `w2` denotes a
+second element `wb`, and the two conclusions are false. The rows that differ are
+exactly the two the removed triples speak about: `f` is in
+`ICEXT(owl:FunctionalProperty)` only when merged, and `(x, yb)` is in `IEXT(f)`
+only when apart.
+
+## What is chosen, and what the tables then force
+
+* `IEXT(f) = {(x, y)}` when merged, `{(x, y), (x, yb)}` when apart.
+* `IEXT(g) = {(u, w), (u, wb)}` in both. `u` has TWO `g`-successors and only
+  `w` is in `ICEXT(C)`, so the restriction counts one filler and the
+  qualification is doing work: an unqualified maximum of one would fail at `u`.
+* `ICEXT(R) = {u}`, `ICEXT(C) = {w}`, and `R` carries
+  `owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger`, `owl:onProperty g`
+  and `owl:onClass C`.
+* `IEXT(owl:sameAs)` is the WHOLE diagonal, in both. That is the extension RBS
+  Table 5.9 gives it, and it is the point of building the countermodel this way:
+  the two non-entailments below are not owed to a thin `owl:sameAs` extension.
+  The universe-wide converse `W3C` declines to assume holds here, and the
+  weakened premises still do not give the identity.
+* `ICEXT(owl:FunctionalProperty)` is every member of `IP` whose extension is
+  functional, which is RBS Table 5.13's row read as the `iff` it is:
+  `owl:sameAs`, `owl:maxQualifiedCardinality`, `owl:onProperty`, `owl:onClass`,
+  `rdfs:subClassOf` and `rdfs:domain` in both, and `f` when merged. When apart
+  `f` has two values and is NOT in it, so the model does not merely omit the
+  typing, it could not carry it. `rdf:type`, `g` and `rdfs:subPropertyOf` each
+  have a subject with two values and are out in both.
+  `mergeI_meets_table_5_13_in_both_directions` is that sentence as a theorem.
+* `onp_typ` and `restr_IC` then force `R` into `ICEXT(owl:Restriction)` and into
+  `IC`. `C` is in `IC` as well, which is what RBS Table 5.3's `owl:onClass` row
+  asks of it (`⊆ ICEXT(I(owl:Restriction)) × IC`) and no field of `W3C` does.
+* The four `rdfs:*` tables are the fixpoint Table 5.8's two directions force.
+  `IEXT(rdfs:subClassOf) = {(R, R), (C, C)}`. `IEXT(rdfs:domain) = {(g, R)}`,
+  because every subject of `g` is `u`. `IEXT(rdfs:range)` is EMPTY, because the
+  objects of `g` are `w` and `wb` and no class holds both, so `rdfs:range`
+  denotes the junk element and stays out of `IP`, for the reason given at
+  `refIsIP`. `IEXT(rdfs:subPropertyOf)` is the diagonal on `IP` and ONE more
+  pair, `(rdfs:subClassOf, owl:sameAs)`: the subclass table is a set of
+  reflexive pairs and so lies inside the diagonal. That pair is forced and is
+  the off-diagonal instance `sameAs_diagonal_needs_an_off_diagonal_subproperty`
+  says any such model must have.
+
+## Where it stops short of the specification
+
+`W3C` states the composite of each cell with Table 5.9 and not the cell, and
+this model is checked against `W3C`. Three departures, each deliberate.
+
+* `ICEXT(R)` is `{u}`. Table 5.6's qualified maximum row is an EQUALITY,
+  `ICEXT(z) = { x | #{ y | ( x , y ) ∈ IEXT(p) and y ∈ ICEXT(c) } ≤ n }`, and
+  every other element of this carrier has no `g`-successor in `C` at all, so the
+  full cell would make `ICEXT(R)` the whole carrier. The model meets the `⊆`
+  half (`mergeI_meets_the_cells`) and not the `⊇` half. Meeting both is a
+  different fixpoint, with `R` above every class and `rdfs:domain` and
+  `rdfs:range` total on `IP`; nothing here needs it and the smaller extension
+  keeps the restriction a proper class.
+* `owl:FunctionalProperty` and `owl:Restriction` are kept out of `IC`, where RBS
+  Table 5.2's second column puts them. The same departure `live` makes for
+  `owl:Restriction`, for the same reason: `sc_bwd` would raise obligations about
+  them that no rule reads.
+* The literal `"1"^^xsd:nonNegativeInteger` denotes an element `one` that is a
+  number in name only. There is no datatype value space in this development, so
+  "at most `n`" with `n` the number one is the reading `Conditions.maxqc3`
+  argues in a comment and nothing checks.
+
+As with `live`, this is a `W3CModel` and NOT a conforming OWL 2 RDF-Based
+interpretation: `owl:Thing`, `rdf:Property`, `rdfs:Resource` and the axiomatic
+triples are absent. The non-entailments below are about the `W3CModel` class and
+about nothing larger. -/
+
+/-- The twenty-three elements. Six individuals, two classes, two properties,
+twelve vocabulary denotations that have to be told apart, and one junk
+element. -/
+inductive MergeD where
+  /-- `x`, the subject of both `f` triples. -/
+  | ex_x
+  /-- What `y1` denotes, and what `y2` denotes too when merged. -/
+  | ex_y
+  /-- What `y2` denotes when apart. A second `f`-value of `x` there, and in no
+  extension but the diagonal when merged. -/
+  | ex_yb
+  /-- `u`, the member of the restriction. -/
+  | ex_u
+  /-- What `w1` denotes, and `w2` too when merged. The one `g`-successor of `u`
+  in `ICEXT(C)`. -/
+  | ex_w
+  /-- A second `g`-successor of `u`, OUTSIDE `ICEXT(C)`, in both models. What
+  `w2` denotes when apart. -/
+  | ex_wb
+  /-- `R`, the restriction "at most one `g`-successor in `C`". -/
+  | cR
+  /-- `C`, the class the restriction is qualified by. -/
+  | cC
+  /-- `f`, functional when merged and two-valued when apart. -/
+  | pF
+  /-- `g`, the property the restriction is on. Never functional: `u` has two
+  `g`-successors. -/
+  | pG
+  /-- `rdf:type`. -/
+  | ty
+  /-- `owl:sameAs`, carrying the whole diagonal. -/
+  | sa
+  /-- `owl:FunctionalProperty`. -/
+  | fpc
+  /-- `owl:maxQualifiedCardinality`. -/
+  | mq
+  /-- The literal `"1"^^xsd:nonNegativeInteger`. -/
+  | one
+  /-- `owl:onProperty`. -/
+  | op
+  /-- `owl:onClass`. -/
+  | oc
+  /-- `owl:Restriction`. -/
+  | restr
+  /-- `rdfs:Class`. -/
+  | cls
+  /-- `rdfs:subClassOf`. -/
+  | sco
+  /-- `rdfs:subPropertyOf`. -/
+  | spo
+  /-- `rdfs:domain`. -/
+  | dm
+  /-- Every other IRI, `rdfs:range` included. Both extensions empty. -/
+  | other
+deriving DecidableEq, Repr
+
+namespace MergeD
+
+/-- The carrier as a list, so quantification over it is decidable without
+Mathlib. -/
+def all : List MergeD :=
+  [ex_x, ex_y, ex_yb, ex_u, ex_w, ex_wb, cR, cC, pF, pG, ty, sa, fpc, mq, one, op, oc, restr, cls,
+   sco, spo, dm, other]
+
+theorem mem_all (v : MergeD) : v ∈ all := by cases v <;> decide
+
+instance decForall (p : MergeD → Prop) [DecidablePred p] : Decidable (∀ v, p v) :=
+  decidable_of_iff (∀ v ∈ all, p v) ⟨fun h v => h v (mem_all v), fun h v _ => h v⟩
+
+instance decExists (p : MergeD → Prop) [DecidablePred p] : Decidable (∃ v, p v) :=
+  decidable_of_iff (∃ v ∈ all, p v)
+    ⟨fun ⟨v, _, h⟩ => ⟨v, h⟩, fun ⟨v, h⟩ => ⟨v, mem_all v, h⟩⟩
+
+end MergeD
+
+/-- The denotations, at either row. The only two entries that read the row are
+the second name of each pair: merged, `y2` denotes what `y1` does and `w2` what
+`w1` does; apart, each denotes an element of its own. Everything absent denotes
+`other`. -/
+def mergeTable (apart : Bool) : List (Term × MergeD) :=
+  [ (V.type, .ty), (V.sameAs, .sa), (V.functionalProperty, .fpc),
+    (V.maxQualifiedCardinality, .mq), (V.one, .one), (V.onProperty, .op),
+    (V.onClass, .oc), (V.Restriction, .restr), (V.Class, .cls),
+    (V.subClassOf, .sco), (V.subPropertyOf, .spo), (V.domain, .dm),
+    (fpF, .pF), (fpX, .ex_x), (fpY1, .ex_y), (fpY2, if apart then .ex_yb else .ex_y),
+    (mqR, .cR), (mqP, .pG), (mqC, .cC), (mqU, .ex_u), (mqW1, .ex_w),
+    (mqW2, if apart then .ex_wb else .ex_w) ]
+
+/-- Terms denote their table entry, or `other`. -/
+def mergeι (apart : Bool) (t : Term) : MergeD :=
+  (List.lookup t (mergeTable apart)).getD .other
+
+/-- `IP`: the ten elements that carry pairs, so the structure is bridge-coherent
+at either row. `owl:sameAs`, `owl:onProperty`, `owl:maxQualifiedCardinality` and
+`owl:onClass` are in `IP` in every conforming interpretation by RBS Table 5.3,
+whose `I(E)` column reads "∈ IP" for all four. -/
+def mergeIsIP : MergeD → Bool
+  | .ty | .pF | .pG | .sa | .mq | .op | .oc | .sco | .spo | .dm => true
+  | _ => false
+
+/-- The extensions, parameterised by whether the two names of each pair are kept
+apart. `false` is the model of the two premise graphs and `true` the model of
+the two weakened ones. -/
+def mergeIext (apart : Bool) : MergeD → MergeD → MergeD → Bool
+  -- ICEXT(owl:FunctionalProperty): the members of IP with a functional extension,
+  -- Table 5.13's row in both directions. `f` is one of them only when merged.
+  | .ty, .pF, .fpc => !apart
+  | .ty, .sa, .fpc | .ty, .mq, .fpc | .ty, .op, .fpc | .ty, .oc, .fpc
+  | .ty, .sco, .fpc | .ty, .dm, .fpc => true
+  -- ICEXT(R) = {u} and ICEXT(C) = {w}.
+  | .ty, .ex_u, .cR => true
+  | .ty, .ex_w, .cC => true
+  -- ICEXT(owl:Restriction) = {R}, and IC = {R, C}.
+  | .ty, .cR, .restr => true
+  | .ty, .cR, .cls | .ty, .cC, .cls => true
+  | .ty, _, _ => false
+  -- The one row of `f` that differs.
+  | .pF, .ex_x, .ex_y => true
+  | .pF, .ex_x, .ex_yb => apart
+  | .pF, _, _ => false
+  -- `u` has two `g`-successors, one inside `C` and one outside.
+  | .pG, .ex_u, .ex_w | .pG, .ex_u, .ex_wb => true
+  | .pG, _, _ => false
+  -- RBS Table 5.9 row 1, both directions.
+  | .sa, a, b => a == b
+  -- The three triples of the restriction.
+  | .mq, .cR, .one => true
+  | .mq, _, _ => false
+  | .op, .cR, .pG => true
+  | .op, _, _ => false
+  | .oc, .cR, .cC => true
+  | .oc, _, _ => false
+  -- IEXT(rdfs:subClassOf): the pairs of IC whose extensions nest. {u} and {w}
+  -- do not, so it is the two reflexive pairs.
+  | .sco, .cR, .cR | .sco, .cC, .cC => true
+  | .sco, _, _ => false
+  -- IEXT(rdfs:subPropertyOf): the diagonal on IP, and the one forced
+  -- off-diagonal pair, because the subclass table lies inside the diagonal.
+  | .spo, .sco, .sa => true
+  | .spo, a, b => a == b && mergeIsIP a
+  -- IEXT(rdfs:domain): every subject of `g` is `u`, and ICEXT(R) = {u}.
+  | .dm, .pG, .cR => true
+  | .dm, _, _ => false
+  -- Everything else, `other` included, is empty.
+  | _, _, _ => false
+
+/-- The interpretation, at either row. -/
+def mergeI (apart : Bool) : Interp where
+  D := MergeD
+  ι := mergeι apart
+  iext := fun p a b => mergeIext apart p a b = true
+
+/-- `IP` as a predicate. -/
+def mergeIP (v : MergeD) : Prop := mergeIsIP v = true
+
+instance : DecidablePred mergeIP := fun v => decidable_of_iff (mergeIsIP v = true) Iff.rfl
+
+/-! Each condition is checked for BOTH rows at once, by quantifying over the
+Boolean, as for `refI`. -/
+
+theorem merge_sc_fwd : ∀ (h : Bool) (a b : MergeD), mergeIext h .sco a b = true →
+    mergeIext h .ty a .cls = true ∧ mergeIext h .ty b .cls = true ∧
+    ∀ x, mergeIext h .ty x a = true → mergeIext h .ty x b = true := by decide
+
+theorem merge_sc_bwd : ∀ (h : Bool) (a b : MergeD), mergeIext h .ty a .cls = true →
+    mergeIext h .ty b .cls = true →
+    (∀ x, mergeIext h .ty x a = true → mergeIext h .ty x b = true) →
+    mergeIext h .sco a b = true := by decide
+
+theorem merge_sp_fwd : ∀ (h : Bool) (a b : MergeD), mergeIext h .spo a b = true →
+    mergeIP a ∧ mergeIP b ∧ ∀ x y, mergeIext h a x y = true → mergeIext h b x y = true := by decide
+
+theorem merge_sp_bwd : ∀ (h : Bool) (a b : MergeD), mergeIP a → mergeIP b →
+    (∀ x y, mergeIext h a x y = true → mergeIext h b x y = true) →
+    mergeIext h .spo a b = true := by decide
+
+theorem merge_dom_fwd : ∀ (h : Bool) (p c : MergeD), mergeIext h (mergeι h V.domain) p c = true →
+    mergeIP p ∧ mergeIext h .ty c .cls = true ∧
+    ∀ x y, mergeIext h p x y = true → mergeIext h .ty x c = true := by decide
+
+theorem merge_dom_bwd : ∀ (h : Bool) (p c : MergeD), mergeIP p → mergeIext h .ty c .cls = true →
+    (∀ x y, mergeIext h p x y = true → mergeIext h .ty x c = true) →
+    mergeIext h (mergeι h V.domain) p c = true := by decide
+
+theorem merge_rng_fwd : ∀ (h : Bool) (p c : MergeD), mergeIext h (mergeι h V.range) p c = true →
+    mergeIP p ∧ mergeIext h .ty c .cls = true ∧
+    ∀ x y, mergeIext h p x y = true → mergeIext h .ty y c = true := by decide
+
+theorem merge_rng_bwd : ∀ (h : Bool) (p c : MergeD), mergeIP p → mergeIext h .ty c .cls = true →
+    (∀ x y, mergeIext h p x y = true → mergeIext h .ty y c = true) →
+    mergeIext h (mergeι h V.range) p c = true := by decide
+
+theorem merge_eqc_fwd : ∀ (h : Bool) (a b : MergeD),
+    mergeIext h (mergeι h V.equivalentClass) a b = true →
+    mergeIext h .ty a .cls = true ∧ mergeIext h .ty b .cls = true ∧
+    ∀ x, (mergeIext h .ty x a = true ↔ mergeIext h .ty x b = true) := by decide
+
+theorem merge_eqp_fwd : ∀ (h : Bool) (a b : MergeD),
+    mergeIext h (mergeι h V.equivalentProperty) a b = true →
+    mergeIP a ∧ mergeIP b ∧
+    ∀ x y, (mergeIext h a x y = true ↔ mergeIext h b x y = true) := by decide
+
+theorem merge_same_fwd : ∀ (h : Bool) (a b : MergeD),
+    mergeIext h (mergeι h V.sameAs) a b = true → a = b := by decide
+
+theorem merge_inv_fwd : ∀ (h : Bool) (p r : MergeD),
+    mergeIext h (mergeι h V.inverseOf) p r = true →
+    mergeIP p ∧ mergeIP r ∧
+    ∀ x y, (mergeIext h p x y = true ↔ mergeIext h r y x = true) := by decide
+
+theorem merge_sym_fwd : ∀ (h : Bool) (p : MergeD),
+    mergeIext h .ty p (mergeι h V.symmetricProperty) = true →
+    ∀ x y, mergeIext h p x y = true → mergeIext h p y x = true := by decide
+
+theorem merge_trp_fwd : ∀ (h : Bool) (p : MergeD),
+    mergeIext h .ty p (mergeι h V.transitiveProperty) = true →
+    ∀ x y z, mergeIext h p x y = true → mergeIext h p y z = true →
+      mergeIext h p x z = true := by decide
+
+theorem merge_svf_eq : ∀ (h : Bool) (z c p : MergeD),
+    mergeIext h (mergeι h V.someValuesFrom) z c = true →
+    mergeIext h (mergeι h V.onProperty) z p = true →
+    ∀ x, (mergeIext h .ty x z = true ↔ ∃ y, mergeIext h p x y = true ∧
+      mergeIext h .ty y c = true) := by decide
+
+theorem merge_avf_eq : ∀ (h : Bool) (z c p : MergeD),
+    mergeIext h (mergeι h V.allValuesFrom) z c = true →
+    mergeIext h (mergeι h V.onProperty) z p = true →
+    ∀ x, (mergeIext h .ty x z = true ↔ ∀ y, mergeIext h p x y = true →
+      mergeIext h .ty y c = true) := by decide
+
+theorem merge_hv_eq : ∀ (h : Bool) (z a p : MergeD),
+    mergeIext h (mergeι h V.hasValue) z a = true →
+    mergeIext h (mergeι h V.onProperty) z p = true →
+    ∀ x, (mergeIext h .ty x z = true ↔ mergeIext h p x a = true) := by decide
+
+theorem merge_restr_IC : ∀ (h : Bool) (x : MergeD),
+    mergeIext h .ty x (mergeι h V.Restriction) = true → mergeIext h .ty x .cls = true := by decide
+
+theorem merge_svf_typ : ∀ (h : Bool) (z c : MergeD),
+    mergeIext h (mergeι h V.someValuesFrom) z c = true →
+    mergeIext h .ty z (mergeι h V.Restriction) = true ∧ mergeIext h .ty c .cls = true := by decide
+
+theorem merge_avf_typ : ∀ (h : Bool) (z c : MergeD),
+    mergeIext h (mergeι h V.allValuesFrom) z c = true →
+    mergeIext h .ty z (mergeι h V.Restriction) = true ∧ mergeIext h .ty c .cls = true := by decide
+
+theorem merge_onp_typ : ∀ (h : Bool) (z p : MergeD),
+    mergeIext h (mergeι h V.onProperty) z p = true →
+    mergeIext h .ty z (mergeι h V.Restriction) = true ∧ mergeIP p := by decide
+
+/-- RBS Table 5.9's `owl:sameAs` cell in BOTH directions, at either row. -/
+theorem merge_sameAs_is_the_diagonal_raw : ∀ (h : Bool) (a b : MergeD),
+    mergeIext h (mergeι h V.sameAs) a b = true ↔ a = b := by decide
+
+/-- The whole cell, so in particular the right-to-left half `W3C` does not
+state. -/
+theorem mergeI_sameAs_is_the_diagonal (h : Bool) : SameAsIsTheDiagonal (mergeI h) :=
+  merge_sameAs_is_the_diagonal_raw h
+
+/-- RBS Table 5.13's `owl:FunctionalProperty` row, left to right, with the
+IDENTITY the cell concludes and not the `owl:sameAs` pair the composite does. -/
+theorem merge_functional_cell_raw : ∀ (h : Bool) (p : MergeD),
+    mergeIext h .ty p (mergeι h V.functionalProperty) = true →
+    ∀ x y1 y2, mergeIext h p x y1 = true → mergeIext h p x y2 = true → y1 = y2 := by
+  decide
+
+/-- The `⊆` half of RBS Table 5.6's qualified maximum row at `n` the number one,
+again with the identity. -/
+theorem merge_max_qualified_one_cell_raw : ∀ (h : Bool) (r p c : MergeD),
+    mergeIext h (mergeι h V.maxQualifiedCardinality) r (mergeι h V.one) = true →
+    mergeIext h (mergeι h V.onProperty) r p = true →
+    mergeIext h (mergeι h V.onClass) r c = true →
+    ∀ u y1 y2, mergeIext h .ty u r = true → mergeIext h p u y1 = true →
+      mergeIext h .ty y1 c = true → mergeIext h p u y2 = true →
+      mergeIext h .ty y2 c = true → y1 = y2 := by decide
+
+/-- **The structure meets the three cells, and not only their composites.**
+`FunctionalCell`, `MaxQualifiedOneCell` and `SameAsBackward` are the hypotheses
+of `W3C.lean`'s `fp_of_cells` and `maxqc3_of_cells`. They are jointly
+satisfiable, here, on a structure with a functional property that has a value
+and a restriction that has a member, so those two theorems are not derivations
+from premises nothing meets. -/
+theorem mergeI_meets_the_cells (h : Bool) :
+    FunctionalCell (mergeI h) ∧ MaxQualifiedOneCell (mergeI h) ∧ SameAsBackward (mergeI h) :=
+  ⟨merge_functional_cell_raw h, merge_max_qualified_one_cell_raw h,
+   sameAsBackward_of_diagonal (mergeI_sameAs_is_the_diagonal h)⟩
+
+/-- The conditions, at either row. The two composite rows are NOT checked by
+`decide` on their own statements: each is obtained from the cell it composes and
+Table 5.9's right-to-left half, through the theorem in `W3C.lean` that says the
+composite follows from those two. So this is also the place where that
+derivation is run on something. -/
+theorem merge_meets_the_w3c_conditions (h : Bool) : W3C (mergeI h) mergeIP where
+  sc_fwd := merge_sc_fwd h
+  sc_bwd := merge_sc_bwd h
+  sp_fwd := merge_sp_fwd h
+  sp_bwd := merge_sp_bwd h
+  dom_fwd := merge_dom_fwd h
+  dom_bwd := merge_dom_bwd h
+  rng_fwd := merge_rng_fwd h
+  rng_bwd := merge_rng_bwd h
+  eqc_fwd := merge_eqc_fwd h
+  eqp_fwd := merge_eqp_fwd h
+  same_fwd := merge_same_fwd h
+  inv_fwd := merge_inv_fwd h
+  sym_fwd := merge_sym_fwd h
+  trp_fwd := merge_trp_fwd h
+  svf_eq := merge_svf_eq h
+  avf_eq := merge_avf_eq h
+  hv_eq := merge_hv_eq h
+  restr_IC := merge_restr_IC h
+  svf_typ := merge_svf_typ h
+  avf_typ := merge_avf_typ h
+  onp_typ := merge_onp_typ h
+  fp_same := fp_of_cells (mergeI_meets_the_cells h).1 (mergeI_meets_the_cells h).2.2
+  maxqc3_same := maxqc3_of_cells (mergeI_meets_the_cells h).2.1 (mergeI_meets_the_cells h).2.2
+
+theorem merge_fp_facts : ∀ t ∈ fpPremises,
+    mergeIext false (mergeι false t.p) (mergeι false t.s) (mergeι false t.o) = true := by decide
+
+theorem merge_mq_facts : ∀ t ∈ mqPremises,
+    mergeIext false (mergeι false t.p) (mergeι false t.s) (mergeι false t.o) = true := by decide
+
+theorem apart_fp_facts : ∀ t ∈ fpWithoutTyping,
+    mergeIext true (mergeι true t.p) (mergeι true t.s) (mergeι true t.o) = true := by decide
+
+theorem apart_mq_facts : ∀ t ∈ mqWithoutSecondTyping,
+    mergeIext true (mergeι true t.p) (mergeι true t.s) (mergeι true t.o) = true := by decide
+
+/-- **A `W3CModel` of `fpPremises`**, the premises of `prp-fp`. -/
+theorem mergeI_is_a_w3c_model_of_the_fp_premises : W3CModel (mergeI false) mergeIP fpPremises where
+  conds := merge_meets_the_w3c_conditions false
+  facts := merge_fp_facts
+  int_eq := fun c l _ hc => absurd hc (not_mem_pred fpPremises V.intersectionOf (by decide) c l)
+  uni_eq := fun c l _ hc => absurd hc (not_mem_pred fpPremises V.unionOf (by decide) c l)
+  oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred fpPremises V.oneOf (by decide) c l)
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred fpPremises V.propertyChainAxiom (by decide) p l)
+  key_same := fun p l _ hc =>
+    absurd hc (not_mem_pred fpPremises V.hasKey (by decide) p l)
+
+/-- **A `W3CModel` of `mqPremises`**, the premises of `cls-maxqc3`. -/
+theorem mergeI_is_a_w3c_model_of_the_maxqc3_premises : W3CModel (mergeI false) mergeIP mqPremises where
+  conds := merge_meets_the_w3c_conditions false
+  facts := merge_mq_facts
+  int_eq := fun c l _ hc => absurd hc (not_mem_pred mqPremises V.intersectionOf (by decide) c l)
+  uni_eq := fun c l _ hc => absurd hc (not_mem_pred mqPremises V.unionOf (by decide) c l)
+  oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred mqPremises V.oneOf (by decide) c l)
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred mqPremises V.propertyChainAxiom (by decide) p l)
+  key_same := fun p l _ hc =>
+    absurd hc (not_mem_pred mqPremises V.hasKey (by decide) p l)
+
+/-- **A `W3CModel` of `fpWithoutTyping`**, in which `y1` and `y2` denote two elements. -/
+theorem mergeI_apart_is_a_w3c_model_without_the_typing : W3CModel (mergeI true) mergeIP fpWithoutTyping where
+  conds := merge_meets_the_w3c_conditions true
+  facts := apart_fp_facts
+  int_eq := fun c l _ hc => absurd hc (not_mem_pred fpWithoutTyping V.intersectionOf (by decide) c l)
+  uni_eq := fun c l _ hc => absurd hc (not_mem_pred fpWithoutTyping V.unionOf (by decide) c l)
+  oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred fpWithoutTyping V.oneOf (by decide) c l)
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred fpWithoutTyping V.propertyChainAxiom (by decide) p l)
+  key_same := fun p l _ hc =>
+    absurd hc (not_mem_pred fpWithoutTyping V.hasKey (by decide) p l)
+
+/-- **A `W3CModel` of `mqWithoutSecondTyping`**, in which `w1` and `w2` denote two
+elements and only the first is in `ICEXT(C)`. -/
+theorem mergeI_apart_is_a_w3c_model_without_the_second_typing : W3CModel (mergeI true) mergeIP mqWithoutSecondTyping where
+  conds := merge_meets_the_w3c_conditions true
+  facts := apart_mq_facts
+  int_eq := fun c l _ hc => absurd hc (not_mem_pred mqWithoutSecondTyping V.intersectionOf (by decide) c l)
+  uni_eq := fun c l _ hc => absurd hc (not_mem_pred mqWithoutSecondTyping V.unionOf (by decide) c l)
+  oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred mqWithoutSecondTyping V.oneOf (by decide) c l)
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred mqWithoutSecondTyping V.propertyChainAxiom (by decide) p l)
+  key_same := fun p l _ hc =>
+    absurd hc (not_mem_pred mqWithoutSecondTyping V.hasKey (by decide) p l)
+
+/-- **The premises of `prp-fp` have a model**, so the rule is not sound for want
+of anything to check. This is the `Model` that `Witness.lean` proves no Herbrand
+interpretation can be. -/
+theorem the_fp_premises_have_a_model : Model (mergeI false) fpPremises :=
+  mergeI_is_a_w3c_model_of_the_fp_premises.toModel
+
+/-- **The premises of `cls-maxqc3` have a model**, likewise. -/
+theorem the_maxqc3_premises_have_a_model : Model (mergeI false) mqPremises :=
+  mergeI_is_a_w3c_model_of_the_maxqc3_premises.toModel
+
+theorem mergeI_identifies_two_distinct_terms_raw :
+    (fpY1 ≠ fpY2 ∧ mergeι false fpY1 = mergeι false fpY2) ∧
+    (mqW1 ≠ mqW2 ∧ mergeι false mqW1 = mergeι false mqW2) := by decide
+
+/-- **Two different terms, one element, twice.** This is what a Herbrand
+interpretation cannot do and what the conclusions of `prp-fp` and `cls-maxqc3`
+demand of any model of their premises. -/
+theorem mergeI_identifies_two_distinct_terms :
+    (fpY1 ≠ fpY2 ∧ (mergeI false).ι fpY1 = (mergeI false).ι fpY2) ∧
+    (mqW1 ≠ mqW2 ∧ (mergeI false).ι mqW1 = (mergeI false).ι mqW2) :=
+  mergeI_identifies_two_distinct_terms_raw
+
+theorem mergeI_fires_both_composite_rows_raw :
+    (mergeIext false .ty .pF (mergeι false V.functionalProperty) = true ∧
+      mergeIext false .pF .ex_x .ex_y = true) ∧
+    (mergeIext false (mergeι false V.maxQualifiedCardinality) .cR (mergeι false V.one) = true ∧
+      mergeIext false (mergeι false V.onProperty) .cR .pG = true ∧
+      mergeIext false (mergeι false V.onClass) .cR .cC = true ∧
+      mergeIext false .ty .ex_u .cR = true ∧ mergeIext false .pG .ex_u .ex_w = true ∧
+      mergeIext false .ty .ex_w .cC = true) ∧
+    (mergeIext false .pG .ex_u .ex_w = true ∧ mergeIext false .pG .ex_u .ex_wb = true ∧
+      ¬ mergeIext false .ty .pG (mergeι false V.functionalProperty) = true ∧
+      ¬ mergeIext false (mergeι false V.sameAs) .ex_w .ex_wb = true) ∧
+    ¬ mergeIext false .ty .ex_wb .cC = true ∧
+    (∀ p a b : MergeD, mergeIext false p a b = true → mergeIP p) := by decide
+
+/-- **Both composite rows fire, and the model separates what they separate.**
+The sibling of `live_fires_every_field` for the two fields `live` leaves without
+an instance.
+
+The first conjunct is a satisfied antecedent of `fp_same`: `f` is in
+`ICEXT(owl:FunctionalProperty)` and has a value. The second is a satisfied
+antecedent of `maxqc3_same`, all six clauses of it: the three triples of the
+restriction, a member, a filler, and the filler's typing.
+
+The third and fourth are what stop the model satisfying the rows by accident.
+`g` has two DIFFERENT values at `u`, is not typed functional, and the two values
+are not `owl:sameAs` each other: a property nobody called functional is left
+alone. And `wb` is a `g`-successor of `u` outside `ICEXT(C)`, so the restriction
+counts fillers in the class and not successors.
+
+The last is bridge coherence, as for `live`: every predicate with a pair is in
+`IP`.
+
+By `sameAs_has_no_off_diagonal_instance` every instance either row has is one
+with `y1 = y2` as ELEMENTS; the specification permits no other. What is not
+trivial is one level up, and `mergeI_identifies_two_distinct_terms` is where it
+is stated: the two elements are named by different terms. -/
+theorem mergeI_fires_both_composite_rows :
+    ((mergeI false).cext ((mergeI false).ι V.functionalProperty) .pF ∧
+      (mergeI false).iext .pF .ex_x .ex_y) ∧
+    ((mergeI false).iext ((mergeI false).ι V.maxQualifiedCardinality) .cR
+        ((mergeI false).ι V.one) ∧
+      (mergeI false).iext ((mergeI false).ι V.onProperty) .cR .pG ∧
+      (mergeI false).iext ((mergeI false).ι V.onClass) .cR .cC ∧
+      (mergeI false).cext .cR .ex_u ∧ (mergeI false).iext .pG .ex_u .ex_w ∧
+      (mergeI false).cext .cC .ex_w) ∧
+    ((mergeI false).iext .pG .ex_u .ex_w ∧ (mergeI false).iext .pG .ex_u .ex_wb ∧
+      ¬ (mergeI false).cext ((mergeI false).ι V.functionalProperty) .pG ∧
+      ¬ (mergeI false).iext ((mergeI false).ι V.sameAs) .ex_w .ex_wb) ∧
+    ¬ (mergeI false).cext .cC .ex_wb ∧
+    (∀ p a b : MergeD, (mergeI false).iext p a b → mergeIP p) :=
+  mergeI_fires_both_composite_rows_raw
+
+/-- **The arms fire too**, which is stronger than the fields having instances:
+`W3C.fp_same` and `W3C.maxqc3_same` are APPLIED at the concrete instances above
+and return the pair. -/
+theorem mergeI_exercises_both_arms :
+    (mergeI false).iext ((mergeI false).ι V.sameAs) .ex_y .ex_y ∧
+    (mergeI false).iext ((mergeI false).ι V.sameAs) .ex_w .ex_w :=
+  have h := mergeI_fires_both_composite_rows
+  ⟨(merge_meets_the_w3c_conditions false).fp_same .pF h.1.1 .ex_x .ex_y .ex_y h.1.2 h.1.2,
+   (merge_meets_the_w3c_conditions false).maxqc3_same .cR .pG .cC h.2.1.1 h.2.1.2.1 h.2.1.2.2.1
+     .ex_u .ex_w .ex_w h.2.1.2.2.2.1 h.2.1.2.2.2.2.1 h.2.1.2.2.2.2.2 h.2.1.2.2.2.2.1 h.2.1.2.2.2.2.2⟩
+
+theorem merge_table_5_13_raw : ∀ (h : Bool) (p : MergeD),
+    mergeIext h .ty p (mergeι h V.functionalProperty) = true ↔
+      (mergeIP p ∧ ∀ x y1 y2, mergeIext h p x y1 = true → mergeIext h p x y2 = true →
+        y1 = y2) := by decide
+
+/-- **RBS Table 5.13's `owl:FunctionalProperty` row, as the `iff` it is**, at
+either row:
+
+> `p ∈ ICEXT(I(owl:FunctionalProperty))` **iff** `p ∈ IP , ∀ x , y₁ , y₂ :
+> ( x , y₁ ) ∈ IEXT(p) and ( x , y₂ ) ∈ IEXT(p) implies y₁ = y₂`
+
+`W3C.fp_same` reads only the left-to-right half, composed with Table 5.9. The
+model meets the whole cell anyway, and the consequence for the row that is apart
+is the one worth having: `f` is not in `ICEXT(owl:FunctionalProperty)` there
+because it is not functional there, so the countermodel does not just leave a
+typing out, it is a structure in which the typing would be false. -/
+theorem mergeI_meets_table_5_13_in_both_directions (h : Bool) (p : MergeD) :
+    (mergeI h).cext ((mergeI h).ι V.functionalProperty) p ↔
+      (mergeIP p ∧ ∀ x y1 y2, (mergeI h).iext p x y1 → (mergeI h).iext p x y2 → y1 = y2) :=
+  merge_table_5_13_raw h p
+
+theorem apart_refutes_the_fp_conclusion :
+    ¬ mergeIext true (mergeι true V.sameAs) (mergeι true fpY1) (mergeι true fpY2) = true := by
+  decide
+
+theorem apart_refutes_the_maxqc3_conclusion :
+    ¬ mergeIext true (mergeι true V.sameAs) (mergeι true mqW1) (mergeι true mqW2) = true := by
+  decide
+
+/-- **`prp-fp` needs the typing, over the specification's model class.** The
+statement of `Witness.lean`'s
+`without_the_functional_typing_the_values_are_not_identified` with `W3CEntails`
+for `Entails`.
+
+It does NOT transfer on the Herbrand witness that theorem uses, and the reason
+is worth a line: that witness has an empty `owl:sameAs` extension, so it would
+refute the identity for want of any identity. `mergeI true` gives `owl:sameAs`
+the whole diagonal and refutes it because `y1` and `y2` denote two elements. -/
+theorem without_the_functional_typing_the_values_are_not_w3c_identified :
+    ¬ W3CEntails fpWithoutTyping ⟨fpY1, V.sameAs, fpY2⟩ := fun h =>
+  absurd (h (mergeI true) mergeIP mergeI_apart_is_a_w3c_model_without_the_typing)
+    apart_refutes_the_fp_conclusion
+
+/-- **`cls-maxqc3` needs the second filler typed, over the specification's model
+class.** `Witness.lean`'s `an_unqualified_filler_is_not_identified` with
+`W3CEntails` for `Entails`, on the same structure and for the same reason:
+`w2` denotes `wb`, a `g`-successor of `u` outside `ICEXT(C)`, and `w` and `wb`
+are two elements of a model whose `owl:sameAs` is exactly the diagonal. -/
+theorem an_unqualified_filler_is_not_w3c_identified :
+    ¬ W3CEntails mqWithoutSecondTyping ⟨mqW1, V.sameAs, mqW2⟩ := fun h =>
+  absurd (h (mergeI true) mergeIP mergeI_apart_is_a_w3c_model_without_the_second_typing)
+    apart_refutes_the_maxqc3_conclusion
+
+/-- **And both rules are sound over that class**, stated beside their
+non-entailments so the pair reads as one. `certificate_w3c_sound` would give the
+same from the accepted certificates; this is the direct route, from the row. -/
+theorem the_two_identities_are_w3c_entailed :
+    W3CEntails fpPremises ⟨fpY1, V.sameAs, fpY2⟩ ∧
+    W3CEntails mqPremises ⟨mqW1, V.sameAs, mqW2⟩ :=
+  ⟨fun I _ W => two_values_of_a_functional_property_are_identified I W.toModel,
+   fun I _ W => two_fillers_of_a_qualified_max_one_restriction_are_identified I W.toModel⟩
+
+/-! ## The list row that concludes `owl:sameAs`, on a model in which it fires
+
+`W3CModel.key_same` (21 December 2026) holds in every `W3CModel` above for want
+of an instance: none of those graphs has an `owl:hasKey` triple. Left there, the
+row and the arm that rests on it (`prp-key`) would be a field no structure in
+the build exercises. This section is the structure in which it fires, and it is
+to that row what `mergeI` is to `W3C.fp_same` and `W3C.maxqc3_same`.
+
+It cannot be a Herbrand interpretation, for the reason `mergeI` could not, and
+`Witness.lean` proves it (`no_herbrand_interpretation_models_the_key_premises`):
+`keyPremises` entails `m owl:sameAs n` and a Herbrand term denotes itself. So
+`keyI` is a hand-built finite structure in which `m` and `n` denote ONE element.
+
+One carrier serves two graphs. `keyI false` is the model of `keyPremises`: `n`
+denotes what `m` does. `keyI true` is the model of `keyWithoutSharedValue`, the
+same premises less the triple `n k2 z2`: there `n` denotes a second element `o`,
+and the conclusion is false.
+
+## What is chosen, and what the tables then force
+
+* `ICEXT(Keyed)` is `{m}` when merged and `{m, o}` when apart.
+* `IEXT(k1)` is `{(m, z1)}` when merged and `{(m, z1), (o, z1)}` when apart.
+  Apart, the two members SHARE a `k1` value. That is the point of the
+  countermodel: they agree on one key property of the two.
+* `IEXT(k2)` is `{(m, z2), (m, z3)}` when merged, because `n` has both values in
+  `keyPremises` and `n` denotes `m`. So `k2` is not functional there, and nothing
+  in a key asks it to be. Apart it is `{(m, z2), (o, z3)}`: each member has a
+  value the other lacks.
+* `IEXT(owl:hasKey) = {(Keyed, l0)}`, and `l0` is the sequence `(k1, k2)` through
+  `IEXT(rdf:first) = {(l0, k1), (l1, k2)}` and
+  `IEXT(rdf:rest) = {(l0, l1), (l1, rdf:nil)}`. `Keyed` is in `IC`, which is what
+  RBS Table 5.3's `owl:hasKey` row asks of it (`⊆ IC × ISEQ`).
+* `IEXT(owl:sameAs)` is the WHOLE diagonal, in both. As with `mergeI`, the
+  non-entailment below is not owed to a thin `owl:sameAs` extension: Table 5.9's
+  cell holds here in both directions and the weakened premises still do not give
+  the identity.
+* The four `rdfs:*` tables are the fixpoint Table 5.8's two directions force.
+  `IEXT(rdfs:subClassOf) = {(Keyed, Keyed)}`.
+  `IEXT(rdfs:domain) = {(k1, Keyed), (k2, Keyed)}`, because every subject of
+  either property is a member. `IEXT(rdfs:range)` is EMPTY, because no object of
+  any property is in `ICEXT(Keyed)`, so `rdfs:range` denotes the junk element and
+  stays out of `IP`. `IEXT(rdfs:subPropertyOf)` is the diagonal on `IP` and the
+  one forced off-diagonal pair `(rdfs:subClassOf, owl:sameAs)`, as in `mergeI`.
+
+## Where it stops short of the specification
+
+`W3CModel` states the composite of Table 5.14 with Table 5.9, read left to
+right over the lists of the graph, and this model is checked against
+`W3CModel`. Three departures, each deliberate.
+
+* RBS Table 5.14 is an `iff`, and the model meets the left-to-right half
+  (`keyI_meets_the_key_cell`) and not the other. When merged `ICEXT(Keyed)` is a
+  singleton, so EVERY sequence of properties satisfies the right-hand side at
+  `Keyed`, and the full cell would put `(Keyed, l1)` into `IEXT(owl:hasKey)` as
+  well. No rule reads that half and nothing here needs it.
+* `owl:FunctionalProperty` and the restriction vocabulary denote the junk
+  element, so `W3C.fp_same` and `W3C.maxqc3_same` hold here for want of an
+  instance. They fire in `mergeI`. In particular Table 5.13's right-to-left half
+  is NOT met here, as it is there: every member of `IP` but
+  `rdfs:subPropertyOf`, and `k2` when merged, has a functional extension, and
+  `ICEXT(owl:FunctionalProperty)` is empty.
+* `rdf:List` is absent and the two list cells are typed by nothing. `Chain`
+  reads `rdf:first` and `rdf:rest` and no typing, as everywhere in this
+  development.
+
+As with `live` and `mergeI`, this is a `W3CModel` and NOT a conforming OWL 2
+RDF-Based interpretation: `owl:Thing`, `rdf:Property`, `rdfs:Resource` and the
+axiomatic triples are absent. The non-entailment below is about the `W3CModel`
+class and about nothing larger. -/
+
+/-- The twenty-one elements. Two individuals, three values, the class, the two
+key properties, the two list cells and `rdf:nil`, nine vocabulary denotations
+that have to be told apart, and one junk element. -/
+inductive KeyD where
+  /-- What `m` denotes, and `n` too when merged. -/
+  | ex_m
+  /-- What `n` denotes when apart. In no extension but the diagonal when
+  merged. -/
+  | ex_o
+  /-- `z1`, the shared `k1` value. -/
+  | ex_z1
+  /-- `z2`, a `k2` value of `m`. -/
+  | ex_z2
+  /-- `z3`, the `k2` value `n` has in both graphs. -/
+  | ex_z3
+  /-- `Keyed`, the class with the key. -/
+  | cK
+  /-- `k1`, the first key property. -/
+  | p1
+  /-- `k2`, the second. Two-valued at `m` when merged. -/
+  | p2
+  /-- The first list cell. -/
+  | l0
+  /-- The second list cell. -/
+  | l1
+  /-- `rdf:nil`. -/
+  | nil
+  /-- `rdf:type`. -/
+  | ty
+  /-- `owl:sameAs`, carrying the whole diagonal. -/
+  | sa
+  /-- `owl:hasKey`. -/
+  | hk
+  /-- `rdf:first`. -/
+  | fst
+  /-- `rdf:rest`. -/
+  | rst
+  /-- `rdfs:Class`. -/
+  | cls
+  /-- `rdfs:subClassOf`. -/
+  | sco
+  /-- `rdfs:subPropertyOf`. -/
+  | spo
+  /-- `rdfs:domain`. -/
+  | dm
+  /-- Every other IRI, `rdfs:range` included. Both extensions empty. -/
+  | other
+deriving DecidableEq, Repr
+
+namespace KeyD
+
+/-- The carrier as a list, so quantification over it is decidable without
+Mathlib. -/
+def all : List KeyD :=
+  [ex_m, ex_o, ex_z1, ex_z2, ex_z3, cK, p1, p2, l0, l1, nil, ty, sa, hk, fst, rst, cls, sco, spo,
+   dm, other]
+
+theorem mem_all (v : KeyD) : v ∈ all := by cases v <;> decide
+
+instance decForall (p : KeyD → Prop) [DecidablePred p] : Decidable (∀ v, p v) :=
+  decidable_of_iff (∀ v ∈ all, p v) ⟨fun h v => h v (mem_all v), fun h v _ => h v⟩
+
+instance decExists (p : KeyD → Prop) [DecidablePred p] : Decidable (∃ v, p v) :=
+  decidable_of_iff (∃ v ∈ all, p v)
+    ⟨fun ⟨v, _, h⟩ => ⟨v, h⟩, fun ⟨v, h⟩ => ⟨v, mem_all v, h⟩⟩
+
+end KeyD
+
+/-- The denotations, at either row. The one entry that reads the row is `n`:
+merged, it denotes what `m` does; apart, an element of its own. Everything
+absent denotes `other`. -/
+def keyTable (apart : Bool) : List (Term × KeyD) :=
+  [ (V.type, .ty), (V.sameAs, .sa), (V.hasKey, .hk), (V.first, .fst), (V.rest, .rst),
+    (V.nil, .nil), (V.Class, .cls), (V.subClassOf, .sco), (V.subPropertyOf, .spo),
+    (V.domain, .dm),
+    (kC, .cK), (kP1, .p1), (kP2, .p2), (kL0, .l0), (kL1, .l1),
+    (kZ1, .ex_z1), (kZ2, .ex_z2), (kZ3, .ex_z3), (kM, .ex_m),
+    (kN, if apart then .ex_o else .ex_m) ]
+
+/-- Terms denote their table entry, or `other`. -/
+def keyι (apart : Bool) (t : Term) : KeyD :=
+  (List.lookup t (keyTable apart)).getD .other
+
+/-- `IP`: the ten elements that carry pairs, so the structure is bridge-coherent
+at either row. `owl:sameAs` and `owl:hasKey` are in `IP` in every conforming
+interpretation by RBS Table 5.3, whose `I(E)` column reads "∈ IP" for both. -/
+def keyIsIP : KeyD → Bool
+  | .ty | .p1 | .p2 | .sa | .hk | .fst | .rst | .sco | .spo | .dm => true
+  | _ => false
+
+/-- The extensions, parameterised by whether `m` and `n` are kept apart. `false`
+is the model of `keyPremises` and `true` the model of `keyWithoutSharedValue`. -/
+def keyIext (apart : Bool) : KeyD → KeyD → KeyD → Bool
+  -- ICEXT(Keyed): the one member when merged, both when apart. IC = {Keyed}.
+  | .ty, .ex_m, .cK => true
+  | .ty, .ex_o, .cK => apart
+  | .ty, .cK, .cls => true
+  | .ty, _, _ => false
+  -- The shared `k1` value.
+  | .p1, .ex_m, .ex_z1 => true
+  | .p1, .ex_o, .ex_z1 => apart
+  | .p1, _, _ => false
+  -- `k2`. Merged, the one member has both values. Apart, each has its own.
+  | .p2, .ex_m, .ex_z2 => true
+  | .p2, .ex_m, .ex_z3 => !apart
+  | .p2, .ex_o, .ex_z3 => apart
+  | .p2, _, _ => false
+  -- RBS Table 5.9 row 1, both directions.
+  | .sa, a, b => a == b
+  -- The key and its two list cells.
+  | .hk, .cK, .l0 => true
+  | .hk, _, _ => false
+  | .fst, .l0, .p1 | .fst, .l1, .p2 => true
+  | .fst, _, _ => false
+  | .rst, .l0, .l1 | .rst, .l1, .nil => true
+  | .rst, _, _ => false
+  -- IEXT(rdfs:subClassOf): IC has one member.
+  | .sco, .cK, .cK => true
+  | .sco, _, _ => false
+  -- IEXT(rdfs:subPropertyOf): the diagonal on IP, and the one forced
+  -- off-diagonal pair, because the subclass table lies inside the diagonal.
+  | .spo, .sco, .sa => true
+  | .spo, a, b => a == b && keyIsIP a
+  -- IEXT(rdfs:domain): every subject of either key property is a member.
+  | .dm, .p1, .cK | .dm, .p2, .cK => true
+  | .dm, _, _ => false
+  -- Everything else, `other` included, is empty.
+  | _, _, _ => false
+
+/-- The interpretation, at either row. -/
+def keyI (apart : Bool) : Interp where
+  D := KeyD
+  ι := keyι apart
+  iext := fun p a b => keyIext apart p a b = true
+
+/-- `IP` as a predicate. -/
+def keyIP (v : KeyD) : Prop := keyIsIP v = true
+
+instance : DecidablePred keyIP := fun v => decidable_of_iff (keyIsIP v = true) Iff.rfl
+
+/-! Each condition is checked for BOTH rows at once, by quantifying over the
+Boolean, as for `mergeI`. -/
+
+theorem key_sc_fwd : ∀ (h : Bool) (a b : KeyD), keyIext h .sco a b = true →
+    keyIext h .ty a .cls = true ∧ keyIext h .ty b .cls = true ∧
+    ∀ x, keyIext h .ty x a = true → keyIext h .ty x b = true := by decide
+
+theorem key_sc_bwd : ∀ (h : Bool) (a b : KeyD), keyIext h .ty a .cls = true →
+    keyIext h .ty b .cls = true →
+    (∀ x, keyIext h .ty x a = true → keyIext h .ty x b = true) →
+    keyIext h .sco a b = true := by decide
+
+theorem key_sp_fwd : ∀ (h : Bool) (a b : KeyD), keyIext h .spo a b = true →
+    keyIP a ∧ keyIP b ∧ ∀ x y, keyIext h a x y = true → keyIext h b x y = true := by decide
+
+theorem key_sp_bwd : ∀ (h : Bool) (a b : KeyD), keyIP a → keyIP b →
+    (∀ x y, keyIext h a x y = true → keyIext h b x y = true) →
+    keyIext h .spo a b = true := by decide
+
+theorem key_dom_fwd : ∀ (h : Bool) (p c : KeyD), keyIext h (keyι h V.domain) p c = true →
+    keyIP p ∧ keyIext h .ty c .cls = true ∧
+    ∀ x y, keyIext h p x y = true → keyIext h .ty x c = true := by decide
+
+theorem key_dom_bwd : ∀ (h : Bool) (p c : KeyD), keyIP p → keyIext h .ty c .cls = true →
+    (∀ x y, keyIext h p x y = true → keyIext h .ty x c = true) →
+    keyIext h (keyι h V.domain) p c = true := by decide
+
+theorem key_rng_fwd : ∀ (h : Bool) (p c : KeyD), keyIext h (keyι h V.range) p c = true →
+    keyIP p ∧ keyIext h .ty c .cls = true ∧
+    ∀ x y, keyIext h p x y = true → keyIext h .ty y c = true := by decide
+
+theorem key_rng_bwd : ∀ (h : Bool) (p c : KeyD), keyIP p → keyIext h .ty c .cls = true →
+    (∀ x y, keyIext h p x y = true → keyIext h .ty y c = true) →
+    keyIext h (keyι h V.range) p c = true := by decide
+
+theorem key_eqc_fwd : ∀ (h : Bool) (a b : KeyD),
+    keyIext h (keyι h V.equivalentClass) a b = true →
+    keyIext h .ty a .cls = true ∧ keyIext h .ty b .cls = true ∧
+    ∀ x, (keyIext h .ty x a = true ↔ keyIext h .ty x b = true) := by decide
+
+theorem key_eqp_fwd : ∀ (h : Bool) (a b : KeyD),
+    keyIext h (keyι h V.equivalentProperty) a b = true →
+    keyIP a ∧ keyIP b ∧
+    ∀ x y, (keyIext h a x y = true ↔ keyIext h b x y = true) := by decide
+
+theorem key_same_fwd : ∀ (h : Bool) (a b : KeyD),
+    keyIext h (keyι h V.sameAs) a b = true → a = b := by decide
+
+theorem key_inv_fwd : ∀ (h : Bool) (p r : KeyD),
+    keyIext h (keyι h V.inverseOf) p r = true →
+    keyIP p ∧ keyIP r ∧
+    ∀ x y, (keyIext h p x y = true ↔ keyIext h r y x = true) := by decide
+
+theorem key_sym_fwd : ∀ (h : Bool) (p : KeyD),
+    keyIext h .ty p (keyι h V.symmetricProperty) = true →
+    ∀ x y, keyIext h p x y = true → keyIext h p y x = true := by decide
+
+theorem key_trp_fwd : ∀ (h : Bool) (p : KeyD),
+    keyIext h .ty p (keyι h V.transitiveProperty) = true →
+    ∀ x y z, keyIext h p x y = true → keyIext h p y z = true →
+      keyIext h p x z = true := by decide
+
+theorem key_svf_eq : ∀ (h : Bool) (z c p : KeyD),
+    keyIext h (keyι h V.someValuesFrom) z c = true →
+    keyIext h (keyι h V.onProperty) z p = true →
+    ∀ x, (keyIext h .ty x z = true ↔ ∃ y, keyIext h p x y = true ∧
+      keyIext h .ty y c = true) := by decide
+
+theorem key_avf_eq : ∀ (h : Bool) (z c p : KeyD),
+    keyIext h (keyι h V.allValuesFrom) z c = true →
+    keyIext h (keyι h V.onProperty) z p = true →
+    ∀ x, (keyIext h .ty x z = true ↔ ∀ y, keyIext h p x y = true →
+      keyIext h .ty y c = true) := by decide
+
+theorem key_hv_eq : ∀ (h : Bool) (z a p : KeyD),
+    keyIext h (keyι h V.hasValue) z a = true →
+    keyIext h (keyι h V.onProperty) z p = true →
+    ∀ x, (keyIext h .ty x z = true ↔ keyIext h p x a = true) := by decide
+
+theorem key_restr_IC : ∀ (h : Bool) (x : KeyD),
+    keyIext h .ty x (keyι h V.Restriction) = true → keyIext h .ty x .cls = true := by decide
+
+theorem key_svf_typ : ∀ (h : Bool) (z c : KeyD),
+    keyIext h (keyι h V.someValuesFrom) z c = true →
+    keyIext h .ty z (keyι h V.Restriction) = true ∧ keyIext h .ty c .cls = true := by decide
+
+theorem key_avf_typ : ∀ (h : Bool) (z c : KeyD),
+    keyIext h (keyι h V.allValuesFrom) z c = true →
+    keyIext h .ty z (keyι h V.Restriction) = true ∧ keyIext h .ty c .cls = true := by decide
+
+theorem key_onp_typ : ∀ (h : Bool) (z p : KeyD),
+    keyIext h (keyι h V.onProperty) z p = true →
+    keyIext h .ty z (keyι h V.Restriction) = true ∧ keyIP p := by decide
+
+/-- The two composite rows of `W3C`, which hold here for want of an instance:
+`owl:FunctionalProperty` and `owl:maxQualifiedCardinality` denote the junk
+element. `mergeI` is where they fire. -/
+theorem key_fp_same : ∀ (h : Bool) (p : KeyD),
+    keyIext h .ty p (keyι h V.functionalProperty) = true →
+    ∀ x y1 y2, keyIext h p x y1 = true → keyIext h p x y2 = true →
+      keyIext h (keyι h V.sameAs) y1 y2 = true := by decide
+
+theorem key_maxqc3_same : ∀ (h : Bool) (r p c : KeyD),
+    keyIext h (keyι h V.maxQualifiedCardinality) r (keyι h V.one) = true →
+    keyIext h (keyι h V.onProperty) r p = true →
+    keyIext h (keyι h V.onClass) r c = true →
+    ∀ u y1 y2, keyIext h .ty u r = true → keyIext h p u y1 = true →
+      keyIext h .ty y1 c = true → keyIext h p u y2 = true →
+      keyIext h .ty y2 c = true → keyIext h (keyι h V.sameAs) y1 y2 = true := by decide
+
+/-- RBS Table 5.9's `owl:sameAs` cell in BOTH directions, at either row. -/
+theorem key_sameAs_is_the_diagonal_raw : ∀ (h : Bool) (a b : KeyD),
+    keyIext h (keyι h V.sameAs) a b = true ↔ a = b := by decide
+
+/-- The whole cell, so in particular the right-to-left half `W3C` does not
+state. -/
+theorem keyI_sameAs_is_the_diagonal (h : Bool) : SameAsIsTheDiagonal (keyI h) :=
+  key_sameAs_is_the_diagonal_raw h
+
+/-- The conditions, at either row. -/
+theorem key_meets_the_w3c_conditions (h : Bool) : W3C (keyI h) keyIP where
+  sc_fwd := key_sc_fwd h
+  sc_bwd := key_sc_bwd h
+  sp_fwd := key_sp_fwd h
+  sp_bwd := key_sp_bwd h
+  dom_fwd := key_dom_fwd h
+  dom_bwd := key_dom_bwd h
+  rng_fwd := key_rng_fwd h
+  rng_bwd := key_rng_bwd h
+  eqc_fwd := key_eqc_fwd h
+  eqp_fwd := key_eqp_fwd h
+  same_fwd := key_same_fwd h
+  inv_fwd := key_inv_fwd h
+  sym_fwd := key_sym_fwd h
+  trp_fwd := key_trp_fwd h
+  svf_eq := key_svf_eq h
+  avf_eq := key_avf_eq h
+  hv_eq := key_hv_eq h
+  restr_IC := key_restr_IC h
+  svf_typ := key_svf_typ h
+  avf_typ := key_avf_typ h
+  onp_typ := key_onp_typ h
+  fp_same := key_fp_same h
+  maxqc3_same := key_maxqc3_same h
+
+/-- RBS Table 5.14 left to right at the key `(k1, k2)` of `Keyed`, with the
+IDENTITY the cell concludes and not the `owl:sameAs` pair the composite does.
+Two quantified elements and two inner witnesses, so `decide` is run on this and
+not on the statement over lists. -/
+theorem key_cell_raw : ∀ (h : Bool) (x y : KeyD),
+    keyIext h .ty x (keyι h kC) = true → keyIext h .ty y (keyι h kC) = true →
+    (∃ z, keyIext h (keyι h kP1) x z = true ∧ keyIext h (keyι h kP1) y z = true) →
+    (∃ z, keyIext h (keyι h kP2) x z = true ∧ keyIext h (keyι h kP2) y z = true) →
+    x = y := by decide
+
+/-- **The structure meets the cell at the graph it models, and not only the
+composite.** `KeyCell` is the hypothesis of `W3C.lean`'s `key_of_cells`. With
+`SameAsBackward`, which the diagonal gives, it is satisfiable here on a
+structure whose key is asserted and whose class has a member, so that theorem
+is not a derivation from premises nothing meets. The graph has one
+`owl:hasKey` triple and its list is `(k1, k2)`, by two lemmas of
+`Witness.lean`; what is left is the finite fact above. -/
+theorem keyI_meets_the_key_cell : KeyCell (keyI false) keyPremises := by
+  intro c l ps hc hchain _ x y hx hy hv
+  obtain ⟨rfl, rfl⟩ := key_only_hasKey _ hc rfl
+  have hps := key_chain ps hchain
+  subst hps
+  exact key_cell_raw false x y hx hy (hv kP1 (by simp)) (hv kP2 (by simp))
+
+/-- The same at the row that is apart, over the weakened graph. This is the one
+that does work: `m` and `o` are two members sharing a `k1` value, and the cell
+holds because they share no `k2` value. -/
+theorem keyI_apart_meets_the_key_cell : KeyCell (keyI true) keyWithoutSharedValue := by
+  intro c l ps hc hchain _ x y hx hy hv
+  obtain ⟨rfl, rfl⟩ := key_weak_only_hasKey _ hc rfl
+  have hps := key_weak_chain ps hchain
+  subst hps
+  exact key_cell_raw true x y hx hy (hv kP1 (by simp)) (hv kP2 (by simp))
+
+theorem key_facts : ∀ t ∈ keyPremises,
+    keyIext false (keyι false t.p) (keyι false t.s) (keyι false t.o) = true := by decide
+
+theorem apart_key_facts : ∀ t ∈ keyWithoutSharedValue,
+    keyIext true (keyι true t.p) (keyι true t.s) (keyι true t.o) = true := by decide
+
+/-- **A `W3CModel` of `keyPremises`**, the premises of `prp-key`. The key row is
+NOT checked by `decide` on its own statement: it is obtained from the cell and
+Table 5.9's right-to-left half through `key_of_cells`, so this is also the place
+where that derivation is run on something. -/
+theorem keyI_is_a_w3c_model_of_the_key_premises : W3CModel (keyI false) keyIP keyPremises where
+  conds := key_meets_the_w3c_conditions false
+  facts := key_facts
+  int_eq := fun c l _ hc => absurd hc (not_mem_pred keyPremises V.intersectionOf (by decide) c l)
+  uni_eq := fun c l _ hc => absurd hc (not_mem_pred keyPremises V.unionOf (by decide) c l)
+  oneOf_eq := fun c l _ hc => absurd hc (not_mem_pred keyPremises V.oneOf (by decide) c l)
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred keyPremises V.propertyChainAxiom (by decide) p l)
+  key_same := key_of_cells keyI_meets_the_key_cell
+    (sameAsBackward_of_diagonal (keyI_sameAs_is_the_diagonal false))
+
+/-- **A `W3CModel` of `keyWithoutSharedValue`**, in which `m` and `n` denote two
+elements that share a `k1` value and no `k2` value. -/
+theorem keyI_apart_is_a_w3c_model_without_the_shared_value :
+    W3CModel (keyI true) keyIP keyWithoutSharedValue where
+  conds := key_meets_the_w3c_conditions true
+  facts := apart_key_facts
+  int_eq := fun c l _ hc =>
+    absurd hc (not_mem_pred keyWithoutSharedValue V.intersectionOf (by decide) c l)
+  uni_eq := fun c l _ hc =>
+    absurd hc (not_mem_pred keyWithoutSharedValue V.unionOf (by decide) c l)
+  oneOf_eq := fun c l _ hc =>
+    absurd hc (not_mem_pred keyWithoutSharedValue V.oneOf (by decide) c l)
+  chain_fwd := fun p l _ hc =>
+    absurd hc (not_mem_pred keyWithoutSharedValue V.propertyChainAxiom (by decide) p l)
+  key_same := key_of_cells keyI_apart_meets_the_key_cell
+    (sameAsBackward_of_diagonal (keyI_sameAs_is_the_diagonal true))
+
+/-- **The premises of `prp-key` have a model**, so the rule is not sound for want
+of anything to check. This is the `Model` that `Witness.lean` proves no Herbrand
+interpretation can be. -/
+theorem the_key_premises_have_a_model : Model (keyI false) keyPremises :=
+  keyI_is_a_w3c_model_of_the_key_premises.toModel
+
+theorem keyI_identifies_two_distinct_terms_raw :
+    kM ≠ kN ∧ keyι false kM = keyι false kN := by decide
+
+/-- **Two different terms, one element.** What a Herbrand interpretation cannot
+do and what the conclusion of `prp-key` demands of any model of its premises. -/
+theorem keyI_identifies_two_distinct_terms :
+    kM ≠ kN ∧ (keyI false).ι kM = (keyI false).ι kN :=
+  keyI_identifies_two_distinct_terms_raw
+
+theorem keyI_fires_the_key_row_raw :
+    (keyIext false (keyι false V.hasKey) (keyι false kC) (keyι false kL0) = true ∧
+      keyIext false .ty .ex_m (keyι false kC) = true ∧
+      keyIext false (keyι false kP1) .ex_m .ex_z1 = true ∧
+      keyIext false (keyι false kP2) .ex_m .ex_z2 = true) ∧
+    (keyIext false (keyι false kP2) .ex_m .ex_z2 = true ∧
+      keyIext false (keyι false kP2) .ex_m .ex_z3 = true ∧
+      ¬ keyIext false (keyι false V.sameAs) .ex_z2 .ex_z3 = true) ∧
+    (keyIext true .ty .ex_m (keyι true kC) = true ∧
+      keyIext true .ty .ex_o (keyι true kC) = true ∧
+      keyIext true (keyι true kP1) .ex_m .ex_z1 = true ∧
+      keyIext true (keyι true kP1) .ex_o .ex_z1 = true ∧
+      ¬ keyIext true (keyι true V.sameAs) .ex_m .ex_o = true) ∧
+    (∀ (h : Bool) (p a b : KeyD), keyIext h p a b = true → keyIP p) := by decide
+
+/-- **The key row fires, and the model separates what it separates.** The
+sibling of `live_fires_every_field` and of `mergeI_fires_both_composite_rows`
+for the one field neither structure gives an instance.
+
+The first conjunct is a satisfied antecedent of `key_same` at the merged row:
+the key is in `IEXT(owl:hasKey)`, the class has a member, and the member has a
+value of each key property. With `Witness.lean`'s `Chain` of the two list cells
+that is every clause of the field, and `keyI_exercises_the_key_arm` applies the
+field to it.
+
+The second is what stops the row being satisfied by a functional property in
+disguise: `k2` has two DIFFERENT values at the one member and they are not
+`owl:sameAs` each other.
+
+The third is at the row that is apart, and it is the one the rule's side
+conditions are for: two members of the keyed class share a `k1` value and are
+NOT `owl:sameAs` each other. Agreeing on one key property of two leaves them
+alone.
+
+The last is bridge coherence at both rows: every predicate with a pair is in
+`IP`.
+
+By `sameAs_has_no_off_diagonal_instance` every instance either row has is one
+with `x = y` as ELEMENTS; the specification permits no other. What is not
+trivial is one level up, and `keyI_identifies_two_distinct_terms` is where it
+is stated: the one element is named by two terms. -/
+theorem keyI_fires_the_key_row :
+    ((keyI false).iext ((keyI false).ι V.hasKey) ((keyI false).ι kC) ((keyI false).ι kL0) ∧
+      (keyI false).cext ((keyI false).ι kC) .ex_m ∧
+      (keyI false).iext ((keyI false).ι kP1) .ex_m .ex_z1 ∧
+      (keyI false).iext ((keyI false).ι kP2) .ex_m .ex_z2) ∧
+    ((keyI false).iext ((keyI false).ι kP2) .ex_m .ex_z2 ∧
+      (keyI false).iext ((keyI false).ι kP2) .ex_m .ex_z3 ∧
+      ¬ (keyI false).iext ((keyI false).ι V.sameAs) .ex_z2 .ex_z3) ∧
+    ((keyI true).cext ((keyI true).ι kC) .ex_m ∧
+      (keyI true).cext ((keyI true).ι kC) .ex_o ∧
+      (keyI true).iext ((keyI true).ι kP1) .ex_m .ex_z1 ∧
+      (keyI true).iext ((keyI true).ι kP1) .ex_o .ex_z1 ∧
+      ¬ (keyI true).iext ((keyI true).ι V.sameAs) .ex_m .ex_o) ∧
+    (∀ (h : Bool) (p a b : KeyD), (keyI h).iext p a b → keyIP p) :=
+  keyI_fires_the_key_row_raw
+
+/-- **The arm fires too**, which is stronger than the field having an instance:
+`W3CModel.key_same` is APPLIED at the asserted key, the two-member chain and the
+concrete member above, and returns the pair. -/
+theorem keyI_exercises_the_key_arm :
+    (keyI false).iext ((keyI false).ι V.sameAs) .ex_m .ex_m :=
+  have h := keyI_fires_the_key_row
+  keyI_is_a_w3c_model_of_the_key_premises.key_same kC kL0 [kP1, kP2] (by decide)
+    (Chain.cons (l' := kL1) (by decide) (by decide)
+      (Chain.cons (l' := V.nil) (by decide) (by decide) Chain.nil))
+    (by simp) .ex_m .ex_m h.1.2.1 h.1.2.1
+    (fun p hp => by
+      rcases List.mem_cons.mp hp with rfl | hp
+      · exact ⟨_, h.1.2.2.1, h.1.2.2.1⟩
+      · rcases List.mem_cons.mp hp with rfl | hp
+        · exact ⟨_, h.1.2.2.2, h.1.2.2.2⟩
+        · simp at hp)
+
+theorem apart_refutes_the_key_conclusion :
+    ¬ keyIext true (keyι true V.sameAs) (keyι true kM) (keyι true kN) = true := by
+  decide
+
+/-- **`prp-key` needs agreement on EVERY key property, over the specification's
+model class.** The statement of `Witness.lean`'s
+`two_members_agreeing_on_one_key_property_are_not_identified` with `W3CEntails`
+for `Entails`.
+
+The Herbrand witness that theorem uses carries only the two reflexive
+`owl:sameAs` pairs the condition forces. `keyI true` gives `owl:sameAs` the
+whole diagonal, which is the extension RBS Table 5.9 gives it, and refutes the
+identity because `m` and `n` denote two elements. -/
+theorem two_members_agreeing_on_one_key_property_are_not_w3c_identified :
+    ¬ W3CEntails keyWithoutSharedValue ⟨kM, V.sameAs, kN⟩ := fun h =>
+  absurd (h (keyI true) keyIP keyI_apart_is_a_w3c_model_without_the_shared_value)
+    apart_refutes_the_key_conclusion
+
+/-- **And the rule is sound over that class**, stated beside its non-entailment
+so the pair reads as one. `certificate_w3c_sound` would give the same from the
+accepted certificate; this is the direct route, from the row. -/
+theorem the_key_identity_is_w3c_entailed :
+    W3CEntails keyPremises ⟨kM, V.sameAs, kN⟩ :=
+  fun I _ W => two_members_sharing_every_key_value_are_identified I W.toModel
 
 /-! ## Axioms, pinned
 
@@ -2104,5 +3400,133 @@ info: 'OOCert.sameAs_diagonal_needs_an_off_diagonal_subproperty' does not depend
 /-- info: 'OOCert.saturated_is_a_model_of_the_same_graph' does not depend on any axioms -/
 #guard_msgs in
 #print axioms saturated_is_a_model_of_the_same_graph
+
+/-! The two rows that conclude `owl:sameAs` (21 December 2026). -/
+/--
+info: 'OOCert.the_w3c_conditions_do_not_make_sameAs_reflexive' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in
+#print axioms the_w3c_conditions_do_not_make_sameAs_reflexive
+
+/-- info: 'OOCert.sameAsBackward_of_diagonal' does not depend on any axioms -/
+#guard_msgs in
+#print axioms sameAsBackward_of_diagonal
+
+/-- info: 'OOCert.merge_meets_the_w3c_conditions' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms merge_meets_the_w3c_conditions
+
+/-- info: 'OOCert.mergeI_sameAs_is_the_diagonal' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms mergeI_sameAs_is_the_diagonal
+
+/-- info: 'OOCert.mergeI_meets_the_cells' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms mergeI_meets_the_cells
+
+/-- info: 'OOCert.mergeI_is_a_w3c_model_of_the_fp_premises' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms mergeI_is_a_w3c_model_of_the_fp_premises
+
+/-- info: 'OOCert.mergeI_is_a_w3c_model_of_the_maxqc3_premises' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms mergeI_is_a_w3c_model_of_the_maxqc3_premises
+
+/-- info: 'OOCert.mergeI_apart_is_a_w3c_model_without_the_typing' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms mergeI_apart_is_a_w3c_model_without_the_typing
+
+/--
+info: 'OOCert.mergeI_apart_is_a_w3c_model_without_the_second_typing' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms mergeI_apart_is_a_w3c_model_without_the_second_typing
+
+/-- info: 'OOCert.the_fp_premises_have_a_model' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms the_fp_premises_have_a_model
+
+/-- info: 'OOCert.the_maxqc3_premises_have_a_model' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms the_maxqc3_premises_have_a_model
+
+/-- info: 'OOCert.mergeI_identifies_two_distinct_terms' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms mergeI_identifies_two_distinct_terms
+
+/-- info: 'OOCert.mergeI_fires_both_composite_rows' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms mergeI_fires_both_composite_rows
+
+/-- info: 'OOCert.mergeI_exercises_both_arms' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms mergeI_exercises_both_arms
+
+/-- info: 'OOCert.mergeI_meets_table_5_13_in_both_directions' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms mergeI_meets_table_5_13_in_both_directions
+
+/--
+info: 'OOCert.without_the_functional_typing_the_values_are_not_w3c_identified' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms without_the_functional_typing_the_values_are_not_w3c_identified
+
+/-- info: 'OOCert.an_unqualified_filler_is_not_w3c_identified' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms an_unqualified_filler_is_not_w3c_identified
+
+/-- info: 'OOCert.the_two_identities_are_w3c_entailed' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms the_two_identities_are_w3c_entailed
+
+/-! The list row that concludes `owl:sameAs` (21 December 2026). -/
+/-- info: 'OOCert.keyI_sameAs_is_the_diagonal' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms keyI_sameAs_is_the_diagonal
+
+/-- info: 'OOCert.keyI_meets_the_key_cell' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms keyI_meets_the_key_cell
+
+/-- info: 'OOCert.keyI_apart_meets_the_key_cell' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms keyI_apart_meets_the_key_cell
+
+/-- info: 'OOCert.keyI_is_a_w3c_model_of_the_key_premises' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms keyI_is_a_w3c_model_of_the_key_premises
+
+/--
+info: 'OOCert.keyI_apart_is_a_w3c_model_without_the_shared_value' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms keyI_apart_is_a_w3c_model_without_the_shared_value
+
+/-- info: 'OOCert.the_key_premises_have_a_model' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms the_key_premises_have_a_model
+
+/-- info: 'OOCert.keyI_identifies_two_distinct_terms' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms keyI_identifies_two_distinct_terms
+
+/-- info: 'OOCert.keyI_fires_the_key_row' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms keyI_fires_the_key_row
+
+/-- info: 'OOCert.keyI_exercises_the_key_arm' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms keyI_exercises_the_key_arm
+
+/--
+info: 'OOCert.two_members_agreeing_on_one_key_property_are_not_w3c_identified' depends on axioms: [propext]
+-/
+#guard_msgs in
+#print axioms two_members_agreeing_on_one_key_property_are_not_w3c_identified
+
+/-- info: 'OOCert.the_key_identity_is_w3c_entailed' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms the_key_identity_is_w3c_entailed
 
 end OOCert

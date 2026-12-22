@@ -24,6 +24,7 @@ and whose benefit is not gets dropped the first time it is inconvenient.
 | [0018](0018-conformance-is-not-truth.md) | Conformance is not truth, and a report must say which shapes ran | Reading a green SHACL verdict as an endorsement of the data, when the shape that mattered selected nothing or the engine wrote the satisfying triple itself |
 | [0019](0019-an-exception-is-compiled-and-not-inferred.md) | An exception is compiled, and not inferred | A defeasible disjointness relabelling every extraction error as an exception, and one tool reading an annotation the reasoner, SHACL and the certificates cannot |
 | [0020](0020-an-identity-carries-every-statement-and-is-paid-for-by-the-graph-that-states-it.md) | An identity carries every statement, and the graph that states one pays for it | An engine missing a contradiction because it did not carry a statement across an `owl:sameAs`, on the argument that no tracked file stated one |
+| [0021](0021-a-rule-that-concludes-an-identity-assumes-it-at-the-one-pair-it-proves.md) | A rule that concludes an identity assumes it at the one pair it proves | An engine missing a contradiction and an entailment because three rules conclude `owl:sameAs` and its checkers assumed only the half of the identity condition that reads one |
 
 This table is not the whole set. Decisions 0009, 0010 and 0011 are in this directory and have no row
 here, and the number 0009 was used twice by two records written in parallel. Both are stated rather
@@ -61,7 +62,7 @@ lookup happened to do. The sharper fact came out of the second implementation ra
 a key bound twice to different values is satisfied by no substitution at all, so there were never two
 readings, only two ways of discarding half the certificate. Closed by
 [decision 0008](0008-a-binding-is-data-and-evidence-admits-one-reading.md), and the two kernels now
-return the same answer on every row of a corpus of 2,075 certificates, 484 of which exercise the
+return the same answer on every row of a corpus of 2,374 certificates, 523 of which exercise the
 ordering property both inductions rest on, against 123 before that corpus was deepened.
 
 **A third kernel, and a second format question nobody had written down.** `rocq/` is an independent
