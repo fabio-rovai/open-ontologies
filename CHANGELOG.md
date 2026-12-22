@@ -11,8 +11,9 @@ All notable changes to Open Ontologies are documented here.
   and every rollback, and Studio read the refusal as a success. With that fixed,
   a second Undo would still have stopped at the first one's result, because the
   reload after an undo saves the restored state as a new version. Undo now steps
-  back one edit at a time, and writes the result to the project file as every
-  other edit does.
+  back one edit at a time without saving that copy, writes the result to the
+  project file as every other edit does, and refreshes the 3D graph and the
+  Property Inspector along with the tree.
 
 ## [2.2.0] - 2026-12-20
 

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import * as mcp from '../lib/mcp-client';
-import { onGraphChanged } from '../lib/graph-refresh';
+import { onGraphChanged, notifyGraphChanged } from '../lib/graph-refresh';
 import { useEngine } from '../hooks/useEngine';
 
 interface TreeViewProps {
@@ -212,12 +212,19 @@ export function TreeView({ onNodeSelect }: TreeViewProps) {
   const [scrollTop, setScrollTop] = useState(0);
   const [viewHeight, setViewHeight] = useState(600);
   const versionCounterRef = useRef(0);
+  // Set by Undo so the reload it triggers keeps the restored version on top of
+  // the stack instead of saving a copy of it under a new label.
+  const skipSnapshotRef = useRef(false);
 
   // Node lookup for connections
   const nodeMapRef = useRef<Map<string, { label: string; uri: string; nodeType: NodeType }>>(new Map());
   const labelMapRef = useRef<LabelMap>(new Map());
 
   const loadTree = useCallback(async () => {
+    // Read and clear the flag up front, so a reload that fails cannot leave it
+    // set and swallow the snapshot of a later edit.
+    const skipSnapshot = skipSnapshotRef.current;
+    skipSnapshotRef.current = false;
     try {
       const [classesText, subclassText, objPropsText, dataPropsText, individualsText] = await Promise.all([
         mcp.sparqlQuery(QUERIES.classes),
@@ -376,12 +383,14 @@ export function TreeView({ onNodeSelect }: TreeViewProps) {
       refreshStats();
 
       // Auto-snapshot for undo: save a version after each tree load (triggered by mutations)
-      try {
-        const vName = `studio_auto_v${versionCounterRef.current++}`;
-        await mcp.saveVersion(vName);
-        setVersionStack(prev => [...prev, vName]);
-      } catch (e) {
-        console.warn('Auto-version snapshot failed:', e);
+      if (!skipSnapshot) {
+        try {
+          const vName = `studio_auto_v${versionCounterRef.current++}`;
+          await mcp.saveVersion(vName);
+          setVersionStack(prev => [...prev, vName]);
+        } catch (e) {
+          console.warn('Auto-version snapshot failed:', e);
+        }
       }
     } catch (e) {
       console.error('Failed to load tree:', e);
@@ -559,17 +568,21 @@ SELECT ?prop ?propLabel ?target ?targetLabel ?dir WHERE {
       // Every other edit is written to the project file, so an undo is too;
       // otherwise the undone edit comes back at the next start.
       await mcp.saveGraphToFile();
-      // Drop the target as well as the version being undone. `loadTree` saves
-      // the restored state under a new label, and with both on the stack the
-      // next Undo would roll back to the state already on screen.
-      setVersionStack(prev => prev.slice(0, -2));
-      await loadTree();
+      // The target's own snapshot now matches the graph, so it stays on top of
+      // the stack: drop only the version being undone, and skip the snapshot the
+      // reload would otherwise save. Nothing is dropped unless the rollback and
+      // the save both succeeded.
+      setVersionStack(prev => prev.slice(0, -1));
+      skipSnapshotRef.current = true;
+      // Tell every view, not just this one: the tree reloads once through its
+      // own subscription, and the 3D graph and the Property Inspector refresh too.
+      notifyGraphChanged();
     } catch (e) {
       console.error('Undo failed:', e);
     } finally {
       setUndoInProgress(false);
     }
-  }, [versionStack, undoInProgress, loadTree]);
+  }, [versionStack, undoInProgress]);
 
   const toggleType = useCallback((type: NodeType) => {
     setHiddenTypes(prev => { const next = new Set(prev); if (next.has(type)) next.delete(type); else next.add(type); return next; });
