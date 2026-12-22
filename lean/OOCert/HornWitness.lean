@@ -6,10 +6,10 @@ import OOCert.Horn
 `horn_certificate_sound` is worthless on its own for the same two reasons
 `Witness.lean` lists: if nothing satisfied a rule set the theorem would be
 vacuous, and if `EntailsR` held of everything it would say nothing. Both are
-closed here by construction. A third section shows the gate can fail, and a
-fourth shows that eighteen of the twenty hardcoded rules are instances of the
-generic theorem, so the generalisation subsumes the existing checker rather
-than sitting beside it.
+closed here by construction. A third section shows the gate can fail.
+`HornBuiltin.lean` shows that thirty-one of the thirty-seven hardcoded rules are
+instances of the generic theorem, so the generalisation subsumes the existing
+checker rather than sitting beside it.
 -/
 namespace OOCert
 

@@ -2,6 +2,7 @@
 Oxigraph RDF/OWL engine. No Rust toolchain, no compilation, prebuilt wheels only.
 """
 
+from .as_written import AsWrittenStore
 from .dataframe import rows_from_dataframe, rows_to_turtle
 from .engine import OntologyEngine, ValidationResult, resolve_format
 from .horn import (
@@ -25,6 +26,7 @@ from .vocab_check import vocab_check
 __version__ = "0.5.0"
 __all__ = [
     "OntologyEngine",
+    "AsWrittenStore",
     "ValidationResult",
     "resolve_format",
     "ChangeSet",

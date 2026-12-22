@@ -250,7 +250,7 @@ def _facts(store, graphs) -> tuple[list[Fact], list[str]]:
     The default is the DEFAULT GRAPH ALONE, which is where `OntologyEngine.load()`
     puts everything, so this package's own users lose nothing by it. The Rust
     engine flattens every named graph here EXCEPT the inferred one
-    (`src/reason.rs:4623`, `graph.triples_in_scope(&scope)`). Before
+    (`src/reason.rs:4700`, `graph.triples_in_scope(&scope)`). Before
     15 September 2026 it excepted nothing, which was the defect above: a store
     holding a prior materialisation turned derived triples into assertions.
     """
@@ -441,6 +441,13 @@ def run_horn(
 ) -> HornResult:
     """Derive the closure of a Horn rule table over `store` and write a
     certificate the proved-sound Lean checker in `lean/` verifies.
+
+    `store` is an `AsWrittenStore`, which is what `OntologyEngine` hands over, or
+    a bare `pyoxigraph.Store`. The run starts from the terms it is given, and a
+    bare store has already respelled every literal of an XSD value type it holds
+    (`"1"^^xsd:nonNegativeInteger` is `"1"^^xsd:integer` in it, see
+    `as_written.py`). `cls-maxqc3` names the first of those two and so fires on
+    nothing read from a bare store (#515).
 
     `rules=None` means the shipped built-in table, whose bytes are written
     verbatim. That is the only table that can earn the absolute verdict, and only

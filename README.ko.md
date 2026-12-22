@@ -37,15 +37,6 @@
 </p>
 
 <p align="center">
-  <a href="https://open-ontologies-try.vercel.app/?sample=epc-sample.csv&auto=1"><img src="https://img.shields.io/badge/%E2%96%B6%20%EB%B8%8C%EB%9D%BC%EC%9A%B0%EC%A0%80%EC%97%90%EC%84%9C%20%EB%B0%94%EB%A1%9C%20%EC%8B%A4%ED%96%89%ED%95%B4%20%EB%B3%B4%EA%B8%B0-e11d48?style=for-the-badge&labelColor=e11d48&color=e11d48" alt="브라우저에서 바로 실행해 보기" height="44"></a>
-</p>
-
-<p align="center">
-  <sub>스프레드시트 하나를 넣으면 온톨로지가 나오고, 모든 줄에 근거가 붙어 있습니다. 셀 하나를 바꿔 보면
-  SHACL 셰이프가 오류를 잡아내는 모습을 볼 수 있습니다. 페이지의 모든 동작은 정식 배포된 실행 파일로 돌아갑니다(화면은 영어와 중국어로 제공됩니다).</sub>
-</p>
-
-<p align="center">
   <a href="https://tesseractsemantics.com"><b>기업 지원이 필요하신가요? tesseractsemantics.com</b></a><br>
   <sub>엔진은 MIT 라이선스이고, 앞으로도 계속 MIT입니다. 플랫폼은 이 엔진을 호스팅해 제공하는 버전입니다.</sub>
 </p>

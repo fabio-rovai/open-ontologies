@@ -34,20 +34,14 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${1:-$HERE/build/oo-horn-isabelle}
 
-# Where Poly/ML lives. POLYDIR wins; then Isabelle, because ISABELLE_HOME is the only
-# answer that is right on a machine that is not this one; then the macOS app bundle; then
-# a Poly/ML on PATH that was built from source, whose libraries sit beside its binary.
-ARCH=$(uname -m); [ "$ARCH" = "aarch64" ] && ARCH=arm64
+# Where Poly/ML lives. The search is find_poly.sh, shared with run_checker.sh so the two
+# cannot disagree about it (#516): POLYDIR wins; then Isabelle, because ISABELLE_HOME is
+# the only answer that is right on a machine that is not this one; then the macOS app
+# bundle; then a Poly/ML on PATH that was built from source, whose libraries sit beside
+# its binary, which is what `link` asks for.
+. "$HERE/find_poly.sh"
+POLYDIR=$(oo_polydir link)
 OS=$(uname -s | tr 'A-Z' 'a-z')
-if [ -z "$POLYDIR" ] && command -v isabelle >/dev/null 2>&1; then
-  IHOME=$(isabelle getenv -b ISABELLE_HOME 2>/dev/null || true)
-  [ -n "$IHOME" ] && POLYDIR=$(ls -d "$IHOME"/contrib/polyml-*/"$ARCH-$OS" 2>/dev/null | head -1)
-fi
-POLYDIR=${POLYDIR:-$(ls -d /Applications/Isabelle*.app/contrib/polyml-*/"$ARCH-$OS" 2>/dev/null | head -1)}
-if [ -z "$POLYDIR" ] && command -v poly >/dev/null 2>&1; then
-  CAND=$(dirname "$(command -v poly)")
-  [ -f "$CAND/libpolyml.a" ] && POLYDIR=$CAND
-fi
 [ -x "$POLYDIR/poly" ] || { echo "poly not found; set POLYDIR=/path/to/polyml/arch-dir" >&2; exit 3; }
 # The archives are what this script LINKS, and a directory holding `poly` without them is
 # the shape Ubuntu's `polyml` package has: it ships /usr/bin/poly and libpolymain.a and no

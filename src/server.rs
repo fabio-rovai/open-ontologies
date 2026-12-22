@@ -583,7 +583,7 @@ impl OpenOntologiesServer {
         }
     }
 
-    #[tool(name = "onto_dlp_boundary", description = "Ask which of YOUR axioms the rule engine can actually SEE, before trusting a reasoning result. A certificate from onto_reason is a sound proof about the axioms the rules read, and it says nothing at all about the ones no rule fires on. A user can reason, get a green machine-checked certificate, and never learn that a third of the TBox was invisible to the rule table. This is that second question, and it is in the same register as onto_defects: run it after onto_load and BEFORE trusting any onto_reason result. TWO DIMENSIONS THAT ARE NEVER MERGED, because one is a rewrite of your ontology and the other is a patch to this engine. (1) THE FRAGMENT: is the axiom expressible as Horn rules over triple patterns at all? The line drawn is OWL 2 RL's class grammar (OWL 2 Profiles section 4.3), and `outside` there is a fact about the LANGUAGE that would hold of a perfect OWL 2 RL engine: a disjunction in the consequent, an existential in the head, a cardinality restriction, a negation in the antecedent. Each such axiom is listed individually with the reason. (2) THIS ENGINE: is there a rule in the table that fires on it? owl:InverseFunctionalProperty and an unqualified owl:maxCardinality of one are perfectly Horn, OWL 2 RL has prp-ifp and cls-maxc2 for them, and this engine implements neither, so those axioms are INSIDE the fragment and still invisible. They are reported in `inside_the_fragment_but_a_rule_is_not_implemented` and never in `outside_the_fragment`. An axiom that splits soundly gets a third bucket of its own, `partially_inside_the_fragment`, because a bucket called `outside` holding an axiom the rules half evaluate would be false in its own name: `A subClassOf (B and Out)` keeps its `A subClassOf B` half, and an owl:equivalentClass with an existential on one side keeps the direction cls-svf1 evaluates. `not_fully_seen_by_the_rule_table` is the headline and carries the three causes separately, because they are fixed in three different places. A conjunction in the ANTECEDENT does not split, because dropping a conjunct from a rule body makes it fire more often. The rule-table figures (78 OWL 2 RL rules, 37 evaluated in the fixpoint, 14 more detected only as a clash, 3 that conclude false and are not looked for, and the names of the rest) are DERIVED from reason::RULES_EVALUATED and reason::CLASH_RULES_NOT_DETECTED rather than typed. Every triple in the store lands in an axiom bucket or in a counted `not_classified` bucket, so nothing is passed over in silence. This is NOT a consistency check and states no verdict about satisfiability.")]
+    #[tool(name = "onto_dlp_boundary", description = "Ask which of YOUR axioms the rule engine can actually SEE, before trusting a reasoning result. A certificate from onto_reason is a sound proof about the axioms the rules read, and it says nothing at all about the ones no rule fires on. A user can reason, get a green machine-checked certificate, and never learn that a third of the TBox was invisible to the rule table. This is that second question, and it is in the same register as onto_defects: run it after onto_load and BEFORE trusting any onto_reason result. TWO DIMENSIONS THAT ARE NEVER MERGED, because one is a rewrite of your ontology and the other is a patch to this engine. (1) THE FRAGMENT: is the axiom expressible as Horn rules over triple patterns at all? The line drawn is OWL 2 RL's class grammar (OWL 2 Profiles section 4.3), and `outside` there is a fact about the LANGUAGE that would hold of a perfect OWL 2 RL engine: a disjunction in the consequent, an existential in the head, a cardinality restriction, a negation in the antecedent. Each such axiom is listed individually with the reason. (2) THIS ENGINE: is there a rule in the table that fires on it? owl:InverseFunctionalProperty and an unqualified owl:maxCardinality of one are perfectly Horn, OWL 2 RL has prp-ifp and cls-maxc2 for them, and this engine implements neither, so those axioms are INSIDE the fragment and still invisible. They are reported in `inside_the_fragment_but_a_rule_is_not_implemented` and never in `outside_the_fragment`. An axiom that splits soundly gets a third bucket of its own, `partially_inside_the_fragment`, because a bucket called `outside` holding an axiom the rules half evaluate would be false in its own name: `A subClassOf (B and Out)` keeps its `A subClassOf B` half, and an owl:equivalentClass with an existential on one side keeps the direction cls-svf1 evaluates. `not_fully_seen_by_the_rule_table` is the headline. It counts each axiom once and carries the causes separately, because they are fixed in different places. A FOURTH CAUSE is listed apart, in `inside_the_fragment_but_a_property_is_a_blank_node`: an axiom that uses a blank node as a property, which is what the OWL 2 mapping to RDF writes for ObjectInverseOf(:r). Its rules are implemented and cannot fire, because each needs that blank node as the predicate of a triple and no RDF triple has one. Naming the inverse property fixes it. A conjunction in the ANTECEDENT does not split, because dropping a conjunct from a rule body makes it fire more often. The rule-table figures (78 OWL 2 RL rules, 37 evaluated in the fixpoint, 14 more detected only as a clash, 3 that conclude false and are not looked for, and the names of the rest) are DERIVED from reason::RULES_EVALUATED and reason::CLASH_RULES_NOT_DETECTED rather than typed. Every triple in the store lands in an axiom bucket or in a counted `not_classified` bucket, so nothing is passed over in silence. This is NOT a consistency check and states no verdict about satisfiability.")]
     fn onto_dlp_boundary(&self) -> String {
         if let Err(e) = self.registry.ensure_loaded() {
             return Self::err_json(format!("ensure_loaded: {e}"));
@@ -3578,10 +3578,11 @@ impl OpenOntologiesServer {
             2. Call onto_validate on the generated Turtle\n\
             3. Call onto_load to load into the triple store\n\
             4. Call onto_stats to verify counts\n\
-            5. Call onto_lint to check for missing labels, comments, domains, ranges\n\
-            6. Call onto_query with SPARQL to verify structure\n\
-            7. Fix any issues and iterate until clean\n\
-            8. Call onto_save to persist the final ontology",
+            5. Call onto_defects to find declarations that contradict each other, and fix them before any reasoning\n\
+            6. Call onto_lint to check for missing labels, comments, domains, ranges\n\
+            7. Call onto_query with SPARQL to verify structure\n\
+            8. Fix any issues and iterate until clean\n\
+            9. Call onto_save to persist the final ontology, then onto_version to snapshot it",
             input.domain
         );
         Ok(GetPromptResult::new(vec![
@@ -3598,8 +3599,9 @@ impl OpenOntologiesServer {
             1. Call onto_validate to check syntax\n\
             2. Call onto_load to load into the triple store\n\
             3. Call onto_stats to show class/property/triple counts\n\
-            4. Call onto_lint to check for missing labels, domains, ranges\n\
-            5. Report all issues found and suggest fixes",
+            4. Call onto_defects to find declarations that contradict each other\n\
+            5. Call onto_lint to check for missing labels, domains, ranges\n\
+            6. Report all issues found and suggest fixes",
             input.path
         );
         Ok(GetPromptResult::new(vec![
@@ -3636,8 +3638,10 @@ impl OpenOntologiesServer {
             3. Call onto_ingest with the mapping to generate RDF triples\n\
             4. Call onto_stats to verify triple counts\n\
             5. Call onto_shacl to validate against SHACL shapes\n\
-            6. Call onto_reason to infer additional triples\n\
-            7. Call onto_query to verify the ingested data",
+            6. Call onto_defects, and fix what it reports before reasoning\n\
+            7. Call onto_dlp_boundary to see which axioms onto_reason cannot read\n\
+            8. Call onto_reason to infer additional triples. Pass profile owl-rl-ext to run every rule onto_dlp_boundary reports on; the default profile, rdfs, runs fewer rules\n\
+            9. Call onto_query to verify the ingested data",
             input.data_path
         );
         Ok(GetPromptResult::new(vec![

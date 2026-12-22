@@ -1128,8 +1128,8 @@ impl BatchRunner {
     /// [--load-even-if-refused]`
     ///
     /// Present so a batch script reaches the same verify-and-refuse loop the
-    /// MCP tool does. `web/try/api/index.py` drives the engine in batch mode,
-    /// so a route that exists only under MCP is a route that demo cannot show.
+    /// MCP tool does: a route that exists only under MCP is a route a script
+    /// that drives the engine in batch mode cannot take.
     /// `pack` has no arm here: the sender is already in a session, and the
     /// receiver is the party this feature is for.
     fn exec_unpack(&self, args: &[String]) -> Value {

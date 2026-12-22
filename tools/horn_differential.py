@@ -78,13 +78,21 @@ WHAT IS COMPARED.
      the same seven, and every fixture firing exactly its own rule once. No rule in the
      table is unreachable.
 
-     21 December 2026: one rule is unreachable HERE. `cls-maxqc3` (row 32, #506)
-     matches the cardinality `"1"^^xsd:nonNegativeInteger` and nothing else, and the
-     pyoxigraph store each case is parsed into returns that literal as
-     `"1"^^xsd:integer` (0.5.9, 0.5.12 and 0.5.14). `canon.nt` is dumped from that
-     store, so neither engine is shown the literal the row names, and no fixture can
-     make the rule fire through this tool. It is printed as NEVER FIRED on every run.
-     `prp-fp` (row 31, #505) is fired by the bundle `benchmark/ontoaxiom`.
+     21 December 2026: #505 and #506 brought the table to 33 rows. `prp-fp` (row 31)
+     is fired by the bundle `benchmark/ontoaxiom`. `cls-maxqc3` (row 32) was
+     unreachable HERE on that date. It matches the cardinality
+     `"1"^^xsd:nonNegativeInteger` and nothing else, and the bare pyoxigraph store
+     each case was parsed into returns that literal as `"1"^^xsd:integer`. `canon.nt`
+     was dumped from that store, so neither engine was shown the literal the row
+     names and no fixture could make the rule fire through this tool.
+
+     22 December 2026 (#515): each case is parsed into an `AsWrittenStore`, which
+     gives every literal back as the document wrote it, so `canon.nt` carries the
+     document's literals to both engines. `tests/fixtures/horn-coverage/cls-maxqc3.ttl`
+     fires the row four times on each of them, and no rule in the table is
+     unreachable. Measured that day over 454 documents and 25 bundles: 27 of the 33
+     rows fired on the repository's own RDF, and 33 of 33 once the fixtures are
+     included.
 
      WHICH RULE SET THIS COUNTS. The 33 rows of `tests/fixtures/horn/builtin_rules.tsv`,
      which is what this tool passes to `reason --rules`. It is NOT the `owl-rl-ext`
@@ -335,6 +343,7 @@ def run_case(case: dict, workdir: pathlib.Path, timeout: int) -> dict:
     """
     import pyoxigraph as ox
 
+    from open_ontologies_lite.as_written import AsWrittenStore
     from open_ontologies_lite.horn.certify import check_horn
     from open_ontologies_lite.horn.reason import run_horn
     from open_ontologies_lite.horn.rules import builtin_rules_bytes
@@ -346,7 +355,10 @@ def run_case(case: dict, workdir: pathlib.Path, timeout: int) -> dict:
     rules.write_bytes(builtin_rules_bytes())
 
     # --- Python parses once, and that parse is the corpus item. -------------
-    store = ox.Store()
+    # An `AsWrittenStore` and not a bare `ox.Store`, which respells a literal of an
+    # XSD value type as it stores it. Both engines would then be compared on the
+    # store's literals and on no document's, and `cls-maxqc3` could never fire (#515).
+    store = AsWrittenStore()
     dropped = []
     t0 = time.time()
     for source in sources:
@@ -639,8 +651,17 @@ def coverage_cases() -> list:
     ]
 
 
+# A graph that states an identity fires the whole family: eq-sym turns it round and
+# eq-trans closes the pair to `a owl:sameAs a`. No graph fires one of these rules
+# alone, so an eq-* fixture is the smallest WITHIN the family, and the family is the
+# one thing allowed to fire beside the rule a fixture is named for.
+EQUALITY_FAMILY = frozenset({"eq-sym", "eq-trans", "eq-rep-s", "eq-rep-p", "eq-rep-o"})
+
+
 def audit_coverage(rows: list) -> tuple:
     """Did each coverage fixture fire the rule it is named for, and only that rule?
+
+    An eq-* fixture may also fire the other rules of `EQUALITY_FAMILY`.
 
     Returns `(lines, failures)`: one report line per fixture, and the fixtures that did
     not do what their name says. `by_rule` keys are `name#index`, and two rows of the
@@ -660,7 +681,7 @@ def audit_coverage(rows: list) -> tuple:
                 (row["name"], f"fired {sorted(fired) or 'nothing'}, not {want}. Either the "
                  f"fixture does not instantiate the rule or the engine cannot reach it")
             )
-        elif len(fired) > 1:
+        elif len(fired) > 1 and not (want in EQUALITY_FAMILY and set(fired) <= EQUALITY_FAMILY):
             state = "FIRED MORE THAN ITS RULE"
             failures.append(
                 (row["name"], f"fired {sorted(fired)}; a coverage fixture is supposed to be "

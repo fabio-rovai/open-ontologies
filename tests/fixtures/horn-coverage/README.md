@@ -13,18 +13,22 @@ document has, so they are silent too. The table then had 31 rows and the corpus 
 
     eq-trans  eq-rep-s  eq-rep-p  eq-rep-o
 
-#505 and #506 added two more rows, so the table has 33. `prp-fp` doesn't need a file since
-the bundle `benchmark/ontoaxiom` fires it. `cls-maxqc3` doesn't have one either, since the
-Python store reads the literal back as an `xsd:integer`, so the rule can't fire through this
-tool.
+#505 and #506 added two more rows, bringing the table to 33. `prp-fp` doesn't need a file
+since the bundle `benchmark/ontoaxiom` fires it. `cls-maxqc3` has had one since #515. In the
+past, the Python store read the literal back as an `xsd:integer`, which meant that the rule
+could not be fired by this tool.
 
 This directory holds one Turtle file per silent rule. Each is the smallest graph that
 makes exactly that rule fire — one derivation, credited to that rule, nothing else — and
 each carries the W3C rule, its table, and its expected derivation in a comment at the top
-of the file. The `eq-*` files are the one exception: a graph that states an identity fires
+of the file. The `eq-*` files are one exception: a graph that states an identity fires
 the whole equality family, so each of those is minimal within the family, and
 `EQUALITY_FAMILY` in `python/tests/test_horn_three_way_differential.py` is the family it
 may fire.
+
+`cls-maxqc3.ttl` is the second exception to one derivation per file. It gives one subject
+two fillers, and the rule fires four times. Each filler is identified with the other and
+with itself, because the rule does not ask that the two differ. No other rule fires.
 
 ## These are TEST DATA and are not part of the corpus
 

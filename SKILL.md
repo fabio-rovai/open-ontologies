@@ -2,7 +2,7 @@
 name: open-ontologies
 version: "0.5.1"
 description: >
-  AI-native ontology engineering using 110 MCP tools backed by an in-memory Oxigraph triple store.
+  AI-native ontology engineering using 124 MCP tools, 8 of which require an optional Cargo feature, backed by an in-memory Oxigraph triple store.
   Build, validate, query, and govern RDF/OWL ontologies with a generate-validate-iterate loop.
   Use when building ontologies, knowledge graphs, RDF data, SPARQL queries, BORO/4D modeling,
   SHACL validation, clinical terminology mapping, ingesting from CSV/JSON/Parquet/XLSX or
@@ -92,6 +92,8 @@ When building or modifying ontologies, follow this workflow. Decide which tools 
 
 ### 3. Verify
 
+- Before any reasoning, call `onto_defects`. It checks the ontology for declarations that contradict or defeat each other. A reasoner amplifies whatever the declarations say, so a self-contradicting ontology makes every inference suspect. Fix what it reports first
+- Then call `onto_dlp_boundary`. It lists the axioms the rules in `onto_reason` cannot see, so you know what a reasoning result leaves out. The report covers the entire table of rules. `onto_reason` runs the entire table only with the profile `owl-rl-ext`, while the default profile, `rdfs`, runs fewer rules
 - Call `onto_lint` to check for missing labels, comments, domains, ranges -- fix any issues found
 - Call `onto_query` with SPARQL to verify structure (expected classes, subclass hierarchies, competency questions)
 - If a reference ontology exists, call `onto_diff` to compare
@@ -123,8 +125,9 @@ When applying an ontology to external data:
 1. `onto_map` -- generate mapping config from data schema + loaded ontology
 2. `onto_ingest` -- parse structured data (CSV, JSON, NDJSON, XML, YAML, XLSX, Parquet) into RDF
 3. `onto_shacl` -- validate against SHACL shapes (cardinality, datatypes, classes)
-4. `onto_reason` -- run RDFS or OWL-RL inference, materializing inferred triples
-5. Or use `onto_extend` to run the full pipeline: ingest, SHACL validate, reason in one call
+4. `onto_defects`, then `onto_dlp_boundary` -- look for declarations that contradict each other, and learn which axioms the rules cannot see
+5. `onto_reason` -- run RDFS or OWL-RL inference, materializing inferred triples
+6. Or use `onto_extend` to run the full pipeline: ingest, SHACL validate, reason in one call
 
 ## Clinical Terminology Support
 
@@ -163,6 +166,8 @@ For aligning two ontologies:
 | `onto_ingest` | Parse structured data into RDF and load into store |
 | `onto_map` | Generate mapping config from data schema + ontology |
 | `onto_shacl` | Validate data against SHACL shapes |
+| `onto_defects` | Before reasoning -- find declarations that contradict each other |
+| `onto_dlp_boundary` | Before reasoning -- list the axioms the rules cannot see |
 | `onto_reason` | Run RDFS or OWL-RL inference |
 | `onto_extend` | Full pipeline: ingest, SHACL validate, reason |
 | `onto_plan` | Show added/removed classes, blast radius, risk score |

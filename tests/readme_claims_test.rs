@@ -265,10 +265,11 @@ fn no_file_states_a_tool_count_this_build_cannot_justify() {
     let justifiable = [n, n - gated, gated];
 
     // Records of what was true at the time. Never rewritten to match today.
-    const HISTORICAL: [&str; 6] = [
+    const HISTORICAL: [&str; 7] = [
         "CHANGELOG.md",       // releases state what shipped in them
         "docs/decisions/",    // decision records, including the counts they diagnose
         "docs/plans/",        // dated design documents
+        "docs/superpowers/plans/", // the same, for the studio port and the plugin
         "studio/docs/plans/", // the same, for the studio
         "case-studies/",      // delivered work, quoted as delivered
         "benchmark/",         // recorded measurements, and "tool calls" is not a total
@@ -292,6 +293,11 @@ fn no_file_states_a_tool_count_this_build_cannot_justify() {
         }
         let Ok(text) = std::fs::read_to_string(repo().join(rel)) else { continue };
         for (lineno, line) in text.lines().enumerate() {
+            // A total is often written with a qualifier between the number and
+            // the noun, as in `N MCP tools`. Without this, a qualified total was
+            // invisible here, and three files kept totals the server had outgrown.
+            let line = line.replace(" MCP tool", " tool").replace(" `onto_*` tool", " tool");
+            let line = line.as_str();
             for (i, _) in line.match_indices(" tool") {
                 let after = &line[i + " tool".len()..];
                 // " tools" or " tool " only; never " tool calls", which counts
@@ -335,5 +341,510 @@ fn no_file_states_a_tool_count_this_build_cannot_justify() {
         wrong.len(),
         n - gated,
         wrong.join("\n  ")
+    );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Line citations of `src/reason.rs`, and rule counts, in prose (#519)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Two more figures were typed next to the thing they measure and then left. A
+// line number in `src/reason.rs` goes stale whenever that file grows above it,
+// and two documents cited lines that had come to hold unrelated code. The number
+// of built-in rules goes stale whenever a rule is added, and four files still
+// gave the count from when the checker was first written.
+//
+// The citations under `python/` keep their line numbers, and
+// `python/tests/test_horn_three_way_differential.py` resolves each one: the
+// line must hold the token the citation names. Prose outside `python/` cites a
+// function by NAME instead, because a name survives the file growing, and the
+// two tests below hold that: no line number, and the named function still does
+// what the sentence says. The counts are read off the engine's own tables.
+
+/// A file with CRLF folded to LF. Git checks text out with CRLF on Windows, and
+/// the searches below look for `"\n...\n"`, which a CRLF file never contains.
+fn read(rel: &str) -> String {
+    std::fs::read_to_string(repo().join(rel))
+        .unwrap_or_else(|e| panic!("{rel} must be readable, a claim is checked against it: {e}"))
+        .replace("\r\n", "\n")
+}
+
+/// Text with every run of whitespace made one space, so a claim that wraps
+/// across lines is still found.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Tracked prose under `trees`. A Lean, Isabelle or Rocq source counts: most of
+/// the stale statements of #519 were in comments.
+fn tracked_prose(trees: &[&str]) -> Vec<String> {
+    let out = std::process::Command::new("git")
+        .arg("ls-files")
+        .args(trees)
+        .current_dir(repo())
+        .output()
+        .expect("git ls-files must run: without it this test would check nothing");
+    assert!(out.status.success(), "git ls-files failed, so this gate proved nothing");
+    let files: Vec<String> = String::from_utf8(out.stdout)
+        .expect("file list is UTF-8")
+        .lines()
+        .filter(|l| [".md", ".lean", ".thy", ".v"].iter().any(|ext| l.ends_with(ext)))
+        .map(str::to_string)
+        .collect();
+    assert!(files.len() > 50, "only {} prose files found; the scan is not running", files.len());
+    files
+}
+
+/// The paragraphs of a file, each with the line it starts on. A paragraph ends
+/// at a blank line, in Markdown and in a comment alike.
+fn paragraphs(text: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut current = String::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            if !current.is_empty() {
+                out.push((start, std::mem::take(&mut current)));
+            }
+        } else {
+            if current.is_empty() {
+                start = n + 1;
+            }
+            current.push_str(line);
+            current.push('\n');
+        }
+    }
+    if !current.is_empty() {
+        out.push((start, current));
+    }
+    out
+}
+
+/// Every citation of `src/reason.rs` by line number in one paragraph.
+///
+/// Two shapes, and #519 reported both: `src/reason.rs:3633`, and a bare
+/// "line 3661" in a paragraph that names the file. A paragraph that does not
+/// name the file is not read, so a line number cited into another file is not
+/// this function's business.
+fn reason_rs_line_citations(paragraph: &str) -> Vec<String> {
+    let text = flat(paragraph);
+    let named: Vec<usize> = text
+        .match_indices("reason.rs")
+        .filter(|&(i, _)| !text[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+        .map(|(i, _)| i)
+        .collect();
+    if named.is_empty() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for i in named {
+        if let Some(rest) = text[i + "reason.rs".len()..].strip_prefix(':') {
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !digits.is_empty() {
+                found.push(format!("reason.rs:{digits}"));
+            }
+        }
+    }
+    // "line 3661" and "(lines 97, 98": the word, then the number. Punctuation
+    // between the two means the number belongs to something else, as in a size
+    // given as "8,590 lines, 9,914 with its own tests".
+    let words: Vec<&str> = text.split(' ').collect();
+    for pair in words.windows(2) {
+        let word = pair[0].trim_start_matches(|c: char| !c.is_alphanumeric()).to_ascii_lowercase();
+        if (word == "line" || word == "lines") && pair[1].starts_with(|c: char| c.is_ascii_digit()) {
+            found.push(format!("{} {}", pair[0], pair[1]));
+        }
+    }
+    found
+}
+
+#[test]
+fn no_prose_cites_src_reason_rs_by_line() {
+    // The detector first, on the two sentences #519 reported, so a detector
+    // that stopped seeing them fails here instead of passing below.
+    assert_eq!(
+        reason_rs_line_citations(
+            "`Reasoner::run_horn` takes `&Arc<GraphStore>` (`src/reason.rs:3633`) and reads the \
+             store at\nline 3661."
+        )
+        .len(),
+        2
+    );
+    assert_eq!(
+        reason_rs_line_citations("- `src/reason.rs:3385`, inside `parse_rules` itself.").len(),
+        1
+    );
+    for fine in [
+        "`Reasoner::run_horn` in `src/reason.rs` takes `&Arc<GraphStore>`.",
+        "`src/cache.rs:65` computes the prefix, and the comment at line 35 says so.",
+        "`src/reason_incremental.rs:12` and `src/dl_reason.rs:12` are other files.",
+        "`src/reason.rs` is beside a runtime of 8,590 lines, 9,914 with its own tests.",
+    ] {
+        assert!(reason_rs_line_citations(fine).is_empty(), "{fine}");
+    }
+
+    let mut cited = Vec::new();
+    let mut paragraphs_naming_it = 0usize;
+    for rel in tracked_prose(&["docs", "lean", "isabelle", "rocq"]) {
+        let Ok(text) = std::fs::read_to_string(repo().join(&rel)) else { continue };
+        for (line, paragraph) in paragraphs(&text) {
+            if !paragraph.contains("reason.rs") {
+                continue;
+            }
+            paragraphs_naming_it += 1;
+            for hit in reason_rs_line_citations(&paragraph) {
+                cited.push(format!("{rel}:{line}: {hit}"));
+            }
+        }
+    }
+    assert!(
+        paragraphs_naming_it > 0,
+        "no paragraph names src/reason.rs anywhere, so the scan read nothing"
+    );
+    assert!(
+        cited.is_empty(),
+        "{} citation(s) of src/reason.rs by line number:\n  {}\n\nThe file grows above the line \
+         and nothing moves the number, so the citation comes to point at unrelated code. Cite the \
+         function by name, and add a row to CITED_BY_NAME if the sentence says what the function \
+         does.",
+        cited.len(),
+        cited.join("\n  ")
+    );
+}
+
+/// The body of the one function in `source` whose signature starts with
+/// `signature`: from the signature to the brace that closes it, found by the
+/// indentation the signature has.
+fn body_of<'a>(source: &'a str, signature: &str, file: &str) -> &'a str {
+    assert_eq!(
+        source.matches(signature).count(),
+        1,
+        "{file} must hold exactly one `{signature}`, or a citation of it by name is ambiguous"
+    );
+    let at = source.find(signature).expect("counted above");
+    let indent = &source[source[..at].rfind('\n').map_or(0, |i| i + 1)..at];
+    assert!(indent.chars().all(|c| c == ' '), "`{signature}` does not start its line in {file}");
+    let end = source[at..]
+        .find(&format!("\n{indent}}}\n"))
+        .unwrap_or_else(|| panic!("`{signature}` in {file} is never closed at its own indentation"));
+    &source[at..at + end]
+}
+
+/// Each citation by name that replaced a line number: the document, the words
+/// that cite, the source file, the signature of the function named, and what
+/// its body must hold for the sentence to stay true.
+const CITED_BY_NAME: &[(&str, &str, &str, &str, &[&str])] = &[
+    (
+        "docs/concurrency-inventory.md",
+        "`Reasoner::run_horn` in `src/reason.rs` takes `&Arc<GraphStore>`",
+        "src/reason.rs",
+        "pub fn run_horn(",
+        &["graph: &Arc<GraphStore>", "Self::run_horn_scoped("],
+    ),
+    (
+        "docs/concurrency-inventory.md",
+        "reads the store through `run_horn_scoped`, at the call to `triples_in_scope`",
+        "src/reason.rs",
+        "pub fn run_horn_scoped(",
+        &["graph.triples_in_scope("],
+    ),
+    (
+        "docs/decisions/0014-a-verifier-that-cannot-read-the-code-verifies-a-rewrite.md",
+        "`src/reason.rs`, inside `parse_rules` itself",
+        "src/reason.rs",
+        "pub fn parse_rules(",
+        &["RulePattern {"],
+    ),
+    (
+        "docs/decisions/0014-a-verifier-that-cannot-read-the-code-verifies-a-rewrite.md",
+        "`src/rulesyntax.rs`, in `Import::accept`",
+        "src/rulesyntax.rs",
+        "fn accept(",
+        &["RulePattern {", "parse_rules("],
+    ),
+];
+
+#[test]
+fn a_function_cited_by_name_still_does_what_the_sentence_says() {
+    let mut wrong = Vec::new();
+    for &(doc, words, file, signature, needles) in CITED_BY_NAME {
+        if !flat(&read(doc)).contains(words) {
+            wrong.push(format!("{doc}: expected to find {words:?}"));
+        }
+        let source = read(file);
+        let body = body_of(&source, signature, file);
+        for needle in needles {
+            if !body.contains(needle) {
+                wrong.push(format!(
+                    "{file}: `{signature}` no longer holds `{needle}`, which {doc} says of it"
+                ));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "a document cites a function by name and the two no longer agree:\n  {}\n\nFix the \
+         sentence if the code moved on, and this table with it.",
+        wrong.join("\n  ")
+    );
+}
+
+/// A whole number below one hundred in words, as the prose here spells one.
+fn spell(n: usize) -> String {
+    const ONES: [&str; 20] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+        "nineteen",
+    ];
+    const TENS: [&str; 10] =
+        ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+    assert!(n < 100, "{n} is past what this spells");
+    match (n / 10, n % 10) {
+        (0 | 1, _) => ONES[n].to_string(),
+        (tens, 0) => TENS[tens].to_string(),
+        (tens, ones) => format!("{}-{}", TENS[tens], ONES[ones]),
+    }
+}
+
+/// The number a word states, in digits or spelled out.
+fn number(word: &str) -> Option<usize> {
+    if !word.is_empty() && word.chars().all(|c| c.is_ascii_digit()) {
+        return word.parse().ok();
+    }
+    (1..100).find(|&n| spell(n) == word)
+}
+
+/// The measurement: the engine's own rule tables.
+struct RuleCounts {
+    /// Rules the fixpoint evaluates.
+    rules: usize,
+    /// Of those, the ones the `rdfs` profile switches on.
+    rdfs: usize,
+    /// Rules of Horn shape, which is the built-in table with a rule that has
+    /// two rows counted once.
+    horn: usize,
+    /// Rows of the built-in table.
+    entries: usize,
+    /// Rules that read an RDF list and so are not in that table.
+    list: usize,
+}
+
+fn rule_counts() -> RuleCounts {
+    use open_ontologies::reason::{BUILTIN_RULES, CHAINED_RULES, RULES_EVALUATED};
+    let horn: std::collections::BTreeSet<&str> = BUILTIN_RULES.iter().map(|r| r.name).collect();
+    let c = RuleCounts {
+        rules: RULES_EVALUATED.len(),
+        rdfs: RULES_EVALUATED.iter().filter(|(_, profile)| *profile == "rdfs").count(),
+        horn: horn.len(),
+        entries: BUILTIN_RULES.len(),
+        list: CHAINED_RULES.len(),
+    };
+    assert_eq!(
+        c.horn + c.list,
+        c.rules,
+        "the Horn rules and the list rules together must be the rule table, or these counts \
+         measure nothing"
+    );
+
+    // The Lean prose counts the Lean tables, so they must be the same size.
+    let rules_lean = read("lean/OOCert/Rules.lean");
+    let at = rules_lean.find("\ninductive Rule\n").expect("`inductive Rule` is in Rules.lean");
+    let end = rules_lean[at..].find("\nderiving").expect("`Rule` derives its instances") + at;
+    assert_eq!(
+        rules_lean[at..end].matches('|').count(),
+        c.rules,
+        "`OOCert.Rule` and `reason::RULES_EVALUATED` differ in length"
+    );
+    let builtin_lean = read("lean/OOCert/HornBuiltin.lean");
+    let at = builtin_lean.find("def asHorn : List RulePattern :=").expect("`asHorn` is defined");
+    let open = builtin_lean[at..].find('[').expect("`asHorn` is a list literal") + at;
+    let close = builtin_lean[open..].find(']').expect("the list literal closes") + open;
+    assert_eq!(
+        builtin_lean[open + 1..close].split(',').filter(|e| !e.trim().is_empty()).count(),
+        c.entries,
+        "`OOCert.Builtin.asHorn` and `reason::BUILTIN_RULES` differ in length"
+    );
+    c
+}
+
+/// Every place the prose states one of those counts, with the phrase that
+/// identifies it. Add a row when a new one is written. 78 is the profile's rule
+/// count from the W3C tables: a constant of the specification, not a
+/// measurement of this code.
+fn rule_count_claims(c: &RuleCounts) -> Vec<(&'static str, String)> {
+    let (rules, horn, entries, list) =
+        (spell(c.rules), spell(c.horn), spell(c.entries), spell(c.list));
+    vec![
+        ("lean/OOCert/Horn.lean", format!("`Rules.lean` hardcodes {rules} rules")),
+        ("lean/OOCert/Horn.lean", format!("{horn} of the {rules} built-in rules")),
+        ("lean/OOCert/HornWitness.lean", format!("{horn} of the {rules} hardcoded rules")),
+        ("lean/OOCert/HornBuiltin.lean", format!("{horn} of the engine's {rules} rules are Horn rules")),
+        ("lean/OOCert/HornBuiltin.lean", format!("{horn} of the {rules} rule ids the engine emits qualify")),
+        ("lean/OOCert/HornBuiltin.lean", format!("the table has {entries} entries")),
+        ("lean/OOCert/Mixed.lean", format!("the {rules} arms are reused unchanged")),
+        ("lean/OOCert/Mixed.lean", format!("applied to the {horn} built-in rules")),
+        ("lean/OOCert/Mixed.lean", format!("mix the {horn} built-in rules")),
+        ("lean/OOCert/Mixed.lean", format!("the {list} hardcoded arms")),
+        ("lean/OOCert/Conforming.lean", format!("the {rules} rules of this checker")),
+        ("lean/OOCert/W3C.lean", format!("that the {rules} rules consume")),
+        ("docs/lean-certificates.md", format!("the {rules} built-in rules were {rules} arms in the checker")),
+        ("docs/lean-certificates.md", format!("{horn} of the engine's {rules} rules are Horn rules")),
+        ("docs/lean-certificates.md", format!("which has {entries} entries")),
+        ("docs/lean-certificates.md", format!("reading of the {rules} rules' vocabulary")),
+        ("docs/lean-certificates.md", format!("covering {} of the profile's 78 rules", c.rules)),
+        ("docs/explanation.md", format!("this engine's {} of the profile's 78 rules", c.rules)),
+        ("docs/projection-entailment.md", format!("{} of OWL 2 RL's 78 rules", c.rules)),
+        ("docs/reasoning.md", format!("{} of the {} rules", c.rdfs, c.rules)),
+        ("rocq/README.md", format!("each of the {entries} arms")),
+        ("isabelle/README.md", format!("the {} arms", c.entries)),
+    ]
+}
+
+#[test]
+fn the_prose_states_the_rule_counts_the_engine_has() {
+    let c = rule_counts();
+    let mut wrong = Vec::new();
+    for (file, claim) in rule_count_claims(&c) {
+        if !flat(&read(file)).to_lowercase().contains(&claim.to_lowercase()) {
+            wrong.push(format!("{file}: expected to find {claim:?}"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "the engine evaluates {} rules, {} of them of Horn shape in a built-in table of {} rows, \
+         and {} that read an RDF list. The prose does not say so everywhere it states a count:\n  \
+         {}\n\nFix the prose rather than this test: the tables in src/reason.rs are the \
+         measurement. If a claim was deliberately removed or reworded, update `rule_count_claims` \
+         and say why in the commit.",
+        c.rules,
+        c.horn,
+        c.entries,
+        c.list,
+        wrong.join("\n  ")
+    );
+}
+
+/// Each number a paragraph states as a count of built-in rules, in the shapes
+/// such a count is written in here: "N built-in rules", "N hardcoded arms",
+/// "K of the N built-in rules", and "hardcodes N rules".
+///
+/// A bare "N rules" or "N arms" is deliberately not one of them. The tree
+/// counts other things in those words, the arms derived in `W3C.lean` and the
+/// rules that conclude `false` among them, and a scan that flagged those would
+/// be noise.
+fn built_in_rule_counts(paragraph: &str) -> Vec<(usize, String)> {
+    let text = flat(paragraph).to_lowercase();
+    let words: Vec<&str> = text
+        .split(' ')
+        .map(|w| w.trim_matches(|c: char| !(c.is_alphanumeric() || c == '-')))
+        .collect();
+    let mut found = Vec::new();
+    for (i, w) in words.windows(3).enumerate() {
+        if matches!(w[1], "built-in" | "builtin" | "hardcoded" | "hard-coded")
+            && matches!(w[2], "rules" | "arms")
+            && let Some(n) = number(w[0])
+        {
+            found.push((n, w.join(" ")));
+            if i >= 3
+                && words[i - 2] == "of"
+                && words[i - 1] == "the"
+                && let Some(k) = number(words[i - 3])
+            {
+                found.push((k, words[i - 3..i + 3].join(" ")));
+            }
+        }
+        if w[0] == "hardcodes" && w[2] == "rules" && let Some(n) = number(w[1]) {
+            found.push((n, w.join(" ")));
+        }
+    }
+    found
+}
+
+/// The other half, as `no_stale_tool_count_survives_anywhere` is to the tool
+/// count: a count nobody listed above is still read, and must be one of the
+/// counts the engine has.
+#[test]
+fn no_stale_count_of_built_in_rules_survives_in_prose() {
+    // The detector first, on the sentences #519 reported.
+    let numbers = |text: &str| -> Vec<usize> {
+        built_in_rule_counts(text).into_iter().map(|(n, _)| n).collect()
+    };
+    assert_eq!(numbers("`Rules.lean` hardcodes twenty rules and"), [20]);
+    assert_eq!(numbers("Eighteen of the twenty built-in rules,\n`rdfs7`"), [20, 18]);
+    assert_eq!(numbers("that eighteen of the twenty hardcoded\nrules are instances"), [20, 18]);
+    assert_eq!(numbers("The twenty built-in rules were twenty arms in the checker"), [20]);
+    assert_eq!(numbers("the 2 hardcoded arms `cls-int1` and `cls-uni`"), [2]);
+    assert!(numbers("the built-in rules, fourteen arms and seventeen rules").is_empty());
+
+    let c = rule_counts();
+    let justifiable = [c.rules, c.horn, c.entries, c.list];
+    // Records of what was true when they were written, as in the tool count.
+    const DATED: [&str; 3] = ["docs/decisions/", "docs/plans/", "docs/superpowers/"];
+
+    let mut wrong = Vec::new();
+    for rel in tracked_prose(&["docs", "lean"]) {
+        if DATED.iter().any(|d| rel.starts_with(d)) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(repo().join(&rel)) else { continue };
+        for (line, paragraph) in paragraphs(&text) {
+            for (n, phrase) in built_in_rule_counts(&paragraph) {
+                if !justifiable.contains(&n) {
+                    wrong.push(format!("{rel}:{line}: \"{phrase}\""));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} count(s) of built-in rules state a number the engine does not have. It evaluates {} \
+         rules, {} of them of Horn shape in a built-in table of {} rows, and {} that read an RDF \
+         list:\n  {}",
+        wrong.len(),
+        c.rules,
+        c.horn,
+        c.entries,
+        c.list,
+        wrong.join("\n  ")
+    );
+}
+
+/// `Model` reads some properties off an RDF list in the asserted graph, and
+/// its docstring said "the two list constructors" after it had come to read
+/// more. A count of them is not stated any more. The names are, and they are
+/// read off the fields.
+#[test]
+fn the_model_docstring_names_every_list_property_model_reads() {
+    let source = read("lean/OOCert/Semantics.lean");
+    let at = source.find("\nstructure Model ").expect("`structure Model` is in Semantics.lean") + 1;
+    let doc = &source[source[..at].rfind("/--").expect("`Model` has a docstring")..at];
+
+    // The fields: every indented line after the `structure` line.
+    let mut properties = std::collections::BTreeSet::new();
+    for line in source[at..].lines().skip(1) {
+        if !line.is_empty() && !line.starts_with(' ') {
+            break;
+        }
+        // `(⟨c, V.intersectionOf, l⟩ : Triple) ∈ G → Chain G l ms`
+        if let Some(chain) = line.find("⟩ : Triple) ∈ G → Chain G ")
+            && let Some(v) = line[..chain].rfind("V.")
+            && let Some(name) = line[v + 2..chain].split(',').next()
+        {
+            properties.insert(name.trim().to_string());
+        }
+    }
+    assert!(
+        properties.contains("intersectionOf") && properties.contains("unionOf"),
+        "the fields of `Model` were not read: {properties:?}"
+    );
+
+    let missing: Vec<String> = properties
+        .iter()
+        .map(|p| format!("owl:{p}"))
+        .filter(|term| !doc.contains(&format!("`{term}`")))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "`Model` reads a list for {properties:?} and its docstring does not name {missing:?}:\n{doc}"
     );
 }

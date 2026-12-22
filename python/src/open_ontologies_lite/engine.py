@@ -4,6 +4,13 @@ No compilation, no native build step: pyoxigraph ships the Oxigraph engine as a
 prebuilt wheel, so everything here is pure Python glue around it. This module is
 deliberately MCP-free so it can be unit-tested in isolation; server.py wires it
 to the MCP transport.
+
+A pyoxigraph store respells a literal of an XSD value type when it is inserted
+(`"01"^^xsd:nonNegativeInteger` comes back as `"1"^^xsd:integer`), so the engine
+loads through `AsWrittenStore` and reads terms back through it: what is reasoned
+over, counted, dumped, saved and converted is what the document wrote (#515).
+SPARQL goes to the pyoxigraph store underneath and has that store's spelling;
+`as_written.py` says why that part cannot be changed here.
 """
 
 from __future__ import annotations
@@ -12,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pyoxigraph as ox
+
+from .as_written import AsWrittenStore
 
 # Map friendly format names to Oxigraph RdfFormat values.
 _FORMATS = {
@@ -75,7 +84,10 @@ class OntologyEngine:
     """A single in-memory ontology store with the core lifecycle operations."""
 
     def __init__(self) -> None:
-        self.store = ox.Store()
+        # `written` is what every read of a term goes through. `store` is the
+        # pyoxigraph store inside it, which SPARQL runs against.
+        self.written = AsWrittenStore()
+        self.store = self.written.store
 
     # ---- validation -------------------------------------------------------
     @staticmethod
@@ -91,16 +103,16 @@ class OntologyEngine:
     # ---- load / clear -----------------------------------------------------
     def load(self, data: str, fmt: str = "turtle") -> int:
         """Load RDF text into the store; return total triple count afterwards."""
-        self.store.load(data.encode("utf-8"), format=resolve_format(fmt))
-        return len(self.store)
+        self.written.load(data.encode("utf-8"), resolve_format(fmt))
+        return len(self.written)
 
     def load_path(self, path: str, fmt: str | None = None) -> int:
         p = Path(path)
         rdf_format = resolve_format(fmt) if fmt else ox.RdfFormat.from_extension(p.suffix.lstrip("."))
         if rdf_format is None:
             raise ValueError(f"cannot infer format from {path!r}; pass fmt explicitly")
-        self.store.load(path=str(p), format=rdf_format)
-        return len(self.store)
+        self.written.load(path=str(p), format=rdf_format)
+        return len(self.written)
 
     def load_rows(
         self,
@@ -118,12 +130,12 @@ class OntologyEngine:
         return self.load(ntriples, "ntriples")
 
     def clear(self) -> None:
-        self.store.clear()
+        self.written.clear()
 
     # ---- stats ------------------------------------------------------------
     def stats(self) -> dict[str, int]:
         return {
-            "triples": len(self.store),
+            "triples": len(self.written),
             "classes": self._count(
                 f"SELECT (COUNT(DISTINCT ?c) AS ?n) WHERE {{ ?c a ?t "
                 f"VALUES ?t {{ <{OWL_CLASS}> <{RDFS_CLASS}> }} }}"
@@ -145,7 +157,11 @@ class OntologyEngine:
 
     # ---- query ------------------------------------------------------------
     def query(self, sparql: str) -> dict:
-        """Run SPARQL. Returns a typed dict for SELECT / ASK / CONSTRUCT/DESCRIBE."""
+        """Run SPARQL. Returns a typed dict for SELECT / ASK / CONSTRUCT/DESCRIBE.
+
+        The pyoxigraph store answers, so a literal is matched by value and comes
+        back in that store's spelling, not always the document's.
+        """
         result = self.store.query(sparql)
         if isinstance(result, ox.QueryBoolean):
             return {"type": "boolean", "boolean": bool(result)}
@@ -174,25 +190,24 @@ class OntologyEngine:
         rdf_format = resolve_format(fmt) if fmt else ox.RdfFormat.from_extension(p.suffix.lstrip("."))
         if rdf_format is None:
             raise ValueError(f"cannot infer format from {path!r}; pass fmt explicitly")
-        _dump(self.store, str(p), rdf_format)
+        _dump(self.written, str(p), rdf_format)
         return str(p)
 
     def dump(self, fmt: str = "turtle") -> str:
         """Serialize the loaded store, using the default graph for triple formats."""
-        out = _dump(self.store, None, resolve_format(fmt))
+        out = _dump(self.written, None, resolve_format(fmt))
         return out.decode("utf-8") if isinstance(out, (bytes, bytearray)) else str(out)
 
     def dump_union(self) -> str:
         """Serialize the union of the default and named graphs as Turtle."""
-        triples = self.store.query(
-            "CONSTRUCT WHERE { ?s ?p ?o }", use_default_graph_as_union=True
-        )
-        return triples.serialize(format=ox.RdfFormat.TURTLE).decode("utf-8")
+        # A triple held in two graphs is one triple of the union.
+        triples = dict.fromkeys(quad.triple for quad in self.written)
+        return ox.serialize(triples, format=ox.RdfFormat.TURTLE).decode("utf-8")
 
     @staticmethod
     def convert(data: str, from_fmt: str, to_fmt: str) -> str:
-        tmp = ox.Store()
-        tmp.load(data.encode("utf-8"), format=resolve_format(from_fmt))
+        tmp = AsWrittenStore()
+        tmp.load(data.encode("utf-8"), resolve_format(from_fmt))
         out = _dump(tmp, None, resolve_format(to_fmt))
         return out.decode("utf-8") if isinstance(out, (bytes, bytearray)) else str(out)
 
@@ -298,7 +313,7 @@ class OntologyEngine:
                         f"{type(r).__name__}"
                     )
         result = run_horn(
-            self.store,
+            self.written,
             table,
             certificate_dir=certificate_dir,
             graphs=graphs,
@@ -347,7 +362,7 @@ def _triple_key(t) -> str:
     return f"{tr.subject} {tr.predicate} {tr.object}"
 
 
-def _dump(store: ox.Store, output, rdf_format: ox.RdfFormat):
+def _dump(store: AsWrittenStore, output, rdf_format: ox.RdfFormat):
     """Dump a store, selecting the default graph for triples-only formats.
 
     A Store holds quads, so dumping to a dataset-incapable format (N-Triples,

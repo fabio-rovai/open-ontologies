@@ -152,6 +152,45 @@ fn an_accepting_checker_mints_the_certified_word() {
     assert_eq!(checker["exit"], 0, "{r}");
 }
 
+/// The engine's own sentence about an accepted refutation (#517). It said the
+/// refutation was accepted "under the owl:disjointWith reading" whatever rule
+/// closed it, the same constant the checker used to print. A clash by
+/// `eq-diff1` holds no `owl:disjointWith` triple and its proof uses none. The
+/// engine holds a token for the acceptance and not the checker's report, so it
+/// does not restate the reading: it says where the checker prints it.
+#[test]
+fn the_engine_does_not_say_an_eq_diff1_refutation_rests_on_owl_disjoint_with() {
+    let real = repo().join("lean/.lake/build/bin/oo-refute");
+    if common::skip_unless(
+        real.is_file(),
+        &format!("the real oo-refute at {}", real.display()),
+        "cd lean && lake build oo-refute",
+    ) {
+        return;
+    }
+
+    let dir = scratch("accepted-eq-diff1");
+    let graph = ontology(":a owl:sameAs :b . :a owl:differentFrom :b .\n");
+    let r = with_refute_env(&real, || reason(&graph, &dir));
+
+    assert_eq!(r["inconsistency"]["refutation"]["rule"], "eq-diff1", "{r}");
+    assert_eq!(r["inconsistency"]["checked_by_lean"], true, "{r}");
+    let means = r["inconsistency"]["means"].as_str().expect("an accepted refutation has `means`");
+    assert!(
+        !means.contains("owl:disjointWith"),
+        "the graph holds no owl:disjointWith triple and the refutation uses none: {means}"
+    );
+    assert!(
+        means.contains("`reading`"),
+        "the sentence names the field the checker states the reading in: {means}"
+    );
+    // The command it points at is in the report, so the pointer leads somewhere.
+    let check_with = r["inconsistency"]["refutation"]["checker"]["check_with"]
+        .as_str()
+        .expect("check_with");
+    assert!(check_with.contains("oo-refute check"), "{check_with}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_checker_that_says_ok_with_the_wrong_theorem_is_not_accepted() {

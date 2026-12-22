@@ -83,3 +83,9 @@ to 33 rows. The list rules grow from five to six. Three siblings are left out: `
 
 The Python engine cannot fire `cls-maxqc3`. Its store rewrites `"1"^^xsd:nonNegativeInteger` to
 `"1"^^xsd:integer` when it loads a file, so the rule never sees the literal it needs.
+
+## Since written
+
+The Python engine now fires `cls-maxqc3` (#515). It loads a document through `AsWrittenStore`,
+which keeps each literal as the document wrote it. The graph that the two engines are compared
+on for this rule is `tests/fixtures/horn-coverage/cls-maxqc3.ttl`.

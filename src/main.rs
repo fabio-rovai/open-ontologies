@@ -583,7 +583,9 @@ enum Commands {
         profile: String,
         /// Persist evidence and derivations for explicit dependency retraction.
         /// Adds reasoning time and storage for rule instances and dependency indexes;
-        /// see docs/reasoning.md for measured costs. Disabled by default.
+        /// see docs/reasoning.md for measured costs. A property chain has one
+        /// instance per path and a key one per choice of shared values, so the run
+        /// is refused when one conclusion has more than 10000. Disabled by default.
         #[arg(long)]
         track_derivations: bool,
         /// Write a derivation certificate (asserted.tsv + derivations.tsv)

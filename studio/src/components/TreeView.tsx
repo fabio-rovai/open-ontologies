@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import * as mcp from '../lib/mcp-client';
-import { onGraphChanged } from '../lib/graph-refresh';
+import { onGraphChanged, notifyGraphChanged } from '../lib/graph-refresh';
 import { useEngine } from '../hooks/useEngine';
 
 interface TreeViewProps {
@@ -197,6 +197,11 @@ export function TreeView({ onNodeSelect }: TreeViewProps) {
   const [connections, setConnections] = useState<{ label: string; targetId: string; targetLabel: string }[]>([]);
   const [versionStack, setVersionStack] = useState<string[]>([]);
   const [undoInProgress, setUndoInProgress] = useState(false);
+  // True from the moment a reload starts until its snapshot is on the stack.
+  // In between, the top of the stack is the state BEFORE the newest edit, so an
+  // Undo would take its target one version too far back and remove two edits.
+  const [snapshotPending, setSnapshotPending] = useState(false);
+  const pendingSnapshotsRef = useRef(0);
   const [langFilter, setLangFilter] = useState<string>('en');
   // `loadTree` is subscribed through `onGraphChanged` and re-runs after every
   // mutation, so it must not close over `langFilter`: with the value captured in
@@ -212,12 +217,23 @@ export function TreeView({ onNodeSelect }: TreeViewProps) {
   const [scrollTop, setScrollTop] = useState(0);
   const [viewHeight, setViewHeight] = useState(600);
   const versionCounterRef = useRef(0);
+  // Set by Undo so the reload it triggers keeps the restored version on top of
+  // the stack instead of saving a copy of it under a new label.
+  const skipSnapshotRef = useRef(false);
 
   // Node lookup for connections
   const nodeMapRef = useRef<Map<string, { label: string; uri: string; nodeType: NodeType }>>(new Map());
   const labelMapRef = useRef<LabelMap>(new Map());
 
   const loadTree = useCallback(async () => {
+    // Read and clear the flag up front, so a reload that fails cannot leave it
+    // set and swallow the snapshot of a later edit.
+    const skipSnapshot = skipSnapshotRef.current;
+    skipSnapshotRef.current = false;
+    if (!skipSnapshot) {
+      pendingSnapshotsRef.current++;
+      setSnapshotPending(true);
+    }
     try {
       const [classesText, subclassText, objPropsText, dataPropsText, individualsText] = await Promise.all([
         mcp.sparqlQuery(QUERIES.classes),
@@ -376,15 +392,19 @@ export function TreeView({ onNodeSelect }: TreeViewProps) {
       refreshStats();
 
       // Auto-snapshot for undo: save a version after each tree load (triggered by mutations)
-      try {
-        const vName = `studio_auto_v${versionCounterRef.current++}`;
-        await mcp.callTool('onto_version', { name: vName });
-        setVersionStack(prev => [...prev, vName]);
-      } catch (e) {
-        console.warn('Auto-version snapshot failed:', e);
+      if (!skipSnapshot) {
+        try {
+          const vName = `studio_auto_v${versionCounterRef.current++}`;
+          await mcp.saveVersion(vName);
+          setVersionStack(prev => [...prev, vName]);
+        } catch (e) {
+          console.warn('Auto-version snapshot failed:', e);
+        }
       }
     } catch (e) {
       console.error('Failed to load tree:', e);
+    } finally {
+      if (!skipSnapshot && --pendingSnapshotsRef.current === 0) setSnapshotPending(false);
     }
   }, [refreshStats]);
 
@@ -550,20 +570,30 @@ SELECT ?prop ?propLabel ?target ?targetLabel ?dir WHERE {
   const collapseAll = useCallback(() => setExpanded(new Set(roots.map(r => r.id))), [roots]);
 
   const handleUndo = useCallback(async () => {
-    if (versionStack.length < 2 || undoInProgress) return;
+    if (versionStack.length < 2 || undoInProgress || snapshotPending) return;
     setUndoInProgress(true);
     try {
       // Roll back to the version before the most recent one
       const target = versionStack[versionStack.length - 2];
-      await mcp.callTool('onto_rollback', { name: target });
+      await mcp.rollbackToVersion(target);
+      // Every other edit is written to the project file, so an undo is too;
+      // otherwise the undone edit comes back at the next start.
+      await mcp.saveGraphToFile();
+      // The target's own snapshot now matches the graph, so it stays on top of
+      // the stack: drop only the version being undone, and skip the snapshot the
+      // reload would otherwise save. Nothing is dropped unless the rollback and
+      // the save both succeeded.
       setVersionStack(prev => prev.slice(0, -1));
-      await loadTree();
+      skipSnapshotRef.current = true;
+      // Tell every view, not just this one: the tree reloads once through its
+      // own subscription, and the 3D graph and the Property Inspector refresh too.
+      notifyGraphChanged();
     } catch (e) {
       console.error('Undo failed:', e);
     } finally {
       setUndoInProgress(false);
     }
-  }, [versionStack, undoInProgress, loadTree]);
+  }, [versionStack, undoInProgress, snapshotPending]);
 
   const toggleType = useCallback((type: NodeType) => {
     setHiddenTypes(prev => { const next = new Set(prev); if (next.has(type)) next.delete(type); else next.add(type); return next; });
@@ -632,10 +662,10 @@ SELECT ?prop ?propLabel ?target ?targetLabel ?dir WHERE {
             </button>
           ))}
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 3 }}>
-            <button onClick={handleUndo} disabled={versionStack.length < 2 || undoInProgress} title={versionStack.length < 2 ? 'No versions to undo' : `Undo to ${versionStack[versionStack.length - 2]}`} style={{
-              background: 'none', border: '1px solid #313244', borderRadius: 4, padding: '1px 6px', fontSize: 10, cursor: versionStack.length < 2 || undoInProgress ? 'not-allowed' : 'pointer',
-              color: versionStack.length < 2 || undoInProgress ? '#45475a' : '#f38ba8',
-              opacity: versionStack.length < 2 || undoInProgress ? 0.4 : 1,
+            <button onClick={handleUndo} disabled={versionStack.length < 2 || undoInProgress || snapshotPending} title={versionStack.length < 2 ? 'No versions to undo' : `Undo to ${versionStack[versionStack.length - 2]}`} style={{
+              background: 'none', border: '1px solid #313244', borderRadius: 4, padding: '1px 6px', fontSize: 10, cursor: versionStack.length < 2 || undoInProgress || snapshotPending ? 'not-allowed' : 'pointer',
+              color: versionStack.length < 2 || undoInProgress || snapshotPending ? '#45475a' : '#f38ba8',
+              opacity: versionStack.length < 2 || undoInProgress || snapshotPending ? 0.4 : 1,
             }}>{undoInProgress ? 'Undoing...' : 'Undo'}</button>
             <button onClick={expandAll} style={{ background: 'none', border: '1px solid #313244', color: '#6c7086', borderRadius: 4, padding: '1px 6px', fontSize: 10, cursor: 'pointer' }}>Expand</button>
             <button onClick={collapseAll} style={{ background: 'none', border: '1px solid #313244', color: '#6c7086', borderRadius: 4, padding: '1px 6px', fontSize: 10, cursor: 'pointer' }}>Collapse</button>

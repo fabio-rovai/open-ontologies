@@ -168,6 +168,37 @@ impl DerivationGraph {
     }
 }
 
+/// The most instances of ONE conclusion a derivation capture records for a
+/// rule whose instances multiply (#518).
+///
+/// A capture records every instance of a rule, because the ledger retracts by
+/// asking which recorded instances still stand and an instance it never saw is
+/// a support it cannot count. For `prp-spo2` and `prp-key` the instances of one
+/// conclusion are a PRODUCT: one per path through the chain, one per choice of
+/// a shared value at every key property. Eight values at each of six key
+/// properties is 262,144 instances of one `owl:sameAs`, in each direction, from
+/// a graph of 52 lines, and that run did not come back.
+///
+/// Past this many the run stops and says which rule, which conclusion and what
+/// multiplied. Recording some of them is not an option: a ledger holding part
+/// of a conclusion's support would withdraw the conclusion while an unrecorded
+/// instance still stood. The figure is a few seconds of recording on a debug
+/// build, which measured about a millisecond an instance.
+pub const MAX_CAPTURED_INSTANCES_OF_ONE_CONCLUSION: u64 = 10_000;
+
+/// What a run says when a capture would pass the limit above.
+fn capture_would_multiply(rule: &str, conclusion: &str, instances: &str, of_what: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "this run records every instance of every rule, and {rule} has one instance for \
+         {of_what}: {instances} of them conclude {conclusion}, past the limit of \
+         {MAX_CAPTURED_INSTANCES_OF_ONE_CONCLUSION} for one conclusion. The count is a product, \
+         so it grows with every link of the chain or property of the key. Nothing was written. \
+         Run the same reasoning without --track-derivations, which keeps one derivation of each \
+         conclusion and is not affected; a ledger that held only some of these instances would \
+         withdraw the conclusion while another instance still stood"
+    )
+}
+
 /// Collector threaded through the fixpoint when a caller asked for the DAG.
 #[derive(Default)]
 struct Capture {
@@ -2714,7 +2745,7 @@ impl Reasoner {
                 // recognised by a mark on the name, one comparison, and
                 // skipped. Only the derivation DAG wants every instance, and
                 // a capture skips none.
-                let mut same: HashMap<u32, Vec<u32>> = HashMap::new();
+                let mut same: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
                 // The same pairs from the other end: who is stated the same
                 // as `o`. Read only by the marks below.
                 let mut same_of: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -2972,10 +3003,15 @@ impl Reasoner {
                         // current start. The pairs of the first link are
                         // sorted on the subject, so one start is one run.
                         let mut expanded: HashSet<(usize, u32)> = HashSet::new();
+                        // For a capture: the paths found so far from the
+                        // current start to each end, which is the instances of
+                        // one conclusion.
+                        let mut paths_to: HashMap<u32, u64> = HashMap::new();
                         let mut start: Option<u32> = None;
                         for &(u1, u2) in &links[&first] {
                             if start != Some(u1) {
                                 expanded.clear();
+                                paths_to.clear();
                                 start = Some(u1);
                             }
                             nodes.clear();
@@ -2993,6 +3029,27 @@ impl Reasoner {
                                     let own_link = (0..n).any(|i| {
                                         members[i] == *p && nodes[i] == u1 && nodes[i + 1] == nodes[n]
                                     });
+                                    if !own_link && every_instance {
+                                        let found = paths_to.entry(nodes[n]).or_insert(0);
+                                        *found += 1;
+                                        if *found > MAX_CAPTURED_INSTANCES_OF_ONE_CONCLUSION {
+                                            return Err(capture_would_multiply(
+                                                "prp-spo2",
+                                                &format!(
+                                                    "{} {} {}",
+                                                    interner.resolve(t.0),
+                                                    interner.resolve(t.1),
+                                                    interner.resolve(t.2)
+                                                ),
+                                                &format!(
+                                                    "more than {MAX_CAPTURED_INSTANCES_OF_ONE_CONCLUSION}"
+                                                ),
+                                                &format!(
+                                                    "every path through the {n} links of a property chain"
+                                                ),
+                                            ));
+                                        }
+                                    }
                                     if !own_link {
                                         let premises: Vec<Fact> = if certify {
                                             let mut v = vec![(*p, owl_chain, *head)];
@@ -3249,6 +3306,26 @@ impl Reasoner {
                                     if shared[k].is_empty() {
                                         continue 'pairs;
                                     }
+                                }
+                                // Known before one tuple is walked.
+                                let tuples = shared
+                                    .iter()
+                                    .fold(1u64, |all, s| all.saturating_mul(s.len() as u64));
+                                if tuples > MAX_CAPTURED_INSTANCES_OF_ONE_CONCLUSION {
+                                    return Err(capture_would_multiply(
+                                        "prp-key",
+                                        &format!(
+                                            "{} {} {}",
+                                            interner.resolve(x),
+                                            interner.resolve(owl_sameas),
+                                            interner.resolve(y)
+                                        ),
+                                        &tuples.to_string(),
+                                        &format!(
+                                            "every choice of a shared value at each of the {n} \
+                                             properties of a key"
+                                        ),
+                                    ));
                                 }
                                 choice.fill(0);
                                 'choices: loop {
@@ -3943,12 +4020,12 @@ impl Reasoner {
                                     inconsistency["means"] = serde_json::json!(
                                         "this engine found a contradiction in the closure it \
                                          computed, and THIS MACHINE'S `oo-refute` ACCEPTED the \
-                                         refutation written for it, under the owl:disjointWith \
-                                         reading. That is a machine-checked result about the \
+                                         refutation written for it, under the reading its \
+                                         closing rule rests on, which `check_with` prints as \
+                                         `reading`. That is a machine-checked result about the \
                                          asserted triples in `asserted.tsv`: no model of them \
-                                         gives owl:disjointWith its OWL 2 meaning. It is \
-                                         relative to that reading, and a run that finds no \
-                                         clash is still not a consistency result."
+                                         satisfies that reading. It is relative to that reading, \
+                                         and a run that finds no clash is not a consistency result."
                                     );
                                     "this refutation was ACCEPTED by this \
                                          machine's `oo-refute`, which named the theorem this \
