@@ -1,0 +1,55 @@
+# COVERAGE FIXTURE. Deliberate test data, not an ontology about anything.
+#
+# RULE: cls-maxqc3
+# W3C OWL 2 Web Ontology Language Profiles (Second Edition), section 4.3,
+# Table 6: The Semantics of Classes.
+# https://www.w3.org/TR/owl2-profiles/#Reasoning_in_OWL_2_RL_and_RDF_Graphs_using_Rules
+#
+#   T(?x, owl:maxQualifiedCardinality, "1"^^xsd:nonNegativeInteger)
+#   T(?x, owl:onProperty, ?p)
+#   T(?x, owl:onClass, ?c)
+#   T(?u, rdf:type, ?x)
+#   T(?u, ?p, ?y1)
+#   T(?y1, rdf:type, ?c)
+#   T(?u, ?p, ?y2)
+#   T(?y2, rdf:type, ?c)
+#     ->  T(?y1, owl:sameAs, ?y2)
+#
+# WHY IT EXISTS. The rule joined the built-in table in #506 and fires in no
+# document this repository tracks: the one ontology that states a qualified
+# maximum cardinality of one over a class, docs/assets/hqdm/hqdm.owl, has no
+# individuals. Until #515 it could not fire through tools/horn_differential.py
+# on any graph at all. The first premise names a literal, and the pyoxigraph
+# store the tool parsed into gave "1"^^xsd:nonNegativeInteger back as
+# "1"^^xsd:integer, so neither engine was shown the literal the rule asks for.
+#
+# EXPECTED: four derivations, all credited to cls-maxqc3:
+#   :a owl:sameAs :a
+#   :a owl:sameAs :b
+#   :b owl:sameAs :a
+#   :b owl:sameAs :b
+#
+# Four and not one. :u has two fillers, and the rule does not ask that ?y1 and
+# ?y2 differ, so each filler is matched with the other and with itself. One
+# filler would fire the rule once and conclude only that it is itself, which
+# says nothing about the join. No eq-* rule is credited with anything: all that
+# eq-sym and eq-trans conclude from these four is already among them.
+#
+# The cardinality must stay spelled exactly as below. "01", or the same value
+# as an xsd:integer, is a different literal and the rule does not fire on it.
+#
+# The restriction is a NAMED node, as in cls-avf.ttl, and for the same reason.
+
+@prefix : <http://ex.org/cover/cls-maxqc3#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+:R owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+   owl:onProperty :p ;
+   owl:onClass :C .
+
+:u a :R ;
+   :p :a , :b .
+
+:a a :C .
+:b a :C .

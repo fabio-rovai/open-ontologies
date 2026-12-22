@@ -54,7 +54,7 @@ the table in #454 and need a stated identity no tracked document has, so the
 corpus run compared the two engines on them zero times and said nothing whatever about
 them. `tests/fixtures/horn-coverage/` now holds one deliberately constructed graph per
 silent rule, each the smallest thing that makes exactly that rule fire, and
-`test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures` runs all eleven
+`test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures` runs every one
 here. The two coverage figures are reported apart and must never be added: 20 of 31 on
 the repository's own RDF, 31 of 31 once graphs written for the purpose are included. A
 rule covered only by its own fixture has been compared on one graph made to fire it and
@@ -62,16 +62,31 @@ on no real ontology, which is a great deal better than zero and is not the same 
 
 21 DECEMBER 2026, TWO MORE ROWS. #505 and #506 added `prp-fp` and `cls-maxqc3`, so the
 table has 33 rows and the figures above are about its first 31. `prp-fp` needs no
-fixture: the bundle `benchmark/ontoaxiom` fires it. `cls-maxqc3` has no fixture either,
-because none can work here. The row matches the cardinality
-`"1"^^xsd:nonNegativeInteger` and nothing else, and the pyoxigraph store every case is
-parsed into hands that literal back as `"1"^^xsd:integer` (measured on 0.5.9, 0.5.12 and
-0.5.14). The Python engine reads the store, and the Rust engine reads the N-Triples
-dumped from it, so neither is ever shown the literal the row names and the rule fires
-on no document, written for the purpose or not. With the fixtures the table is covered
-on 32 of its 33 rows, and this file says nothing whatever about `cls-maxqc3`. The Rust
-engine keeps the datatype when it loads a document itself, and
-`tests/same_as_rules_test.rs` is where its own `cls-maxqc3` is tested.
+fixture: the bundle `benchmark/ontoaxiom` fires it. `cls-maxqc3` could not fire here on
+that date, on a graph written for the purpose or on any other. The row matches the
+cardinality `"1"^^xsd:nonNegativeInteger` and nothing else, and the bare pyoxigraph
+store every case was parsed into hands that literal back as `"1"^^xsd:integer`. The
+Python engine read the store and the Rust engine read the N-Triples dumped from it, so
+neither was shown the literal the row names.
+
+22 DECEMBER 2026, ALL 33 ROWS (#515). The tool now parses every case into an
+`AsWrittenStore`, which gives each literal back as the document wrote it, so the
+N-Triples both engines read carry the document's literals.
+`tests/fixtures/horn-coverage/cls-maxqc3.ttl` is the twelfth fixture, and
+`test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures` runs it: both engines
+derive the same four triples from it, all four credited to `cls-maxqc3`, and the checker
+accepts both certificates. Four and not one, because the fixture gives one subject two
+fillers and the row does not ask that the two differ.
+
+The full run of that day: 454 single documents carrying 209,167 asserted triples and
+deriving 39,361, plus 25 bundles of those documents deriving 61,478 (the two derived
+counts overlap, as before), plus the 12 fixtures, counted apart. Identical sets on both
+engines in every one of the 491 cases, every certificate accepted, and 23 cases not run,
+each listed with its reason. 27 of the 33 rules fired on the repository's own RDF and 33
+of 33 once the fixtures are included. The corpus has grown since September and now fires
+six of the twelve rules that have a fixture. The six it still does not reach, compared
+on their fixture and on nothing else, are `prp-inv2`, `eq-rep-p`, `cls-avf`, `cls-hv2`,
+`scm-svf2` and `cls-maxqc3`.
 """
 
 import importlib.util
@@ -235,12 +250,12 @@ def test_the_slice_is_not_vacuous(slice_rows):
     fired = set()
     for r in rows:
         fired |= {k for k, v in r["by_rule"].items() if v}
-    # 20 and not 33: eleven rules fire in no document this repository ships, and the
-    # slice is made of documents. The other eleven are covered by
-    # `test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures`, from
-    # graphs written for the purpose, and the two counts are never added together.
-    # `prp-fp` and `cls-maxqc3` joined on 21 December 2026 and are in neither count:
-    # see the note of that date at the top of this file.
+    # 20 and not 33: the slice is made of documents, and it was chosen to fire the 20
+    # rules the corpus fired on 14 September 2026. The twelve rules that have a fixture
+    # are covered by `test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures`,
+    # from graphs written for the purpose, and the two counts are never added together.
+    # `prp-fp` is in neither count: the bundle that fires it is not in the slice.
+    # See the notes of 21 and 22 December 2026 at the top of this file.
     assert len(fired) >= 20, (
         f"only {len(fired)} of the 20 corpus-reachable rules fired: {sorted(fired)}"
     )
@@ -336,17 +351,22 @@ def test_the_coverage_fixtures_are_not_part_of_the_corpus():
     leaked = [f for f in files if module.is_coverage_fixture(f)]
     assert not leaked, f"coverage fixtures reached the corpus: {leaked}"
     assert module.coverage_cases(), (
-        "no coverage fixtures were found at all. The eleven rules the corpus cannot reach "
+        "no coverage fixtures were found at all. The rules covered only by a fixture "
         "are then uncovered again and the headline is back to what the corpus alone fires"
     )
 
 
 # The rules no document in this repository fires. Measured from the per-rule histogram of
 # the full run on 14 September 2026, and the reason `tests/fixtures/horn-coverage/` exists.
+# The corpus has since grown to fire six of them, named in the note of 22 December 2026
+# at the top of this file. Every one keeps its fixture.
 CORPUS_CANNOT_REACH = (
     "prp-inv2", "eq-sym", "cls-avf", "cls-hv1", "cls-hv2", "scm-svf2", "scm-avf2",
     # Joined the built-in table in #454. No tracked document states an identity.
     "eq-trans", "eq-rep-s", "eq-rep-p", "eq-rep-o",
+    # Joined in #506. Until #515 no graph could fire it here, tracked or written for
+    # the purpose: see the note of 22 December 2026 at the top of this file.
+    "cls-maxqc3",
 )
 
 # A graph that states an identity fires the whole family: eq-sym turns it round and
@@ -360,9 +380,9 @@ def test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures(capsys):
     of its own family for the eq-* fixtures (see EQUALITY_FAMILY).
 
     This is the whole of what moves the headline from the rows the corpus fires to
-    every row but `cls-maxqc3`'s (see the note of 21 December 2026 at the top), so it is
-    checked rather than asserted: every fixture goes through both engines and the Lean
-    checker like any other case, and the per-rule credit is read out of the run.
+    every row of the table, so it is checked rather than asserted: every fixture goes
+    through both engines and the Lean checker like any other case, and the per-rule
+    credit is read out of the run.
 
     A fixture that fires NOTHING would be a finding about the engine rather than about
     the fixture, and it fails here loudly instead of quietly leaving the rule uncovered.
