@@ -237,3 +237,28 @@ fn ies_core_writes_the_same_derivations_on_every_run() {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("benchmark/reference/ies-core.ttl");
     assert_deterministic(&file, "rdfs", &["rdfs11"]);
 }
+
+/// An identity chain sends the equality rules (#454) over many names at once.
+/// The synthetic ontology above states no `owl:sameAs`, so it never ran them,
+/// and `eq-trans` walked its index in hash order (#514).
+#[test]
+fn identities_write_the_same_derivations_on_every_run() {
+    let mut t = String::from(
+        "@prefix : <http://example.org/det#> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n",
+    );
+    for i in 0..COPIES {
+        for k in 0..4 {
+            t.push_str(&format!(":s{i}_{k} owl:sameAs :s{i}_{} .\n", k + 1));
+        }
+        t.push_str(&format!(":s{i}_0 :p{i} :s{i}_4 .\n"));
+        t.push_str(&format!(":p{i} owl:sameAs :q{i} .\n"));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("identities.ttl");
+    std::fs::write(&file, t).unwrap();
+    let rules = ["eq-sym", "eq-trans", "eq-rep-s", "eq-rep-p", "eq-rep-o"];
+    for profile in ["owl-rl", "owl-rl-ext"] {
+        assert_deterministic(&file, profile, &rules);
+    }
+}

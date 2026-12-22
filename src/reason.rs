@@ -2714,7 +2714,7 @@ impl Reasoner {
                 // recognised by a mark on the name, one comparison, and
                 // skipped. Only the derivation DAG wants every instance, and
                 // a capture skips none.
-                let mut same: HashMap<u32, Vec<u32>> = HashMap::new();
+                let mut same: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
                 // The same pairs from the other end: who is stated the same
                 // as `o`. Read only by the marks below.
                 let mut same_of: HashMap<u32, Vec<u32>> = HashMap::new();
