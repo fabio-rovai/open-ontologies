@@ -46,7 +46,7 @@ fn the_translated_page_carries_the_same_structure() {
             ("knowledge-graph", true),
             ("certified-claims", true),
             ("demo-certify", false),
-            ("logo.png", false),
+            ("pixel-intro.webp", false),
         ] {
             assert!(
                 en.contains(stem),
