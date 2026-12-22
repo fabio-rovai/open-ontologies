@@ -1020,7 +1020,7 @@ impl Packer {
         );
 
         // The refutation is a SECOND claim carried by the same run: the graph has
-        // no model under the `owl:disjointWith` reading. `oo-cert` has no theorem
+        // no model under the reading its closing rule rests on. `oo-cert` has no theorem
         // about it and `oo-refute` has no theorem about the derivation, so it is
         // checked separately, and its absence is a case of its own.
         let refutation_path = private.join("refutation.tsv");
@@ -1388,11 +1388,11 @@ fn refutation_word(r: &crate::refute::RefuteCheck, about_pack: bool) -> &'static
 fn refutation_means(r: &crate::refute::RefuteCheck, about_pack: bool) -> &'static str {
     match r {
         crate::refute::RefuteCheck::Accepted(_) if about_pack => {
-            "the checker ACCEPTED this refutation: under the owl:disjointWith reading the graph \
-             has no model, so every triple follows and the derivation certificate beside this \
-             file proves nothing about this graph. It is not a claim that the asserted triples \
-             are true, and the contradiction is certified relative to the disjointness axioms, \
-             not absolutely"
+            "the checker ACCEPTED this refutation: under the reading its closing rule rests on, \
+             which `oo-refute check` prints as `reading`, the graph has no model, so every \
+             triple follows and the derivation certificate beside this file proves nothing \
+             about this graph. It is not a claim that the asserted triples are true, and the \
+             contradiction is certified relative to that reading, not absolutely"
         }
         crate::refute::RefuteCheck::Accepted(_) => {
             "the checker ACCEPTED this refutation, but not every premise in its asserted.tsv is \

@@ -660,6 +660,296 @@ fn two_runs_reach_the_same_contradiction() {
     );
 }
 
+// ── What an accepted refutation rests on (#517) ────────────────────────
+//
+// `oo-refute check` used to describe every accepted refutation with one
+// constant, "the reading of owl:disjointWith as disjointness", whatever rule
+// closed it. That sentence is true of `cax-dw` and of no other rule: a clash by
+// `eq-diff1` involves no `owl:disjointWith` triple at all. The verdict word is
+// one stable word for every rule; `reading` and `condition` say which negative
+// condition of `OOCert.RefuteConditions` the refutation rests on, and `means`
+// states that reading in words.
+
+/// One row per clash rule the Lean checker has a condition for: the rule, the
+/// field of `OOCert.RefuteConditions` its case is discharged against, the
+/// vocabulary that field reads, and an ontology whose only clash is by that
+/// rule. The last two rows have no ontology: the engine does not look for
+/// `cls-maxqc1` or `cls-maxqc2`, so their refutations are written by hand.
+const READINGS: &[(&str, &str, &[&str], Option<&str>)] = &[
+    (
+        "cax-dw",
+        "dw",
+        &["owl:disjointWith"],
+        Some(":A owl:disjointWith :B . :x a :A , :B .\n"),
+    ),
+    (
+        "cls-com",
+        "com",
+        &["owl:complementOf"],
+        Some(":A owl:complementOf :B . :x a :A , :B .\n"),
+    ),
+    ("cls-nothing2", "nothing", &["owl:Nothing"], Some(":x a owl:Nothing .\n")),
+    (
+        "prp-irp",
+        "irp",
+        &["owl:IrreflexiveProperty"],
+        Some(":p a owl:IrreflexiveProperty . :x :p :x .\n"),
+    ),
+    (
+        "prp-asyp",
+        "asyp",
+        &["owl:AsymmetricProperty"],
+        Some(":p a owl:AsymmetricProperty . :x :p :y . :y :p :x .\n"),
+    ),
+    (
+        "prp-pdw",
+        "pdw",
+        &["owl:propertyDisjointWith"],
+        Some(":p owl:propertyDisjointWith :q . :x :p :y . :x :q :y .\n"),
+    ),
+    (
+        "eq-diff1",
+        "diff",
+        &["owl:sameAs", "owl:differentFrom"],
+        Some(":a owl:sameAs :b . :a owl:differentFrom :b .\n"),
+    ),
+    (
+        "prp-npa1",
+        "npa1",
+        &["owl:sourceIndividual", "owl:assertionProperty", "owl:targetIndividual"],
+        Some(
+            ":n owl:sourceIndividual :i ; owl:assertionProperty :p ; owl:targetIndividual :j .\n\
+             :i :p :j .\n",
+        ),
+    ),
+    (
+        "prp-npa2",
+        "npa2",
+        &["owl:sourceIndividual", "owl:assertionProperty", "owl:targetValue"],
+        Some(
+            ":n owl:sourceIndividual :i ; owl:assertionProperty :p ; owl:targetValue \"v\" .\n\
+             :i :p \"v\" .\n",
+        ),
+    ),
+    (
+        "cls-maxc1",
+        "maxc1",
+        &["owl:maxCardinality", "owl:onProperty"],
+        Some(
+            "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\
+             :R owl:maxCardinality \"0\"^^xsd:nonNegativeInteger ; owl:onProperty :p .\n\
+             :u a :R ; :p :v .\n",
+        ),
+    ),
+    (
+        "cls-maxqc1",
+        "maxqc1",
+        &["owl:maxQualifiedCardinality", "owl:onProperty", "owl:onClass"],
+        None,
+    ),
+    (
+        "cls-maxqc2",
+        "maxqc2",
+        &["owl:maxQualifiedCardinality", "owl:onProperty", "owl:onClass", "owl:Thing"],
+        None,
+    ),
+];
+
+/// `asserted.tsv` and `refutation.tsv` for the two qualified zero-cardinality
+/// rules, in the premise order `OOCert.checkRefuteStep` matches on.
+fn hand_written_refutation(rule: &str, dir: &Path) {
+    let ex = "<http://ex.org/";
+    let owl = "<http://www.w3.org/2002/07/owl#";
+    let ty = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
+    let zero = "\"0\"^^<http://www.w3.org/2001/XMLSchema#nonNegativeInteger>";
+    let mut premises = vec![
+        format!("{ex}R>\t{owl}maxQualifiedCardinality>\t{zero}"),
+        format!("{ex}R>\t{owl}onProperty>\t{ex}p>"),
+    ];
+    match rule {
+        "cls-maxqc1" => {
+            premises.push(format!("{ex}R>\t{owl}onClass>\t{ex}F>"));
+            premises.push(format!("{ex}u>\t{ty}\t{ex}R>"));
+            premises.push(format!("{ex}u>\t{ex}p>\t{ex}v>"));
+            premises.push(format!("{ex}v>\t{ty}\t{ex}F>"));
+        }
+        "cls-maxqc2" => {
+            premises.push(format!("{ex}R>\t{owl}onClass>\t{owl}Thing>"));
+            premises.push(format!("{ex}u>\t{ty}\t{ex}R>"));
+            premises.push(format!("{ex}u>\t{ex}p>\t{ex}v>"));
+        }
+        other => panic!("no hand-written refutation for {other}"),
+    }
+    std::fs::write(dir.join("asserted.tsv"), format!("{}\n", premises.join("\n"))).unwrap();
+    std::fs::write(
+        dir.join("refutation.tsv"),
+        format!("oo-refute/1\nrefute\t{rule}\t{}\n", premises.join("\t")),
+    )
+    .unwrap();
+}
+
+/// The accepted `oo-refute check` report for each row of [`READINGS`], as JSON.
+fn accepted_reports() -> Vec<(&'static str, &'static str, &'static [&'static str], serde_json::Value)>
+{
+    READINGS
+        .iter()
+        .map(|&(rule, field, vocabulary, body)| {
+            let dir = scratch(&format!("reading-{rule}"));
+            match body {
+                Some(body) => {
+                    let r = reason(&ontology(body), "owl-rl", Some(&dir));
+                    assert_eq!(
+                        r["inconsistency"]["refutation"]["rule"], rule,
+                        "the ontology for {rule} must clash by {rule} and nothing else: {r}"
+                    );
+                }
+                None => hand_written_refutation(rule, &dir),
+            }
+            let (code, out, err) =
+                check_refutation(&dir.join("asserted.tsv"), &dir.join("refutation.tsv"));
+            assert_eq!(code, 0, "{rule}: the checker must accept: {out}{err}");
+            let v: serde_json::Value = serde_json::from_str(&out)
+                .unwrap_or_else(|e| panic!("{rule}: the report is not JSON ({e}): {out}"));
+            assert_eq!(v["rule"], rule, "{out}");
+            (rule, field, vocabulary, v)
+        })
+        .collect()
+}
+
+#[test]
+fn a_refutation_by_eq_diff1_is_not_said_to_rest_on_owl_disjoint_with() {
+    // The report of #517, on its own three lines.
+    if skip() {
+        return;
+    }
+    let dir = scratch("issue-517");
+    let r = reason(
+        "@prefix : <http://example.org/> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         :a owl:sameAs :b . :a owl:differentFrom :b .\n",
+        "owl-rl",
+        Some(&dir),
+    );
+    assert_eq!(r["inconsistency"]["refutation"]["rule"], "eq-diff1", "{r}");
+    let (code, out, err) = check_refutation(&dir.join("asserted.tsv"), &dir.join("refutation.tsv"));
+    assert_eq!(code, 0, "{out}{err}");
+    let v: serde_json::Value = serde_json::from_str(&out).expect("the report is JSON");
+    let means = v["means"].as_str().expect("means");
+    assert!(
+        !means.contains("owl:disjointWith"),
+        "the graph holds no owl:disjointWith triple and the refutation uses none, and the \
+         checker says it rests on one: {means}"
+    );
+    for term in ["owl:sameAs", "owl:differentFrom"] {
+        assert!(means.contains(term), "the reading is of {term}, and `means` must say so: {means}");
+    }
+}
+
+#[test]
+fn the_checker_names_the_reading_each_refutation_rests_on() {
+    if skip() {
+        return;
+    }
+    let lean = lean_conditions();
+    let covered: Vec<&str> = READINGS.iter().map(|r| r.0).collect();
+    for rule in &lean {
+        assert!(
+            covered.contains(&rule.as_str()),
+            "the checker accepts {rule} and READINGS has no row for it, so nothing checks \
+             what `oo-refute` says a refutation by {rule} rests on"
+        );
+    }
+    assert_eq!(covered.len(), lean.len(), "READINGS names a rule the checker does not have");
+
+    let mut seen = std::collections::BTreeSet::new();
+    for (rule, field, vocabulary, v) in accepted_reports() {
+        // The contract that does not move: one verdict word and one theorem for
+        // every rule, because `src/refute.rs` requires that theorem by name and
+        // `src/verdict.rs` lists that word as the checker's.
+        assert_eq!(v["verdict"], "unsatisfiable_under_disjointness", "{rule}: {v}");
+        assert_eq!(v["theorem"], "OOCert.refutation_fast_sound", "{rule}: {v}");
+
+        assert_eq!(
+            v["condition"],
+            format!("OOCert.RefuteConditions.{field}"),
+            "{rule}: `condition` must name the field the rule's case is discharged against: {v}"
+        );
+        assert_eq!(v["reading_theorem"], "OOCert.refutation_fast_sound_reading", "{rule}: {v}");
+        let reading = v["reading"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{rule}: the report has no `reading`: {v}"));
+        let means = v["means"].as_str().unwrap_or_else(|| panic!("{rule}: no `means`: {v}"));
+        for term in vocabulary {
+            assert!(
+                reading.contains(term),
+                "{rule}: the reading must name {term}, which the condition reads: {reading}"
+            );
+        }
+        assert!(
+            means.contains(reading),
+            "{rule}: `means` must state the reading in words, not point at another field: {means}"
+        );
+        assert!(means.contains("RELATIVE TO"), "{rule}: {means}");
+        if rule == "cax-dw" {
+            assert!(means.contains("owl:disjointWith"), "{rule}: {means}");
+        } else {
+            for text in [reading, means] {
+                assert!(
+                    !text.contains("owl:disjointWith"),
+                    "{rule}: no owl:disjointWith triple is involved in a clash by {rule}, and \
+                     the report says the refutation rests on one: {text}"
+                );
+            }
+        }
+        assert!(
+            seen.insert(reading.to_string()),
+            "{rule}: two rules are described by one reading: {reading}"
+        );
+        println!("READING {rule}: {reading}");
+    }
+}
+
+#[test]
+fn the_guard_names_the_reading_it_refuses_under() {
+    // `guard` refuses a derivation certificate over a refuted graph because
+    // every triple is entailed there. Entailed under WHAT is the same question
+    // `check` answers, and it has the same answer.
+    if skip() {
+        return;
+    }
+    for (rule, body) in READINGS.iter().filter_map(|r| r.3.map(|b| (r.0, b))) {
+        if rule != "cax-dw" && rule != "eq-diff1" {
+            continue;
+        }
+        let dir = scratch(&format!("guard-reading-{rule}"));
+        reason(&ontology(body), "owl-rl", Some(&dir));
+        let (_, checked, _) =
+            check_refutation(&dir.join("asserted.tsv"), &dir.join("refutation.tsv"));
+        let checked: serde_json::Value = serde_json::from_str(&checked).unwrap();
+        let (code, out, err) = run_refute(&[
+            Path::new("guard"),
+            &dir.join("asserted.tsv"),
+            &dir.join("derivations.tsv"),
+            &dir.join("refutation.tsv"),
+        ]);
+        assert_eq!(code, 1, "{rule}: the guard must refuse: {out}{err}");
+        let v: serde_json::Value = serde_json::from_str(&out)
+            .unwrap_or_else(|e| panic!("{rule}: the report is not JSON ({e}): {out}"));
+        assert_eq!(v["verdict"], "certificate_refused_graph_is_unsatisfiable", "{rule}: {v}");
+        assert_eq!(v["rule"], rule, "{rule}: {v}");
+        assert_eq!(v["reading"], checked["reading"], "{rule}: {v}");
+        assert_eq!(v["condition"], checked["condition"], "{rule}: {v}");
+        let means = v["means"].as_str().unwrap();
+        assert!(
+            means.contains(v["reading"].as_str().unwrap()),
+            "{rule}: the refusal must say which reading entails every triple: {means}"
+        );
+        if rule != "cax-dw" {
+            assert!(!means.contains("owl:disjointWith"), "{rule}: {means}");
+        }
+    }
+}
+
 // ── The two lists must agree (#163) ────────────────────────────────────
 //
 // The producer's gate and the checker's conditions are two lists in two

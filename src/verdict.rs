@@ -520,8 +520,9 @@ pub enum EngineRefutation {
     /// not finished yet.
     RefutationWrittenNotYetChecked,
     /// THIS machine's `oo-refute` accepted the refutation and named
-    /// `OOCert.refutation_fast_sound`. Relative to the owl:disjointWith
-    /// reading; still not the checker's own verdict string.
+    /// `OOCert.refutation_fast_sound`. Relative to the reading the closing rule
+    /// of the refutation rests on, which the checker prints as `reading`;
+    /// still not the checker's own verdict string.
     RefutationAcceptedByThisMachinesChecker(Certified),
 }
 
@@ -560,7 +561,8 @@ pub const CHECKER_OWNED_WORDS: &[&str] = &[
     // `oo-cert` / `oo-horn`, lean/Main.lean.
     "entailed",
     "entailed_under_supplied_rules",
-    // `oo-refute`, lean/OOCert/Refute.lean.
+    // `oo-refute`, lean/RefuteMain.lean. One word for every clash rule: the
+    // report's `reading` says which condition a given refutation rests on.
     "unsatisfiable_under_disjointness",
     // `oo-resolution`, lean/FoMain.lean, and `oo-lrat`, lean/LratMain.lean. Both
     // print this for an accepted refutation. The Rust side says

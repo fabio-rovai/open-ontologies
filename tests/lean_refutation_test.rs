@@ -30,8 +30,11 @@
 //!
 //! **The verdict must not outrun what was proved.** `Unsat G` means no
 //! interpretation satisfies `Model I G` AND `RefuteConditions I`. It is
-//! unsatisfiability relative to reading `owl:disjointWith` as disjointness, not
-//! absolute unsatisfiability, and the report says so.
+//! unsatisfiability relative to those conditions, not absolute
+//! unsatisfiability, and the report says so. It also names the one condition
+//! the refutation rests on: for the `cax-dw` fixture here that is reading
+//! `owl:disjointWith` as disjointness, and for another rule it is another
+//! reading (`tests/lean_refutation_producer_test.rs` checks every rule).
 //!
 //! # The trap, which is why `guard` exists
 //!
@@ -162,6 +165,7 @@ fn a_real_refutation_is_accepted() {
     assert_eq!(field(&out, "verdict"), "unsatisfiable_under_disjointness", "{out}");
     assert_eq!(field(&out, "theorem"), "OOCert.refutation_fast_sound", "{out}");
     assert_eq!(field(&out, "rule"), "cax-dw", "{out}");
+    assert_eq!(field(&out, "condition"), "OOCert.RefuteConditions.dw", "{out}");
     // The clash is not visible in the asserted triples. `leo rdf:type Carnivore`
     // has to be derived by rdfs9 first, which is why a refutation carries a
     // derivation prefix at all.

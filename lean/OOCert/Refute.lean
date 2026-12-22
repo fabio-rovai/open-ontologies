@@ -60,8 +60,19 @@ differently so that no report can confuse them.
 absolute unsatisfiability. A reader who takes it for the latter will be wrong in
 a specific way: `Model I G` alone is still satisfiable for every graph, refuted
 or not, because `saturated` ignores disjointness. `Unsat G` is the statement
-that reading `owl:disjointWith` as disjointness leaves no models, which is what
-an OWL 2 RL consumer means by "inconsistent" and is not the same sentence.
+that reading the vocabulary of `RefuteConditions` the way its fields do leaves
+no models, which is what an OWL 2 RL consumer means by "inconsistent" and is
+not the same sentence.
+
+"Disjointness" in this file, and in the verdict word
+`unsatisfiable_under_disjointness` that `oo-refute` prints, names those
+conditions as a family. It is not `owl:disjointWith` alone: that term is read
+by one field, `dw`, and a refutation that closes with `eq-diff1` uses no
+`owl:disjointWith` triple and does not need that field. Which ONE condition a
+given refutation rests on is `RefuteRule.Reading`, and
+`refutation_fast_sound_reading` is the soundness theorem stated over that one
+condition alone. Until #517 `oo-refute` described every accepted refutation as
+resting on `owl:disjointWith`, which was true of `cax-dw` only.
 
 `RefuteConditions` carries TWELVE fields, one per certifiable rule: `cax-dw`,
 `cls-com`, `cls-nothing2`, `prp-irp`, `prp-asyp`, `prp-pdw`, `eq-diff1`,
@@ -256,7 +267,8 @@ theorem RModel.model {G : List Triple} {I : Interp} (h : RModel G I) : Model I G
 
 /-! ## The refutation step -/
 
-/-- The clash rules, one constructor per rule implemented. One so far. -/
+/-- The clash rules, one constructor per rule implemented. `RefuteRule.all`
+lists them. -/
 inductive RefuteRule
   | caxDw | clsCom | clsNothing2 | prpIrp | prpAsyp | prpPdw | eqDiff1
   | prpNpa1 | prpNpa2 | clsMaxc1 | clsMaxqc1 | clsMaxqc2
@@ -282,6 +294,96 @@ def RefuteRule.all : List RefuteRule :=
 
 def RefuteRule.ofName? (s : String) : Option RefuteRule :=
   RefuteRule.all.find? (fun r => r.name == s)
+
+/-- The reading a clash rule rests on: the one field of `RefuteConditions` its
+case of the soundness proof is discharged against, restated per rule.
+
+`RefuteConditions` bundles one reading per clash rule and `Unsat` is relative to
+all of them at once. A refutation closes with ONE rule, and its proof uses that
+rule's reading and no other. `refutation_fast_sound_reading` below is stated
+over this predicate, so "which reading does this refutation rest on" is answered
+by a theorem and not by reading a proof.
+
+The arms are the fields, statement for statement:
+`refuteConditions_iff_readings` proves it, and each direction of that proof is
+`exact` against the field, so an arm that drifted from its field would not
+compile.
+
+`eq-diff1` is the arm to read twice. Its reading is of TWO terms, `owl:sameAs`
+and `owl:differentFrom`, and says they hold of no common pair. It does not say
+`owl:sameAs` is identity (that is `Conditions.same`, in `Model`) and it does not
+say `owl:differentFrom` is difference; it is the consequence of those two that
+the rule needs, and nothing more. -/
+def RefuteRule.Reading (I : Interp) : RefuteRule → Prop
+  | .caxDw => ∀ a b, I.iext (I.ι RV.disjointWith) a b → ∀ x, I.cext a x → I.cext b x → False
+  | .clsCom => ∀ a b, I.iext (I.ι RV.complementOf) a b → ∀ x, I.cext a x → I.cext b x → False
+  | .clsNothing2 => ∀ x, I.cext (I.ι RV.nothing) x → False
+  | .prpIrp => ∀ p, I.cext (I.ι RV.irreflexiveProperty) p → ∀ x, I.iext p x x → False
+  | .prpAsyp =>
+      ∀ p, I.cext (I.ι RV.asymmetricProperty) p → ∀ x y, I.iext p x y → I.iext p y x → False
+  | .prpPdw =>
+      ∀ p q, I.iext (I.ι RV.propertyDisjointWith) p q →
+        ∀ x y, I.iext p x y → I.iext q x y → False
+  | .eqDiff1 => ∀ x y, I.iext (I.ι V.sameAs) x y → I.iext (I.ι RV.differentFrom) x y → False
+  | .prpNpa1 =>
+      ∀ n i p j, I.iext (I.ι RV.sourceIndividual) n i →
+        I.iext (I.ι RV.assertionProperty) n p → I.iext (I.ι RV.targetIndividual) n j →
+        I.iext p i j → False
+  | .prpNpa2 =>
+      ∀ n i p j, I.iext (I.ι RV.sourceIndividual) n i →
+        I.iext (I.ι RV.assertionProperty) n p → I.iext (I.ι RV.targetValue) n j →
+        I.iext p i j → False
+  | .clsMaxc1 =>
+      ∀ c p, I.iext (I.ι RV.maxCardinality) c (I.ι RV.zero) →
+        I.iext (I.ι V.onProperty) c p → ∀ u v, I.cext c u → I.iext p u v → False
+  | .clsMaxqc1 =>
+      ∀ c p k, I.iext (I.ι RV.maxQualifiedCardinality) c (I.ι RV.zero) →
+        I.iext (I.ι V.onProperty) c p → I.iext (I.ι RV.onClass) c k →
+        ∀ u v, I.cext c u → I.iext p u v → I.cext k v → False
+  | .clsMaxqc2 =>
+      ∀ c p, I.iext (I.ι RV.maxQualifiedCardinality) c (I.ι RV.zero) →
+        I.iext (I.ι V.onProperty) c p → I.iext (I.ι RV.onClass) c (I.ι RV.thing) →
+        ∀ u v, I.cext c u → I.iext p u v → False
+
+/-- The field of `RefuteConditions` that states a rule's reading, by name. This
+is what `oo-refute` prints as `condition`; it is a label and proves nothing.
+`refuteConditions_iff_readings` is what ties each arm of `Reading` to its
+field. -/
+def RefuteRule.field : RefuteRule → String
+  | .caxDw => "dw"
+  | .clsCom => "com"
+  | .clsNothing2 => "nothing"
+  | .prpIrp => "irp"
+  | .prpAsyp => "asyp"
+  | .prpPdw => "pdw"
+  | .eqDiff1 => "diff"
+  | .prpNpa1 => "npa1"
+  | .prpNpa2 => "npa2"
+  | .clsMaxc1 => "maxc1"
+  | .clsMaxqc1 => "maxqc1"
+  | .clsMaxqc2 => "maxqc2"
+
+/-- The readings are the fields of `RefuteConditions`, no more and no fewer. -/
+theorem refuteConditions_iff_readings {I : Interp} :
+    RefuteConditions I ↔ ∀ ρ : RefuteRule, ρ.Reading I := by
+  constructor
+  · intro h ρ
+    cases ρ
+    · exact h.dw
+    · exact h.com
+    · exact h.nothing
+    · exact h.irp
+    · exact h.asyp
+    · exact h.pdw
+    · exact h.diff
+    · exact h.npa1
+    · exact h.npa2
+    · exact h.maxc1
+    · exact h.maxqc1
+    · exact h.maxqc2
+  · intro h
+    exact ⟨h .caxDw, h .clsCom, h .clsNothing2, h .prpIrp, h .prpAsyp, h .prpPdw, h .eqDiff1,
+      h .prpNpa1, h .prpNpa2, h .clsMaxc1, h .clsMaxqc1, h .clsMaxqc2⟩
 
 /-- The final step of a refutation. It has premises and no conclusion, because
 what it concludes is contradiction.
@@ -433,85 +535,91 @@ theorem checkAllL_sound {G : List Triple} {P : Interp → Prop} {inG : Triple �
     · exact hst
     · exact ih _ hD'' h2 st' hmem
 
-/-- The contradiction step, discharged against `RefuteConditions.dw`. -/
-theorem checkRefuteStep_sound {G : List Triple} {k : Triple → Bool} {rs : RefuteStep}
-    (hk : ∀ t, k t = true → EntailsIn (RModel G) t)
-    (h : checkRefuteStep k rs = true) : Unsat G := by
+/-- The contradiction step, discharged against the reading of its own rule and
+against nothing else.
+
+`P` is any class of interpretations in which the cited premises hold. The
+conclusion is that no member of `P` satisfies `rs.rule.Reading`: the ONE
+condition the rule needs, not all of `RefuteConditions`. Each case below uses
+exactly its hypothesis `hR`, which is why the statement can be this narrow. -/
+theorem checkRefuteStep_sound_reading {P : Interp → Prop} {k : Triple → Bool} {rs : RefuteStep}
+    (hk : ∀ t, k t = true → EntailsIn P t)
+    (h : checkRefuteStep k rs = true) : ∀ I : Interp, P I → rs.rule.Reading I → False := by
   obtain ⟨rule, premises⟩ := rs
   unfold checkRefuteStep at h
   dsimp only at h
   -- One case per rule, and every one is the same two moves: take the decided
-  -- side conditions apart, then hand the premises to the condition of
-  -- `RefuteConditions` that has exactly that shape. No case reasons about the
-  -- semantics; the reasoning is in the condition.
+  -- side conditions apart, then hand the premises to `hR`, the reading of that
+  -- rule, which has exactly that shape. No case reasons about the semantics;
+  -- the reasoning is in the condition.
   cases rule
   case caxDw =>
     rcases premises with
       _ | ⟨⟨c1, dw, c2⟩, _ | ⟨⟨x, t1, c1'⟩, _ | ⟨⟨x', t2, c2'⟩, _ | _⟩⟩⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, h1, h2, h3⟩ := h
-    intro I hI
-    exact hI.2.dw _ _ (hk _ h1 I hI) _ (hk _ h2 I hI) (hk _ h3 I hI)
+    intro I hI hR
+    exact hR _ _ (hk _ h1 I hI) _ (hk _ h2 I hI) (hk _ h3 I hI)
   case clsCom =>
     rcases premises with
       _ | ⟨⟨c1, co, c2⟩, _ | ⟨⟨x, t1, c1'⟩, _ | ⟨⟨x', t2, c2'⟩, _ | _⟩⟩⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, h1, h2, h3⟩ := h
-    intro I hI
-    exact hI.2.com _ _ (hk _ h1 I hI) _ (hk _ h2 I hI) (hk _ h3 I hI)
+    intro I hI hR
+    exact hR _ _ (hk _ h1 I hI) _ (hk _ h2 I hI) (hk _ h3 I hI)
   case clsNothing2 =>
     rcases premises with _ | ⟨⟨x, t1, n⟩, _ | _⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, h1⟩ := h
-    intro I hI
-    exact hI.2.nothing _ (hk _ h1 I hI)
+    intro I hI hR
+    exact hR _ (hk _ h1 I hI)
   case prpIrp =>
     rcases premises with _ | ⟨⟨p, t1, irp⟩, _ | ⟨⟨x, p', x'⟩, _ | _⟩⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, rfl, rfl, h1, h2⟩ := h
-    intro I hI
-    exact hI.2.irp _ (hk _ h1 I hI) _ (hk _ h2 I hI)
+    intro I hI hR
+    exact hR _ (hk _ h1 I hI) _ (hk _ h2 I hI)
   case prpAsyp =>
     rcases premises with
       _ | ⟨⟨p, t1, asy⟩, _ | ⟨⟨x, p1, y⟩, _ | ⟨⟨y', p2, x'⟩, _ | _⟩⟩⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, h1, h2, h3⟩ := h
-    intro I hI
-    exact hI.2.asyp _ (hk _ h1 I hI) _ _ (hk _ h2 I hI) (hk _ h3 I hI)
+    intro I hI hR
+    exact hR _ (hk _ h1 I hI) _ _ (hk _ h2 I hI) (hk _ h3 I hI)
   case prpPdw =>
     rcases premises with
       _ | ⟨⟨p1, pdw, p2⟩, _ | ⟨⟨x, q1, y⟩, _ | ⟨⟨x', q2, y'⟩, _ | _⟩⟩⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, rfl, rfl, rfl, h1, h2, h3⟩ := h
-    intro I hI
-    exact hI.2.pdw _ _ (hk _ h1 I hI) _ _ (hk _ h2 I hI) (hk _ h3 I hI)
+    intro I hI hR
+    exact hR _ _ (hk _ h1 I hI) _ _ (hk _ h2 I hI) (hk _ h3 I hI)
   case eqDiff1 =>
     rcases premises with _ | ⟨⟨x, sa, y⟩, _ | ⟨⟨x', df, y'⟩, _ | _⟩⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, rfl, rfl, h1, h2⟩ := h
-    intro I hI
-    exact hI.2.diff _ _ (hk _ h1 I hI) (hk _ h2 I hI)
+    intro I hI hR
+    exact hR _ _ (hk _ h1 I hI) (hk _ h2 I hI)
   case prpNpa1 =>
     rcases premises with
       _ | ⟨⟨n, si, i⟩, _ | ⟨⟨n1, ap, p⟩, _ | ⟨⟨n2, ti, j⟩, _ | ⟨⟨i', p', j'⟩, _ | _⟩⟩⟩⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, h1, h2, h3, h4⟩ := h
-    intro I hI
-    exact hI.2.npa1 _ _ _ _ (hk _ h1 I hI) (hk _ h2 I hI) (hk _ h3 I hI) (hk _ h4 I hI)
+    intro I hI hR
+    exact hR _ _ _ _ (hk _ h1 I hI) (hk _ h2 I hI) (hk _ h3 I hI) (hk _ h4 I hI)
   case prpNpa2 =>
     rcases premises with
       _ | ⟨⟨n, si, i⟩, _ | ⟨⟨n1, ap, p⟩, _ | ⟨⟨n2, tv, j⟩, _ | ⟨⟨i', p', j'⟩, _ | _⟩⟩⟩⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, h1, h2, h3, h4⟩ := h
-    intro I hI
-    exact hI.2.npa2 _ _ _ _ (hk _ h1 I hI) (hk _ h2 I hI) (hk _ h3 I hI) (hk _ h4 I hI)
+    intro I hI hR
+    exact hR _ _ _ _ (hk _ h1 I hI) (hk _ h2 I hI) (hk _ h3 I hI) (hk _ h4 I hI)
   case clsMaxc1 =>
     rcases premises with
       _ | ⟨⟨c, mc, z⟩, _ | ⟨⟨c1, op, p⟩, _ | ⟨⟨u, t1, c2⟩, _ | ⟨⟨u', p', v⟩, _ | _⟩⟩⟩⟩ <;>
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, h1, h2, h3, h4⟩ := h
-    intro I hI
-    exact hI.2.maxc1 _ _ (hk _ h1 I hI) (hk _ h2 I hI) _ _ (hk _ h3 I hI) (hk _ h4 I hI)
+    intro I hI hR
+    exact hR _ _ (hk _ h1 I hI) (hk _ h2 I hI) _ _ (hk _ h3 I hI) (hk _ h4 I hI)
   case clsMaxqc1 =>
     rcases premises with
       _ | ⟨⟨c, mq, z⟩, _ | ⟨⟨c1, op, p⟩, _ | ⟨⟨c2, oc, f⟩, _ | ⟨⟨u, t1, c3⟩, _ |
@@ -519,8 +627,8 @@ theorem checkRefuteStep_sound {G : List Triple} {k : Triple → Bool} {rs : Refu
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
       h1, h2, h3, h4, h5, h6⟩ := h
-    intro I hI
-    exact hI.2.maxqc1 _ _ _ (hk _ h1 I hI) (hk _ h2 I hI) (hk _ h3 I hI) _ _
+    intro I hI hR
+    exact hR _ _ _ (hk _ h1 I hI) (hk _ h2 I hI) (hk _ h3 I hI) _ _
       (hk _ h4 I hI) (hk _ h5 I hI) (hk _ h6 I hI)
   case clsMaxqc2 =>
     rcases premises with
@@ -529,31 +637,60 @@ theorem checkRefuteStep_sound {G : List Triple} {k : Triple → Bool} {rs : Refu
       simp only [decide_eq_true_eq, Bool.false_eq_true] at h
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
       h1, h2, h3, h4, h5⟩ := h
-    intro I hI
-    exact hI.2.maxqc2 _ _ (hk _ h1 I hI) (hk _ h2 I hI) (hk _ h3 I hI) _ _
+    intro I hI hR
+    exact hR _ _ (hk _ h1 I hI) (hk _ h2 I hI) (hk _ h3 I hI) _ _
       (hk _ h4 I hI) (hk _ h5 I hI)
 
-/-- **The theorem the refutation checker is trusted for.** An accepted
-refutation means no interpretation models `G` and respects disjointness.
+/-- The contradiction step over all of `RefuteConditions` together. It is
+`checkRefuteStep_sound_reading` with the rule's own reading taken out of
+`RefuteConditions`. -/
+theorem checkRefuteStep_sound {G : List Triple} {k : Triple → Bool} {rs : RefuteStep}
+    (hk : ∀ t, k t = true → EntailsIn (RModel G) t)
+    (h : checkRefuteStep k rs = true) : Unsat G :=
+  fun I hI =>
+    checkRefuteStep_sound_reading hk h I hI (refuteConditions_iff_readings.mp hI.2 rs.rule)
+
+/-- **What an accepted refutation rests on.** No interpretation models `G` and
+satisfies the reading of the rule the refutation closes with.
 
 Conditional on exactly one thing, and it is named in the statement rather than
-in a footnote: the reading of `owl:disjointWith` given by `RefuteConditions`.
-Drop that reading and the graph has models again, `saturated` among them. -/
-theorem refutation_sound_with {G : List Triple} {inG : Triple → Bool}
+in a footnote: `r.final.rule.Reading`, one condition of `RefuteConditions`.
+Drop that reading and the graph has models again, `saturated` among them. The
+derivation prefix needs `Model I G` and nothing else, which is why the other
+conditions do not appear. -/
+theorem refutation_sound_with_reading {G : List Triple} {inG : Triple → Bool}
     (hG : ∀ t, inG t = true → t ∈ G) (r : Refutation)
-    (h : checkRefutationWith inG r = true) : Unsat G := by
+    (h : checkRefutationWith inG r = true) :
+    ∀ I : Interp, Model I G → r.final.rule.Reading I → False := by
   unfold checkRefutationWith at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨h1, h2⟩ := h
-  have hsteps : ∀ st ∈ r.steps, EntailsIn (RModel G) st.conclusion :=
-    checkAllL_sound (P := RModel G) (fun _ hI => hI.1) hG r.steps [] (by intro t ht; simp at ht) h1
-  refine checkRefuteStep_sound (k := fun t => inG t || decide (t ∈ prefixConclusions r)) ?_ h2
+  have hsteps : ∀ st ∈ r.steps, EntailsIn (fun I => Model I G) st.conclusion :=
+    checkAllL_sound (P := fun I => Model I G) (fun _ hI => hI) hG r.steps []
+      (by intro t ht; simp at ht) h1
+  refine checkRefuteStep_sound_reading (P := fun I => Model I G)
+    (k := fun t => inG t || decide (t ∈ prefixConclusions r)) ?_ h2
   intro t ht
   simp only [Bool.or_eq_true, decide_eq_true_eq] at ht
   rcases ht with hx | hx
-  · exact fun I hI => hI.1.facts t (hG t hx)
+  · exact fun I hI => hI.facts t (hG t hx)
   · obtain ⟨st, hst, rfl⟩ := List.mem_map.mp hx
     exact hsteps st hst
+
+/-- **The theorem the refutation checker is trusted for.** An accepted
+refutation means no interpretation models `G` and satisfies `RefuteConditions`.
+
+This is the statement over all the conditions together, and it is a corollary
+of `refutation_sound_with_reading`, which says which ONE of them a given
+refutation uses. Until #517 this comment named `owl:disjointWith` as the one
+thing the result is conditional on. That was true while `RefuteConditions` had
+one field and has been false since #163 gave it more. -/
+theorem refutation_sound_with {G : List Triple} {inG : Triple → Bool}
+    (hG : ∀ t, inG t = true → t ∈ G) (r : Refutation)
+    (h : checkRefutationWith inG r = true) : Unsat G :=
+  fun I hI =>
+    refutation_sound_with_reading hG r h I hI.1
+      (refuteConditions_iff_readings.mp hI.2 r.final.rule)
 
 /-- The kernel-runnable checker is sound. -/
 theorem refutation_sound (G : List Triple) (r : Refutation)
@@ -567,6 +704,34 @@ theorem refutation_fast_sound (G : List Triple) (r : Refutation)
   intro t ht
   rw [Std.HashSet.contains_ofList] at ht
   simpa using ht
+
+/-- The kernel-runnable checker, over the reading of the closing rule alone. -/
+theorem refutation_sound_reading (G : List Triple) (r : Refutation)
+    (h : checkRefutation G r = true) :
+    ∀ I : Interp, Model I G → r.final.rule.Reading I → False :=
+  refutation_sound_with_reading (fun _ ht => of_decide_eq_true ht) r h
+
+/-- **What `oo-refute check` prints as `reading_theorem`.** The hashed checker
+the CLI runs, over the reading of the closing rule alone: an accepted
+refutation that closes with `eq-diff1` leaves no model of `G` in which
+`owl:sameAs` and `owl:differentFrom` hold of no common pair, whatever that
+model does with `owl:disjointWith`. -/
+theorem refutation_fast_sound_reading (G : List Triple) (r : Refutation)
+    (h : checkRefutationFast G r = true) :
+    ∀ I : Interp, Model I G → r.final.rule.Reading I → False := by
+  refine refutation_sound_with_reading (inG := fun t => (Std.HashSet.ofList G).contains t) ?_ r h
+  intro t ht
+  rw [Std.HashSet.contains_ofList] at ht
+  simpa using ht
+
+/-- Under the reading an accepted refutation rests on, every triple is entailed.
+`unsat_entails_everything` below says so for all the conditions together; this
+is the same explosion for the one reading, and it is what `oo-refute` means by
+"under the same reading every triple is entailed". -/
+theorem refuted_reading_entails_everything (G : List Triple) (r : Refutation)
+    (h : checkRefutationFast G r = true) (t : Triple) :
+    EntailsIn (fun I => Model I G ∧ r.final.rule.Reading I) t :=
+  fun I hI => (refutation_fast_sound_reading G r h I hI.1 hI.2).elim
 
 /-! ## What a refutation costs the triple certificates over the same graph -/
 
@@ -799,6 +964,30 @@ the safe direction; a longer one is the alarm. -/
 /-- info: 'OOCert.refutation_fast_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms refutation_fast_sound
+
+/-- info: 'OOCert.refuteConditions_iff_readings' does not depend on any axioms -/
+#guard_msgs in
+#print axioms refuteConditions_iff_readings
+
+/-- info: 'OOCert.refutation_sound_reading' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms refutation_sound_reading
+
+/-- info: 'OOCert.refutation_fast_sound_reading' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms refutation_fast_sound_reading
+
+/-- info: 'OOCert.refuted_reading_entails_everything' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms refuted_reading_entails_everything
+
+/-! `checkRefuteStep_sound` used to sit under `refutation_sound`. That proof now
+goes through `checkRefuteStep_sound_reading`, so the step lemma over all the
+conditions is under no other pin and gets its own. -/
+
+/-- info: 'OOCert.checkRefuteStep_sound' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms checkRefuteStep_sound
 
 /-- info: 'OOCert.a_certificate_adds_nothing_when_the_graph_is_refuted' does not depend on any axioms -/
 #guard_msgs in
