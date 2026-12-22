@@ -26,6 +26,13 @@ The session checks everything, including the fixture results and an audit that f
 build if any soundness or non-vacuity theorem depends on an oracle (`sorry` is the
 oracle `Pure.skip_proof`, so this catches it).
 
+The result of the oracle audit is the build itself. If the audit fails, `isabelle build`
+will fail and print why. If the audit passes, no file will be written. The two lines of the
+audit will be stored in the session's build database as messages of the theory
+`OOHorn.OO_Audit`, and this writes them out to a directory:
+
+    isabelle export -d isabelle -x "OOHorn.OO_Audit:PIDE/messages" -O DIR OOHorn
+
 ## Run the checker
 
     isabelle/run_checker.sh RULES.tsv ASSERTED.tsv CERT.tsv

@@ -15,6 +15,9 @@
 //! that means no checker ran. With no Poly/ML it printed nothing and exited 0, and a caller
 //! diffing that against the other kernel's output saw an empty file and no error.
 //!
+//! `OO_Audit.thy` wrote its pass line to a fixed path under `/tmp`, where it outlived a
+//! later build that failed.
+//!
 //! No workflow runs `run_checker.sh` or the matrix, and none builds the session, which is
 //! how these lasted. Nothing here needs Isabelle or Poly/ML either: Poly/ML is replaced by a
 //! shell script that answers the way `run_checker.sh` expects, and `isabelle` by one that
@@ -403,4 +406,40 @@ fn an_exit_code_that_is_not_a_verdict_fails_the_matrix() {
         stderr(&out)
     );
     assert_eq!(certificates(&out).len(), rows_in_the_matrix(), "{}", stdout(&out));
+}
+
+// ── the audit ──────────────────────────────────────────────────────────────
+
+/// `OO_Audit.thy` wrote its pass line to `/tmp/oo_audit_result.txt`. A build that failed
+/// left the last pass standing there, and a build whose SECOND gate failed had already
+/// written a fresh one. The build's exit status and its log are the result; no theory
+/// writes a file of its own.
+#[test]
+fn no_theory_writes_a_file_of_its_own() {
+    let mut theories = 0;
+    let mut wrong = Vec::new();
+    for entry in std::fs::read_dir(isabelle_dir()).expect("isabelle/ must be readable") {
+        let path = entry.expect("readable dir entry").path();
+        if path.extension().and_then(|e| e.to_str()) != Some("thy") {
+            continue;
+        }
+        theories += 1;
+        let text = std::fs::read_to_string(&path).expect("theory must be readable");
+        for (n, line) in text.lines().enumerate() {
+            if ["File.write", "File.append", "\"/tmp/"].iter().any(|bad| line.contains(bad)) {
+                wrong.push(format!(
+                    "{}:{}: {}",
+                    path.file_name().expect("file name").to_string_lossy(),
+                    n + 1,
+                    line.trim()
+                ));
+            }
+        }
+    }
+    assert!(theories >= 11, "only {theories} theories found under isabelle/, so the scan is broken");
+    assert!(
+        wrong.is_empty(),
+        "These lines write a file from inside a theory, or name a path under /tmp:\n  {}",
+        wrong.join("\n  ")
+    );
 }
