@@ -26,12 +26,35 @@ The session checks everything, including the fixture results and an audit that f
 build if any soundness or non-vacuity theorem depends on an oracle (`sorry` is the
 oracle `Pure.skip_proof`, so this catches it).
 
+The result of the oracle audit is the build itself. If the audit fails, `isabelle build`
+will fail and print why. If the audit passes, no file will be written. The two lines of the
+audit will be stored in the session's build database as messages of the theory
+`OOHorn.OO_Audit`, and this writes them out to a directory:
+
+    isabelle export -d isabelle -x "OOHorn.OO_Audit:PIDE/messages" -O DIR OOHorn
+
 ## Run the checker
 
     isabelle/run_checker.sh RULES.tsv ASSERTED.tsv CERT.tsv
 
 Exit 0 accepted, 1 rejected, 2 parse error. One JSON object on stdout carrying **both**
 the strict and the lenient verdict. `OO_VERBOSE=1` keeps Poly/ML's chatter.
+
+In `run_checker.sh`, exit 3 means the certificate was not checked at all: wrong usage, no
+Poly/ML found, or Poly/ML gave no report. This is not a rejection, so it should not be read
+as such.
+
+The search for Poly/ML is done in the same order by `run_checker.sh` and `build_native.sh`,
+and it lives in `find_poly.sh`. The order is:
+
+1. the directory `POLYDIR`;
+2. the Poly/ML inside the Isabelle that `isabelle getenv ISABELLE_HOME` reports;
+3. the Poly/ML inside an Isabelle app under `/Applications`;
+4. a `poly` on the `PATH`, which `build_native.sh` takes only with `libpolyml.a` beside it.
+
+`run_checker.sh` also takes `POLY`, the path of the binary, and looks there before the
+search. If the `POLY` variable is set and is not an executable file, the script will exit 3
+and print the path. It will not fall back to the search.
 
 Regenerate `driver/oo_horn_generated.ML` from the theories with `isabelle/export.sh`.
 
@@ -57,7 +80,15 @@ compares two checkers rather than two translations of two checkers. The wrapper 
     isabelle/differential_matrix.sh
 
 One JSON line per input triple, over the committed fixtures — the by-hand version, useful
-for looking at one row. The real comparison is a Rust test:
+for looking at one row.
+
+The script exits with a status of 0 when all rows are checked, regardless of the verdicts.
+If the script is unable to find Poly/ML, or if one or more rows cannot be checked, the
+script will exit with a status of 3. Before you start to compare the output against
+anything, make sure to check the exit status. The rows which could not be checked are named
+on stderr and have no line on stdout.
+
+The real comparison is a Rust test:
 
     cargo test --test cross_kernel_differential_test -- --nocapture
 
@@ -236,6 +267,7 @@ Three things the differential did settle, all of them corners neither side had a
 | `fixtures-added/` | fixtures for properties the shipped set cannot reach. |
 | `fixtures-differential/` | the two divergences, and the term-format corners neither side had a test for. |
 | `build_native.sh` | links the generated core into `build/oo-horn-isabelle`. |
+| `find_poly.sh` | where Poly/ML is looked for. Sourced by `run_checker.sh`, `differential_matrix.sh` and `build_native.sh`. |
 
 ## Trust boundary
 

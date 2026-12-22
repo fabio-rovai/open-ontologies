@@ -7,7 +7,18 @@
 
    The first block FAILS THE BUILD if any soundness or non-vacuity theorem depends on an
    oracle.  The second block fails the build if an eval-proved lemma does NOT show an
-   oracle -- because a gate that cannot fail is decoration. *)
+   oracle -- because a gate that cannot fail is decoration.
+
+   THE RESULT IS THE BUILD.  A failed audit is an error, so `isabelle build` exits non-zero
+   and prints which block failed and why.  A passed audit says so with writeln, and the
+   two lines are kept in the database of the build that ran it, as messages of this theory:
+
+     isabelle export -d isabelle -x "OOHorn.OO_Audit:PIDE/messages" -O DIR OOHorn
+
+   Both blocks used to write /tmp/oo_audit_result.txt instead (#516).  A build that failed
+   in the first block left the last pass standing there, a build that failed in the second
+   had already written a fresh one, and two checkouts on one machine shared the file.  No
+   theory in this session writes a file of its own. *)
 
 theory OO_Audit
   imports OO_Fixtures OO_NonVacuity
@@ -84,9 +95,9 @@ ML \<open>
     val names = map (fn ((n, _), _) => n) oracles
   in
     if null oracles
-    then File.write (Path.explode "/tmp/oo_audit_result.txt")
+    then writeln
            ("ORACLE AUDIT PASSED: " ^ string_of_int (length ths) ^
-            " soundness and non-vacuity theorems checked; oracle set is EMPTY.\n")
+            " soundness and non-vacuity theorems checked; oracle set is EMPTY.")
     else error ("ORACLE AUDIT FAILED -- these theorems depend on oracles: " ^ commas names)
   end
 \<close>
@@ -103,9 +114,9 @@ ML \<open>
     then error ("ORACLE AUDIT IS BROKEN: an eval-proved lemma reports no oracle, so the " ^
                 "audit above cannot distinguish a kernel proof from an evaluation and " ^
                 "is decoration.")
-    else File.append (Path.explode "/tmp/oo_audit_result.txt")
+    else writeln
            ("GATE PROVED ABLE TO FAIL: eval-proved fixture lemmas do carry an oracle (" ^
-            commas names ^ "); none of the theorems above does.\n")
+            commas names ^ "); none of the theorems above does.")
   end
 \<close>
 
