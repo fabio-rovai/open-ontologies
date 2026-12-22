@@ -78,6 +78,14 @@ N-Quads dataset dump was about 328 MB for 126,760 data triples. These are
 workload-specific measurements, not fixed overhead ratios or performance
 guarantees. Rule applications and alternative supports determine ledger size.
 
+Tracking records every instance of a rule. A property chain (`prp-spo2`) has one
+instance per path and a key (`prp-key`) has one per choice of shared values, so
+the count for one conclusion is a product. A run is refused when one conclusion
+has more than 10,000 instances of either rule. The error gives the rule and the
+conclusion, and nothing is written. Run without `--track-derivations` in that
+case. [#529](https://github.com/fabio-rovai/open-ontologies/issues/529) tracks a
+compact record.
+
 A tracked run rejects publication if a concurrent write changes its source
 generation. Retry against the current dataset in that case. Untracked runs
 retain the original snapshot materialisation behaviour, and updates on stores
@@ -154,19 +162,30 @@ a non-Horn SWRL or RIF construct by name and count, so nobody gets a certificate
 over a rule set they did not write. This one says which of the axioms they DID
 write the rule table never looked at.
 
-**It separates three failures that a single "not covered" bucket would destroy.**
-Two DIMENSIONS produce them: whether the axiom is Horn at all, and whether this
-engine runs the rule for it.
+**It separates four failures that a single "not covered" bucket would destroy.**
+Two DIMENSIONS produce the first three: whether the axiom is Horn at all, and
+whether this engine runs the rule for it. The fourth is about RDF, not about the
+rules.
 
 | bucket | what it means | what fixes it |
 | ------ | ------------- | ------------- |
 | `outside_the_fragment` | the axiom is not a Horn rule over triple patterns and no implementation makes it one. Disjunction in the consequent, existential in the head, cardinality restriction, negation in the antecedent | rewriting the ontology, or a different reasoner family |
 | `inside_the_fragment_but_a_rule_is_not_implemented` | the axiom IS Horn and OWL 2 RL has a rule for it. This engine does not run that rule | a patch to `src/reason.rs`. Nothing about the ontology is wrong |
 | `partially_inside_the_fragment` | part of it splits off soundly and is seen. `A ⊑ B ⊓ Out` keeps `A ⊑ B`; `A ≡ ∃r.B` keeps the direction `cls-svf1` evaluates | depends on which half you needed |
+| `inside_the_fragment_but_a_property_is_a_blank_node` | the axiom IS Horn and this engine runs its rules, but a property in it is a blank node, as in `[ owl:inverseOf :r ] rdfs:subPropertyOf :t`. Each row names the rules that need that node as a predicate | naming the inverse property in the ontology. Nothing about the engine is missing a rule |
 
-`not_fully_seen_by_the_rule_table` is the headline and carries all three counts
-separately rather than adding them. They are fixed in three different places, so
-one number would be the least useful summary available.
+`not_fully_seen_by_the_rule_table` is the headline. It counts each axiom once
+and also has one figure for each of the four causes. One axiom can have two
+causes, so the four figures can add up to more than the headline. The four
+causes are fixed in different places and are not merged.
+
+The OWL 2 mapping writes an inverse property expression, `ObjectInverseOf(:r)`,
+as a blank node with `owl:inverseOf`. The rules for an axiom over it are
+implemented but cannot fire. They need the blank node as the predicate of a
+triple, and RDF does not allow one. The engine refuses the triple and
+`onto_reason` counts it in `skipped_unserialisable`. To fix this, name the
+inverse. [#528](https://github.com/fabio-rovai/open-ontologies/issues/528)
+tracks keeping such a triple as a premise.
 
 `owl:InverseFunctionalProperty` and `owl:maxCardinality` are two examples: both
 are Horn, OWL 2 RL has `prp-ifp` and `cls-maxc2` for them, and this engine has

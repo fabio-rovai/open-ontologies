@@ -471,8 +471,8 @@ fn an_unimplemented_rule_is_not_reported_as_outside_the_fragment() {
     assert_eq!(kind_row(&v, "rdfs:subClassOf")["inside_and_every_rule_implemented"], 1);
 
     // The headline: what the rule table does not fully see, however it came to
-    // be that way, with the three causes still separately available because
-    // they are fixed in three different places.
+    // be that way, with the causes still separately available because they are
+    // fixed in different places.
     let head = &v["not_fully_seen_by_the_rule_table"];
     assert_eq!(head["axioms"], 2);
     assert_eq!(head["wholly_outside_the_fragment"], 0);

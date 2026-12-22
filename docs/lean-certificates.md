@@ -955,7 +955,9 @@ Stated rather than discovered later.
   `skipped_unserialisable` and `skipped_examples`. This is reachable from ordinary OWL: `:p
   rdfs:subPropertyOf [ owl:inverseOf :q ]` is what the OWL 2 mapping to RDF produces for
   `SubObjectPropertyOf(:p ObjectInverseOf(:q))`, and it makes `rdfs7` conclude a triple with a
-  blank node in predicate position.
+  blank node in predicate position. `onto_dlp_boundary` lists the axioms that this blocks, under
+  `inside_the_fragment_but_a_property_is_a_blank_node`. Giving the inverse property a name avoids
+  it. Issue #528 tracks keeping such a triple as a premise.
 - **The rule table is this engine's, not W3C's.** `by_rule` describes what this engine did. It is
   not an OWL 2 RL conformance claim, and the engine does not implement every rule in the profile.
 - **The Rust and Python reasoners are NOT independent, so their agreement is worth less than it
