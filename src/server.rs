@@ -3578,10 +3578,11 @@ impl OpenOntologiesServer {
             2. Call onto_validate on the generated Turtle\n\
             3. Call onto_load to load into the triple store\n\
             4. Call onto_stats to verify counts\n\
-            5. Call onto_lint to check for missing labels, comments, domains, ranges\n\
-            6. Call onto_query with SPARQL to verify structure\n\
-            7. Fix any issues and iterate until clean\n\
-            8. Call onto_save to persist the final ontology",
+            5. Call onto_defects to find declarations that contradict each other, and fix them before any reasoning\n\
+            6. Call onto_lint to check for missing labels, comments, domains, ranges\n\
+            7. Call onto_query with SPARQL to verify structure\n\
+            8. Fix any issues and iterate until clean\n\
+            9. Call onto_save to persist the final ontology, then onto_version to snapshot it",
             input.domain
         );
         Ok(GetPromptResult::new(vec![
@@ -3598,8 +3599,9 @@ impl OpenOntologiesServer {
             1. Call onto_validate to check syntax\n\
             2. Call onto_load to load into the triple store\n\
             3. Call onto_stats to show class/property/triple counts\n\
-            4. Call onto_lint to check for missing labels, domains, ranges\n\
-            5. Report all issues found and suggest fixes",
+            4. Call onto_defects to find declarations that contradict each other\n\
+            5. Call onto_lint to check for missing labels, domains, ranges\n\
+            6. Report all issues found and suggest fixes",
             input.path
         );
         Ok(GetPromptResult::new(vec![
@@ -3636,8 +3638,10 @@ impl OpenOntologiesServer {
             3. Call onto_ingest with the mapping to generate RDF triples\n\
             4. Call onto_stats to verify triple counts\n\
             5. Call onto_shacl to validate against SHACL shapes\n\
-            6. Call onto_reason to infer additional triples\n\
-            7. Call onto_query to verify the ingested data",
+            6. Call onto_defects, and fix what it reports before reasoning\n\
+            7. Call onto_dlp_boundary to see which axioms onto_reason cannot read\n\
+            8. Call onto_reason to infer additional triples\n\
+            9. Call onto_query to verify the ingested data",
             input.data_path
         );
         Ok(GetPromptResult::new(vec![
