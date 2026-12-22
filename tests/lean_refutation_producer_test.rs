@@ -961,8 +961,16 @@ fn the_guard_names_the_reading_it_refuses_under() {
 // Read out of the source rather than restated here, so these tests measure the
 // code instead of a copy of it.
 
+/// A source file with CRLF folded to LF. Git checks text out with CRLF on
+/// Windows, and `lean_conditions` ends its slice at `"\n\ndef "`, which a CRLF
+/// file never contains: the slice then ran to the end of `Refute.lean` and read
+/// the arms of `RefuteRule.field`, such as `"dw"`, as rule names.
+fn source(rel: &str) -> String {
+    std::fs::read_to_string(repo().join(rel)).expect(rel).replace("\r\n", "\n")
+}
+
 fn rust_certifiable() -> Vec<String> {
-    let src = std::fs::read_to_string(repo().join("src/reason.rs")).expect("src/reason.rs");
+    let src = source("src/reason.rs");
     let i = src
         .find("const CLASH_RULES_CERTIFIABLE")
         .expect("the producer's gate");
@@ -982,8 +990,7 @@ fn rust_certifiable() -> Vec<String> {
 }
 
 fn lean_conditions() -> Vec<String> {
-    let src = std::fs::read_to_string(repo().join("lean/OOCert/Refute.lean"))
-        .expect("lean/OOCert/Refute.lean");
+    let src = source("lean/OOCert/Refute.lean");
     // `RefuteRule.name` is the mapping from constructor to the W3C rule name,
     // and it is the thing `oo-refute` parses, so it is the authority here.
     let i = src.find("def RefuteRule.name").expect("the rule names");

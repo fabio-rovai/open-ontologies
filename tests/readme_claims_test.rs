@@ -361,9 +361,12 @@ fn no_file_states_a_tool_count_this_build_cannot_justify() {
 // two tests below hold that: no line number, and the named function still does
 // what the sentence says. The counts are read off the engine's own tables.
 
+/// A file with CRLF folded to LF. Git checks text out with CRLF on Windows, and
+/// the searches below look for `"\n...\n"`, which a CRLF file never contains.
 fn read(rel: &str) -> String {
     std::fs::read_to_string(repo().join(rel))
         .unwrap_or_else(|e| panic!("{rel} must be readable, a claim is checked against it: {e}"))
+        .replace("\r\n", "\n")
 }
 
 /// Text with every run of whitespace made one space, so a claim that wraps
