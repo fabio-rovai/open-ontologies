@@ -2577,7 +2577,7 @@ impl Reasoner {
                 // SUBJECT (eq-rep-s) or a literal or blank PREDICATE
                 // (eq-rep-p), which no RDF serialisation can write; eq-sym
                 // keeps the same scope. A literal OBJECT is fine (eq-rep-o).
-                let mut same: HashMap<u32, Vec<u32>> = HashMap::new();
+                let mut same: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
                 for &(s, p, o) in all.iter() {
                     if p == owl_sameas && s != o {
                         same.entry(s).or_default().push(o);

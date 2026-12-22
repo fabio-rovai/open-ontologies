@@ -55,6 +55,10 @@ All notable changes to Open Ontologies are documented here.
   greater than `i32::MAX` as a process group, and the cast to `pid_t` gave a
   negative number. This could result in a pid that cannot exist being read as
   a live daemon.
+- **`reason --certificate` writes the same `derivations.tsv` on every run when
+  the graph states an `owl:sameAs` (#514).** `eq-trans` walked its index in
+  hash order, so the lines came out in a different order each time. The steps
+  were the same and `oo-cert` accepted every one of them.
 
 ## [2.2.0] - 2026-12-20
 
