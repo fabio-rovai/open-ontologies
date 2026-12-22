@@ -26,11 +26,15 @@ export const useEngine = create<EngineStore>((set, get) => ({
         // Use REST API for connectivity check, no MCP session needed
         const stats = await mcp.getStats();
         if (stats) {
-          set({ status: 'connected' });
           // Also init MCP session for write operations
           mcp.initialize().catch(() => {/* MCP writes degrade gracefully */});
           // Load persisted graph from file
           await mcp.loadGraphFromFile();
+          // Only now 'connected'. TreeView snapshots the store as soon as it
+          // sees that status, and its first snapshot is the one the last Undo
+          // restores. Reported before the load, that snapshot is of an empty
+          // store, and an Undo back to it is then saved over the project file.
+          set({ status: 'connected' });
           await get().refreshStats();
           // Tell every mounted graph view to re-read the store
           setTimeout(notifyGraphChanged, 300);
