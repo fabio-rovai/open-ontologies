@@ -33,6 +33,22 @@ oracle `Pure.skip_proof`, so this catches it).
 Exit 0 accepted, 1 rejected, 2 parse error. One JSON object on stdout carrying **both**
 the strict and the lenient verdict. `OO_VERBOSE=1` keeps Poly/ML's chatter.
 
+In `run_checker.sh`, exit 3 means the certificate was not checked at all: wrong usage, no
+Poly/ML found, or Poly/ML gave no report. This is not a rejection, so it should not be read
+as such.
+
+The search for Poly/ML is done in the same order by `run_checker.sh` and `build_native.sh`,
+and it lives in `find_poly.sh`. The order is:
+
+1. the directory `POLYDIR`;
+2. the Poly/ML inside the Isabelle that `isabelle getenv ISABELLE_HOME` reports;
+3. the Poly/ML inside an Isabelle app under `/Applications`;
+4. a `poly` on the `PATH`, which `build_native.sh` takes only with `libpolyml.a` beside it.
+
+`run_checker.sh` also takes `POLY`, the path of the binary, and looks there before the
+search. If the `POLY` variable is set and is not an executable file, the script will exit 3
+and print the path. It will not fall back to the search.
+
 Regenerate `driver/oo_horn_generated.ML` from the theories with `isabelle/export.sh`.
 
 ## Run the checker as a native binary
@@ -236,6 +252,7 @@ Three things the differential did settle, all of them corners neither side had a
 | `fixtures-added/` | fixtures for properties the shipped set cannot reach. |
 | `fixtures-differential/` | the two divergences, and the term-format corners neither side had a test for. |
 | `build_native.sh` | links the generated core into `build/oo-horn-isabelle`. |
+| `find_poly.sh` | where Poly/ML is looked for. Sourced by `run_checker.sh` and `build_native.sh`. |
 
 ## Trust boundary
 
