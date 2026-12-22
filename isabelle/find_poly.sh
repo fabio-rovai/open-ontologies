@@ -2,7 +2,7 @@
 #
 #   . "$HERE/find_poly.sh"
 #   POLYDIR=$(oo_polydir link)       # build_native.sh, which links against the directory
-#   POLY=$(oo_poly) || exit 3        # run_checker.sh, which runs poly
+#   POLY=$(oo_poly) || exit 3        # run_checker.sh and differential_matrix.sh, which run poly
 #
 # ONE SEARCH, because there were two and they disagreed (#516). build_native.sh honoured
 # POLYDIR, asked Isabelle, looked in the macOS app bundle and then on PATH. run_checker.sh

@@ -10,6 +10,11 @@
 //! disagree about whether the machine had a compiler at all, and on Linux the first one
 //! said it had none unless `POLY` was set by hand.
 //!
+//! `differential_matrix.sh` ran every row through `run_checker.sh || true`, so that a
+//! rejected certificate would not stop it, and the same `|| true` swallowed the exit code
+//! that means no checker ran. With no Poly/ML it printed nothing and exited 0, and a caller
+//! diffing that against the other kernel's output saw an empty file and no error.
+//!
 //! No workflow runs `run_checker.sh` or the matrix, and none builds the session, which is
 //! how these lasted. Nothing here needs Isabelle or Poly/ML either: Poly/ML is replaced by a
 //! shell script that answers the way `run_checker.sh` expects, and `isabelle` by one that
@@ -278,4 +283,124 @@ fn build_native_and_run_checker_find_the_same_directory() {
         stderr(&out)
     );
     assert!(!exe.exists(), "nothing was linked, so nothing is written");
+}
+
+// ── the matrix ─────────────────────────────────────────────────────────────
+
+/// How many rows the matrix has, read from the script so that adding one does not turn
+/// this file red and removing all of them does.
+fn rows_in_the_matrix() -> usize {
+    let text = std::fs::read_to_string(isabelle_dir().join("differential_matrix.sh"))
+        .expect("isabelle/differential_matrix.sh must be readable");
+    let rows = text.lines().filter(|l| l.starts_with("row ")).count();
+    assert!(rows >= 23, "the matrix had 23 rows when this was written and now has {rows}");
+    rows
+}
+
+/// The certificate each printed line is about, in order.
+fn certificates(out: &Output) -> Vec<String> {
+    stdout(out)
+        .lines()
+        .map(|line| {
+            let v: serde_json::Value =
+                serde_json::from_str(line).unwrap_or_else(|e| panic!("not JSON ({e}): {line}"));
+            let cert = v["certificate"].as_str().expect("a certificate field");
+            cert.rsplit('/').next().unwrap_or(cert).to_string()
+        })
+        .collect()
+}
+
+/// The command in the issue. It printed nothing and exited 0.
+#[test]
+fn the_matrix_fails_when_poly_ml_is_missing_and_names_the_path() {
+    let out = run(tool("differential_matrix.sh").env("POLY", "/nonexistent/poly"));
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "no checker ran, so the matrix must not exit 0\nstdout:\n{}\nstderr:\n{}",
+        stdout(&out),
+        stderr(&out)
+    );
+    assert!(stdout(&out).is_empty(), "no row was checked, so none is printed:\n{}", stdout(&out));
+    assert!(
+        stderr(&out).contains("/nonexistent/poly"),
+        "the reason must name the path that was tried:\n{}",
+        stderr(&out)
+    );
+}
+
+/// What the `|| true` was for, and it still holds: most rows of the matrix are forgeries,
+/// and a rejection or a parse error is a verdict, not a failure to run.
+#[test]
+fn a_rejected_row_and_a_parse_error_neither_stop_the_matrix_nor_fail_it() {
+    let dir = scratch("verdicts");
+    let poly = stub_poly(&dir, "stub");
+    let out = run(tool("differential_matrix.sh")
+        .env("POLY", &poly)
+        .env("STUB_REJECTS", "bad_index.tsv")
+        .env("STUB_CANNOT_PARSE", "bad_binding.tsv"));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "exit 1 and exit 2 from run_checker.sh are verdicts\nstderr:\n{}",
+        stderr(&out)
+    );
+    let certs = certificates(&out);
+    assert_eq!(certs.len(), rows_in_the_matrix(), "one line per row:\n{}", stdout(&out));
+    let text = stdout(&out);
+    let line_for = |cert: &str| {
+        text.lines().find(|l| l.contains(&format!("/{cert}\""))).unwrap_or_else(|| {
+            panic!("no line for {cert}:\n{text}");
+        })
+    };
+    assert!(line_for("bad_index.tsv").contains("rejected"), "{text}");
+    assert!(line_for("bad_binding.tsv").contains("parse_error"), "{text}");
+    // The rows after the two refusals ran: the last row of the script is the last line.
+    assert_eq!(certs.last().map(String::as_str), Some("bad_maxqc3_ghost.tsv"), "{text}");
+}
+
+/// A row whose checker produced no report. `run_checker.sh` turns that into exit 3
+/// whatever Poly/ML's own exit code was, and here it was 1, which read alone is "rejected".
+#[test]
+fn a_row_the_checker_could_not_run_fails_the_matrix_and_is_named() {
+    let dir = scratch("unchecked");
+    let poly = stub_poly(&dir, "stub");
+    let out = run(tool("differential_matrix.sh")
+        .env("POLY", &poly)
+        .env("STUB_SAYS_NOTHING", "bad_order.tsv"));
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "one row was not checked, so the matrix is incomplete and must say so by its exit \
+         status\nstderr:\n{}",
+        stderr(&out)
+    );
+    assert!(
+        stderr(&out).lines().any(|l| l.contains("bad_order.tsv") && l.contains("exit 3")),
+        "the row that was not checked must be named, with the code it failed with:\n{}",
+        stderr(&out)
+    );
+    // Every other row is still there, the ones after it included.
+    let certs = certificates(&out);
+    assert_eq!(certs.len(), rows_in_the_matrix() - 1, "{}", stdout(&out));
+    assert!(!certs.iter().any(|c| c == "bad_order.tsv"), "{}", stdout(&out));
+    assert_eq!(certs.last().map(String::as_str), Some("bad_maxqc3_ghost.tsv"), "{}", stdout(&out));
+}
+
+/// The boundary from the other side: a report WAS printed, and the exit code is one the
+/// contract does not have. The line is on stdout and the run still fails.
+#[test]
+fn an_exit_code_that_is_not_a_verdict_fails_the_matrix() {
+    let dir = scratch("exit4");
+    let poly = stub_poly(&dir, "stub");
+    let out = run(tool("differential_matrix.sh")
+        .env("POLY", &poly)
+        .env("STUB_DIES_AFTER", "good_chain.tsv"));
+    assert_eq!(out.status.code(), Some(3), "stderr:\n{}", stderr(&out));
+    assert!(
+        stderr(&out).lines().any(|l| l.contains("good_chain.tsv") && l.contains("exit 4")),
+        "{}",
+        stderr(&out)
+    );
+    assert_eq!(certificates(&out).len(), rows_in_the_matrix(), "{}", stdout(&out));
 }

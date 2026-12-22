@@ -73,7 +73,15 @@ compares two checkers rather than two translations of two checkers. The wrapper 
     isabelle/differential_matrix.sh
 
 One JSON line per input triple, over the committed fixtures — the by-hand version, useful
-for looking at one row. The real comparison is a Rust test:
+for looking at one row.
+
+The script exits with a status of 0 when all rows are checked, regardless of the verdicts.
+If the script is unable to find Poly/ML, or if one or more rows cannot be checked, the
+script will exit with a status of 3. Before you start to compare the output against
+anything, make sure to check the exit status. The rows which could not be checked are named
+on stderr and have no line on stdout.
+
+The real comparison is a Rust test:
 
     cargo test --test cross_kernel_differential_test -- --nocapture
 
@@ -252,7 +260,7 @@ Three things the differential did settle, all of them corners neither side had a
 | `fixtures-added/` | fixtures for properties the shipped set cannot reach. |
 | `fixtures-differential/` | the two divergences, and the term-format corners neither side had a test for. |
 | `build_native.sh` | links the generated core into `build/oo-horn-isabelle`. |
-| `find_poly.sh` | where Poly/ML is looked for. Sourced by `run_checker.sh` and `build_native.sh`. |
+| `find_poly.sh` | where Poly/ML is looked for. Sourced by `run_checker.sh`, `differential_matrix.sh` and `build_native.sh`. |
 
 ## Trust boundary
 
