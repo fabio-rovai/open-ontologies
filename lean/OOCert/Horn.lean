@@ -4,7 +4,7 @@ import OOCert.Witness
 /-!
 # User-supplied Horn rules, and one theorem for all of them
 
-`Rules.lean` hardcodes twenty rules and `Soundness.lean` proves one lemma per
+`Rules.lean` hardcodes thirty-seven rules and `Soundness.lean` proves one lemma per
 rule against a condition in `Semantics.lean`. That does not scale to rules the
 user writes, which is what RIF Core, Datalog and SWRL are.
 
@@ -41,8 +41,8 @@ the side nobody is claiming: it gives no converse, and a countermodel to
 
 `Interp` has one ternary `iext` over the domain, so a property is a domain
 element like any other. A variable may therefore stand in predicate position
-and the language stays first-order. Eighteen of the twenty built-in rules,
-`rdfs7` and `prp-trp` among them, are Horn rules of exactly this shape.
+and the language stays first-order. Thirty-one of the thirty-seven built-in
+rules, `rdfs7` and `prp-trp` among them, are Horn rules of exactly this shape.
 -/
 namespace OOCert
 

@@ -17,7 +17,7 @@ rather than something the rule fixes. `HornBuiltin.lean` says so at its top and
 means it.
 
 `MStep` is the union of the two step kinds and `mixed_certificate_sound` covers
-both in one induction. The twenty arms are reused unchanged. The only thing that
+both in one induction. The thirty-seven arms are reused unchanged. The only thing that
 had to give was the entailment relation in `Soundness.lean`, which is now
 parametric in the class of interpretations the certificate is relative to
 (`EntailsIn P`). A model of `G` that also satisfies `R` is in particular a model
@@ -36,8 +36,8 @@ assumption the certificate carries and nothing here checks them. A rule reading
 `mixed_certificate_sound_of_discharged` gives the absolute `Entails G`, and it
 asks for the one thing that makes the difference: a proof, for every rule in the
 table, that the semantic conditions already imply it.
-`mixed_certificate_sound_builtin` is that theorem applied to the nineteen
-built-in rules, which `Builtin.asHorn_sound` discharges, and
+`mixed_certificate_sound_builtin` is that theorem applied to the thirty-one
+built-in rules of Horn shape, which `Builtin.asHorn_sound` discharges, and
 `mixed_certificate_sound_no_rules` is the empty table, which has nothing to
 discharge.
 
@@ -180,8 +180,9 @@ theorem mixed_certificate_sound_no_rules (G : List Triple) (steps : List MStep)
   mixed_certificate_sound_of_discharged G [] (by intro r hr; simp at hr) steps h
 
 /-- The built-in table, discharged by `Builtin.asHorn_sound`. A certificate may
-mix the nineteen built-in rules cited as data with the two hardcoded arms
-`cls-int1` and `cls-uni` and still earn the absolute verdict. -/
+mix the thirty-one built-in rules cited as data with the six hardcoded arms
+that read an RDF list, `cls-int1` and `cls-uni` among them, and still earn the
+absolute verdict. -/
 theorem mixed_certificate_sound_builtin (G : List Triple) (steps : List MStep)
     (h : checkCertM G Builtin.asHorn steps = true) :
     ∀ st ∈ steps, Entails G st.conclusion :=

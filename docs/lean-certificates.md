@@ -499,10 +499,10 @@ lake exe oo-refute guard /tmp/cert/asserted.tsv /tmp/cert/derivations.tsv /tmp/c
 
 `check` exits 0 when the refutation is valid, which is a good exit code reporting bad news. `guard`
 runs both checkers and REFUSES the derivation certificate when the refutation succeeds, because over
-a refuted graph every triple is entailed under the disjointness reading and an ordinary certificate
-carries no information (`OOCert.a_certificate_adds_nothing_when_the_graph_is_refuted`). `oo-cert`
-will still accept that certificate and will still be telling the truth: its verdict quantifies over
-a model class that ignores disjointness, and that class is never empty.
+a refuted graph every triple is entailed under the reading the refutation rests on and an ordinary
+certificate carries no information (`OOCert.a_certificate_adds_nothing_when_the_graph_is_refuted`).
+`oo-cert` will still accept that certificate and will still be telling the truth: its verdict
+quantifies over a model class that does not hold that reading, and that class is never empty.
 
 The response gains an `inconsistency` object:
 
@@ -546,6 +546,18 @@ refutation, and the engine never states it: the word it states instead is
 `refutation_accepted_by_this_machines_checker`, minted from the theorem name the checker printed.
 `tests/lean_refutation_producer_test.rs::the_engine_never_states_the_checkers_verdict` fails if any
 string in the response is ever that verdict, on the pattern the Horn layer's laundering guard set.
+
+**What the checker's verdict rests on.** `unsatisfiable_under_disjointness` is one word for every
+clash rule. "Disjointness" in it names the negative conditions of `OOCert.RefuteConditions` as a
+family, and `owl:disjointWith` is read by one of them. A refutation closes with one rule and rests
+on one condition, so an accepted report names it three ways: `reading` states the condition in
+words, `condition` names the field of `OOCert.RefuteConditions`, and `reading_theorem` names
+`OOCert.refutation_fast_sound_reading`, the soundness statement over that one condition. A clash by
+`eq-diff1` rests on reading `owl:sameAs` and `owl:differentFrom` together as excluding each other,
+and no `owl:disjointWith` triple is involved. `oo-refute guard` prints the same fields when it
+refuses. `theorem` is still `OOCert.refutation_fast_sound`, the statement over all the conditions.
+`tests/lean_refutation_producer_test.rs::the_checker_names_the_reading_each_refutation_rests_on`
+runs every rule and compares.
 
 ### Which rules conclude `false`, and which of them can be certified
 
@@ -633,7 +645,8 @@ This layer needs the instance to be there. The tableau needs neither and certifi
 
 ## User-written rules
 
-The twenty built-in rules were twenty arms in the checker, which does not extend to rules you write.
+The thirty-seven built-in rules were thirty-seven arms in the checker, which does not extend to
+rules you write.
 `lean/OOCert/Horn.lean` makes a rule into data: a body and a head over triple patterns with
 variables. A certificate step cites a rule by index into a table you supply and gives a binding, and
 one theorem, `OOCert.horn_certificate_sound`, covers every rule table at once.
