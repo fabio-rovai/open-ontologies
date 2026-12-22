@@ -89,6 +89,53 @@ All notable changes to Open Ontologies are documented here.
   the graph states an `owl:sameAs` (#514).** `eq-trans` walked its index in
   hash order, so the lines came out in a different order each time. The steps
   were the same and `oo-cert` accepted every one of them.
+- **Studio's Undo button works.** It sent `name` to `onto_version` and
+  `onto_rollback`, which require `label`, so the server refused every snapshot
+  and every rollback, and Studio read the refusal as a success. With that fixed,
+  a second Undo would still have stopped at the first one's result, because the
+  reload after an undo saves the restored state as a new version. Undo now steps
+  back one edit at a time without saving that copy, writes the result to the
+  project file as every other edit does, and refreshes the 3D graph and the
+  Property Inspector along with the tree.
+- **Three files stated tool totals the server had outgrown, and the test that
+  checks totals now reads that phrasing.** `SKILL.md`, `studio/README.md` and
+  `docs/interop-with-graph-platforms.md` said 110, 109 and 113. The server
+  registers 124, and a default build advertises 116, which is the number the
+  interop doc now gives. `no_file_states_a_tool_count_this_build_cannot_justify` only
+  matched a number directly followed by the word, so a qualifier such as `MCP`
+  between the two hid the total from it.
+- **The prompts and skill files now say to run `onto_defects` before
+  reasoning.** `CLAUDE.md` calls it the first step, because a self-contradicting
+  ontology makes every inference suspect. The six workflow prompts and the three
+  skill files never named it, so an agent that followed them skipped the check.
+  `build_ontology`, `validate_ontology` and `ingest_data` now include it, the
+  skill files include it with `onto_dlp_boundary`, and
+  `tests/workflow_guidance_test.rs` fails if a guide that reaches `onto_reason`
+  leaves it out or puts it later. `build_ontology` also ends with `onto_version`
+  now, so the finished ontology is saved as a version it can be rolled back to.
+- **`onto_dlp_boundary` now lists an axiom over an anonymous inverse property
+  (#512).** It counted such an axiom, for example `[ owl:inverseOf :r ]
+  rdfs:subPropertyOf :t`, as fully seen. The engine concludes nothing from it
+  because the rules require a blank node as a predicate. The report now lists
+  these axioms in `inside_the_fragment_but_a_property_is_a_blank_node`, with
+  the rules blocked and the fix, which is to name the inverse. #528 tracks
+  making the engine conclude through it.
+- **The headline of `onto_dlp_boundary` counts each axiom once (#525).**
+  `not_fully_seen_by_the_rule_table.axioms` was the sum of the cause lists. An
+  axiom in two lists was counted twice, so an ontology of one axiom could
+  report 2.
+- **`reason --track-derivations` refuses a capture that would multiply
+  (#518).** It did not complete on small graphs with a long property chain or
+  a key. It records one instance per path or per choice of shared values. For
+  a key with 6 properties and 8 shared values each, that is 262,144 instances.
+  The run is now refused when one conclusion has more than 10,000 instances,
+  and the error names the rule and the conclusion. #529 tracks a compact
+  record.
+- **Three hand tools under `isabelle/` can no longer report success without
+  running (#516).** `differential_matrix.sh` now exits 3 and names the rows
+  that could not be checked. It used to exit 0 with an empty matrix when
+  Poly/ML was missing. `run_checker.sh` now finds Poly/ML with the same search
+  as `build_native.sh`. `OO_Audit.thy` no longer writes a file in `/tmp`.
 
 ## [2.2.0] - 2026-12-20
 
