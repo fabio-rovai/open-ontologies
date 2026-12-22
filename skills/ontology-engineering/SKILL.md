@@ -73,7 +73,7 @@ When applying an ontology to external data:
 3. `onto_sql_ingest` — run a SQL query against PostgreSQL or DuckDB (via `postgres://`, `duckdb:///path.duckdb`, `:memory:`, or a `*.duckdb` file path) and ingest result rows. Use this when the source data lives in a database, or when you want to use DuckDB as a federation layer over remote Parquet/CSV/JSON via the `httpfs`, `postgres_scanner`, `iceberg`, etc. extensions.
 4. `onto_import_schema` — introspect a PostgreSQL or DuckDB schema and generate OWL classes/properties/cardinality from tables/columns/PKs/FKs.
 5. `onto_shacl` — validate against SHACL shapes
-6. `onto_defects`, then `onto_dlp_boundary` — check the ontology is safe to reason over, and learn which axioms the rules cannot see
+6. `onto_defects`, then `onto_dlp_boundary` — look for declarations that contradict each other, and learn which axioms the rules cannot see
 7. `onto_reason` — run RDFS or OWL-RL inference
 8. Or use `onto_extend` to run the full file-based pipeline (ingest + SHACL + reason) in one call
 

@@ -13,7 +13,8 @@ All notable changes to Open Ontologies are documented here.
   `build_ontology`, `validate_ontology` and `ingest_data` now include it, the
   skill files include it with `onto_dlp_boundary`, and
   `tests/workflow_guidance_test.rs` fails if a guide that reaches `onto_reason`
-  leaves it out or puts it later.
+  leaves it out or puts it later. `build_ontology` also ends with `onto_version`
+  now, so the finished ontology is saved as a version it can be rolled back to.
 
 ## [2.2.0] - 2026-12-20
 

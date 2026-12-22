@@ -125,7 +125,7 @@ When applying an ontology to external data:
 1. `onto_map` -- generate mapping config from data schema + loaded ontology
 2. `onto_ingest` -- parse structured data (CSV, JSON, NDJSON, XML, YAML, XLSX, Parquet) into RDF
 3. `onto_shacl` -- validate against SHACL shapes (cardinality, datatypes, classes)
-4. `onto_defects`, then `onto_dlp_boundary` -- check the ontology is safe to reason over, and learn which axioms the rules cannot see
+4. `onto_defects`, then `onto_dlp_boundary` -- look for declarations that contradict each other, and learn which axioms the rules cannot see
 5. `onto_reason` -- run RDFS or OWL-RL inference, materializing inferred triples
 6. Or use `onto_extend` to run the full pipeline: ingest, SHACL validate, reason in one call
 
