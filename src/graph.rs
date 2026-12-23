@@ -250,6 +250,25 @@ impl Default for GraphStore {
     }
 }
 
+/// One state of a [`GraphStore`], from [`GraphStore::pin`]. Everything read
+/// from it describes that state, whatever has been written to the store
+/// since.
+pub struct PinnedState {
+    snapshot: oxigraph::store::StoreSnapshot,
+}
+
+impl PinnedState {
+    /// [`GraphStore::serialize`], of this state.
+    pub fn serialize(&self, format: &str) -> anyhow::Result<String> {
+        GraphStore::serialize_quads(self.snapshot.iter(), format)
+    }
+
+    /// [`GraphStore::triple_count`], of this state.
+    pub fn triple_count(&self) -> usize {
+        GraphStore::visible_count(&self.snapshot)
+    }
+}
+
 impl GraphStore {
     /// Explicit read/export view. Ordinary writes use indexed ledger records.
     pub fn ledger(&self) -> anyhow::Result<Option<Ledger>> {
@@ -544,7 +563,26 @@ impl GraphStore {
     }
 
     pub fn triple_count(&self) -> usize {
-        let snapshot = self.store.snapshot();
+        Self::visible_count(&self.store.snapshot())
+    }
+
+    /// Pin the store's current state, so that more than one thing can be read
+    /// from it and every one of them describes the same graph.
+    ///
+    /// Two reads of the live store can straddle a write. `onto_version` used
+    /// to serialise the store and then count it, two reads, and a load that
+    /// landed between them left a version listed with 2,000 triples that
+    /// restored none (#530). The pin is a snapshot, so it holds no lock and
+    /// writers carry on while it is read; see `read_one_state`.
+    pub fn pin(&self) -> PinnedState {
+        PinnedState {
+            snapshot: self.store.snapshot(),
+        }
+    }
+
+    /// The quads [`Self::triple_count`] reports: every quad in the snapshot
+    /// except the derivation ledger's own records.
+    fn visible_count(snapshot: &oxigraph::store::StoreSnapshot) -> usize {
         let graph = NamedNode::new_unchecked(tms::LEDGER_GRAPH);
         let header = NamedNode::new_unchecked("https://open-ontologies.org/provenance#header");
         let legacy = NamedNode::new_unchecked("https://open-ontologies.org/provenance#ledger");
@@ -1245,7 +1283,15 @@ impl GraphStore {
     }
 
     pub fn serialize(&self, format: &str) -> anyhow::Result<String> {
-        let store = &self.store;
+        Self::serialize_quads(self.store.iter(), format)
+    }
+
+    /// [`Self::serialize`] over the quads given, which are every quad of one
+    /// state of the store: the live store's, or a [`PinnedState`]'s.
+    fn serialize_quads(
+        quads: impl Iterator<Item = Result<Quad, oxigraph::store::StorageError>>,
+        format: &str,
+    ) -> anyhow::Result<String> {
         let rdf_format = Self::parse_format(format)?;
         // Dataset formats carry the graph name; every other format is a single
         // RDF graph. `serialize_triple` drops the graph name, flattening a quad
@@ -1268,7 +1314,7 @@ impl GraphStore {
         let inferred_graph = GraphName::NamedNode(NamedNode::new(crate::reason::INFERRED_GRAPH)?);
         let mut buf = Vec::new();
         let mut serializer = RdfSerializer::from_format(rdf_format).for_writer(&mut buf);
-        for quad in store.iter() {
+        for quad in quads {
             let quad = quad?;
             if !carries_graph_name && tms::is_internal(&quad) {
                 continue;
