@@ -108,6 +108,8 @@ const OWL_MIN_QCARD: &str = "<http://www.w3.org/2002/07/owl#minQualifiedCardinal
 const OWL_MAX_QCARD: &str = "<http://www.w3.org/2002/07/owl#maxQualifiedCardinality>";
 const OWL_ON_CLASS: &str = "<http://www.w3.org/2002/07/owl#onClass>";
 const OWL_ON_DATA_RANGE: &str = "<http://www.w3.org/2002/07/owl#onDataRange>";
+const OWL_BOTTOM_OBJECT: &str = "<http://www.w3.org/2002/07/owl#bottomObjectProperty>";
+const OWL_BOTTOM_DATA: &str = "<http://www.w3.org/2002/07/owl#bottomDataProperty>";
 
 // Tableaux safety limits live in `crate::runtime` (initialised from
 // `[reasoner] tableaux_max_depth` / `tableaux_max_nodes` in config.toml).
@@ -438,6 +440,11 @@ impl OwlParser {
     fn inverse_of(&mut self, r: u32) -> u32 {
         if let Some(&inv) = self.inverse.get(&r) {
             return inv;
+        }
+        // The empty role is its own inverse.
+        if matches!(self.interner.resolve(r), OWL_BOTTOM_OBJECT | OWL_BOTTOM_DATA) {
+            self.inverse.insert(r, r);
+            return r;
         }
         let name = minted_inverse_name(self.interner.resolve(r));
         let inv = self.interner.intern(&name);
@@ -1102,8 +1109,13 @@ impl OwlParser {
             {
                 continue;
             }
+            // An assertion on an empty property is one too, declared or not:
+            // it is what makes the ontology inconsistent.
             let asserts_a_role = pairs.iter().any(|(p, _)| {
-                p != RDF_TYPE && object_properties.contains(&self.interner.intern(p))
+                p != RDF_TYPE
+                    && (object_properties.contains(&self.interner.intern(p))
+                        || p == OWL_BOTTOM_OBJECT
+                        || p == OWL_BOTTOM_DATA)
             });
             if asserts_a_role {
                 untyped_role_subjects.push(subject.clone());
@@ -1485,6 +1497,10 @@ impl<'a> Absorber<'a> {
         if let Some(&inv) = self.inverse.get(&r) {
             return inv;
         }
+        if matches!(self.interner.resolve(r), OWL_BOTTOM_OBJECT | OWL_BOTTOM_DATA) {
+            self.inverse.insert(r, r);
+            return r;
+        }
         let name = minted_inverse_name(self.interner.resolve(r));
         let inv = self.interner.intern(&name);
         self.inverse.insert(r, inv);
@@ -1693,6 +1709,11 @@ struct ProcessedTBox {
     role_domain: HashMap<u32, Vec<Concept>>,
     /// Effective rdfs:range per role, likewise. Applied to the TARGET node.
     role_range: HashMap<u32, Vec<Concept>>,
+    /// The roles no pair of elements is in: `owl:bottomObjectProperty`,
+    /// `owl:bottomDataProperty`, every sub-role of either and their inverses.
+    /// An edge on one is a contradiction, so `∃e.C` and `≥n e.C` with `n ≥ 1`
+    /// are `⊥`, and `∀e.C` and `≤n e.C` hold of everything.
+    empty_roles: HashSet<u32>,
 }
 
 /// Role-level axioms, grouped so `ProcessedTBox::new` keeps a workable
@@ -1762,6 +1783,10 @@ impl ProcessedTBox {
             }
         }
         let axioms: &[(Concept, Concept)] = &absorbed;
+        let bottom_roles: Vec<u32> = [OWL_BOTTOM_OBJECT, OWL_BOTTOM_DATA]
+            .iter()
+            .filter_map(|iri| interner.to_id.get(*iri).copied())
+            .collect();
 
         let mut absorber = Absorber {
             interner,
@@ -1892,6 +1917,14 @@ impl ProcessedTBox {
                 super_to_sub_map.entry(sup).or_default().insert(sub);
             }
         }
+        let mut empty_roles: HashSet<u32> = HashSet::new();
+        for &b in &bottom_roles {
+            empty_roles.insert(b);
+            empty_roles.extend(super_to_sub_map.get(&b).into_iter().flatten().copied());
+        }
+        let inverses: Vec<u32> =
+            empty_roles.iter().filter_map(|r| inverse_roles.get(r).copied()).collect();
+        empty_roles.extend(inverses);
         let mut trans_sub_roles: HashMap<u32, Vec<u32>> = HashMap::new();
         for &t in &transitive_roles {
             trans_sub_roles.entry(t).or_default().push(t);
@@ -1977,6 +2010,7 @@ impl ProcessedTBox {
             class_closure,
             role_domain,
             role_range,
+            empty_roles,
         }
     }
 }
@@ -2627,6 +2661,10 @@ impl Tableau {
         if !self.nodes.contains_key(&from) || !self.nodes.contains_key(&to) {
             return;
         }
+        // No edge is in an empty role, so its source is a contradiction.
+        if self.tbox.empty_roles.contains(&role) {
+            self.add_label(from, Concept::Bottom);
+        }
         let dep = self.ctx.clone();
         let from_node = self.nodes.get_mut(&from).unwrap();
         from_node.edges.entry(role).or_default().insert(to);
@@ -2980,6 +3018,18 @@ impl Tableau {
                         // successors, and records every new one as distinct
                         // from the others and from that set. The ≤-rule never
                         // merges two distinct nodes, so the bound stays met.
+                        // `≥n e.C` on an empty role is `⊥`. The first
+                        // successor would clash through `add_role_edge`, but
+                        // only after the loop below had made all `n` of them,
+                        // and a large `n` reaches the node bound first.
+                        Concept::MinCard(role, n, _)
+                            if *n >= 1 && self.tbox.empty_roles.contains(role) =>
+                        {
+                            if self.add_label(nid, Concept::Bottom) {
+                                changed = true;
+                            }
+                            self.nodes.get_mut(&nid).unwrap().processed.insert(label);
+                        }
                         Concept::MinCard(role, n, filler) => {
                             let role = *role;
                             let n = *n as usize;
@@ -3784,6 +3834,15 @@ impl DlReasoner {
             },
             &mut result.interner,
         ));
+
+        // A value asserted on an empty data property is a contradiction on
+        // its subject. Object assertions on an empty role become edges, and
+        // `add_role_edge` puts it there.
+        for &(a, p, _) in &result.data_assertions {
+            if tbox.empty_roles.contains(&p) {
+                result.individual_anon_types.entry(a).or_default().push(Concept::Bottom);
+            }
+        }
 
         // A role is simple when no transitive role is a sub-role of it or of
         // its inverse, which is exactly when the ∀+ rule has nothing to read

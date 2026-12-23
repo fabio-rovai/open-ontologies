@@ -137,3 +137,161 @@ fn control_an_individual_on_one_side_of_a_complement() {
         true,
     );
 }
+
+// ── the empty properties ────────────────────────────────────────────────
+
+/// HermiT's unsatisfiable classes, in a consistent ontology, with
+/// `complete: true`.
+fn assert_unsatisfiable(body: &str, hermit: &[&str]) {
+    let v = owl_dl(body);
+    assert_eq!(v["consistent"], true, "HermiT: consistent; engine: {v}");
+    let mut got: Vec<String> = v["unsatisfiable_classes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_str().unwrap().to_string())
+        .collect();
+    got.sort();
+    let want: Vec<String> = hermit.iter().map(|c| format!("<http://example.org/{c}>")).collect();
+    assert_eq!(got, want, "HermiT: unsatisfiable {hermit:?}; engine: {v}");
+    assert_eq!(v["complete"], true, "{v}");
+}
+
+/// `ClassAssertion(ObjectSomeValuesFrom(owl:bottomObjectProperty owl:Thing)
+/// ex:i)`, the W3C test `New-Feature-BottomObjectProperty-001`. No pair is in
+/// `owl:bottomObjectProperty`, so `∃⊥.⊤` is empty. It was read as an
+/// ordinary role and given a successor. HermiT: inconsistent.
+#[test]
+fn an_existential_on_the_bottom_object_property_is_a_contradiction() {
+    assert_consistent(
+        r#"
+        ex:i a owl:NamedIndividual , [ a owl:Restriction ;
+            owl:onProperty owl:bottomObjectProperty ; owl:someValuesFrom owl:Thing ] .
+        "#,
+        false,
+    );
+}
+
+/// `ClassAssertion(DataSomeValuesFrom(owl:bottomDataProperty rdfs:Literal)
+/// ex:i)`, the W3C test `New-Feature-BottomDataProperty-001`. HermiT:
+/// inconsistent.
+#[test]
+fn an_existential_on_the_bottom_data_property_is_a_contradiction() {
+    assert_consistent(
+        r#"
+        ex:i a owl:NamedIndividual , [ a owl:Restriction ;
+            owl:onProperty owl:bottomDataProperty ; owl:someValuesFrom rdfs:Literal ] .
+        "#,
+        false,
+    );
+}
+
+/// `ex:a owl:bottomObjectProperty ex:b`, with nothing declared. HermiT:
+/// inconsistent.
+#[test]
+fn an_assertion_on_the_bottom_object_property_is_a_contradiction() {
+    assert_consistent("ex:a owl:bottomObjectProperty ex:b .", false);
+}
+
+/// `ex:a owl:bottomDataProperty "x"`, with nothing declared. HermiT:
+/// inconsistent.
+#[test]
+fn a_value_on_the_bottom_data_property_is_a_contradiction() {
+    assert_consistent(r#"ex:a owl:bottomDataProperty "x" ."#, false);
+}
+
+/// A sub-property of `owl:bottomObjectProperty` is empty too, so an
+/// assertion on it is a contradiction. HermiT: inconsistent.
+#[test]
+fn an_assertion_on_a_sub_property_of_the_bottom_object_property_is_a_contradiction() {
+    assert_consistent(
+        r#"
+        ex:p a owl:ObjectProperty ; rdfs:subPropertyOf owl:bottomObjectProperty .
+        ex:a a owl:NamedIndividual ; ex:p ex:b .
+        ex:b a owl:NamedIndividual .
+        "#,
+        false,
+    );
+}
+
+/// The same for a sub-property of `owl:bottomDataProperty`. HermiT:
+/// inconsistent.
+#[test]
+fn a_value_on_a_sub_property_of_the_bottom_data_property_is_a_contradiction() {
+    assert_consistent(
+        r#"
+        ex:d a owl:DatatypeProperty ; rdfs:subPropertyOf owl:bottomDataProperty .
+        ex:a a owl:NamedIndividual ; ex:d "1" .
+        "#,
+        false,
+    );
+}
+
+/// `A ⊑ ∃⊥.B` and `D ⊑ ≥1 ⊥` make `A` and `D` empty, while `C ⊑ ∀⊥.⊥`
+/// and `E ⊑ ≤0 ⊥` hold of everything. HermiT: `A` and `D` unsatisfiable.
+#[test]
+fn restrictions_on_the_bottom_object_property() {
+    assert_unsatisfiable(
+        r#"
+        ex:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty owl:bottomObjectProperty ; owl:someValuesFrom ex:B ] .
+        ex:B a owl:Class .
+        ex:C a owl:Class ; rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty owl:bottomObjectProperty ; owl:allValuesFrom owl:Nothing ] .
+        ex:D a owl:Class ; rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty owl:bottomObjectProperty ;
+            owl:minCardinality "1"^^xsd:nonNegativeInteger ] .
+        ex:E a owl:Class ; rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty owl:bottomObjectProperty ;
+            owl:maxCardinality "0"^^xsd:nonNegativeInteger ] .
+        "#,
+        &["A", "D"],
+    );
+}
+
+/// `A ⊑ ≥20000 ⊥` is `A ⊑ ⊥` whatever the number, which is more successors
+/// than the tableau's node bound. HermiT: `A` unsatisfiable.
+#[test]
+fn a_large_minimum_on_the_bottom_object_property_is_empty() {
+    assert_unsatisfiable(
+        r#"
+        ex:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty owl:bottomObjectProperty ;
+            owl:minCardinality "20000"^^xsd:nonNegativeInteger ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// The inverse of an empty role is empty: `A ⊑ ∃p⁻.B` with `p ⊑ ⊥`.
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn the_inverse_of_an_empty_role_is_empty() {
+    assert_unsatisfiable(
+        r#"
+        ex:p a owl:ObjectProperty ; rdfs:subPropertyOf owl:bottomObjectProperty .
+        ex:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty [ owl:inverseOf ex:p ] ; owl:someValuesFrom ex:B ] .
+        ex:B a owl:Class .
+        "#,
+        &["A"],
+    );
+}
+
+/// Control: a role beside an empty one is not empty. `ex:p ⊑ ex:q`, an
+/// `ex:p` edge, and `owl:bottomObjectProperty` named elsewhere. HermiT:
+/// consistent, no class unsatisfiable.
+#[test]
+fn control_a_role_beside_the_bottom_object_property_is_not_empty() {
+    assert_unsatisfiable(
+        r#"
+        ex:p a owl:ObjectProperty ; rdfs:subPropertyOf ex:q .
+        ex:q a owl:ObjectProperty .
+        ex:a a owl:NamedIndividual ; ex:p ex:b .
+        ex:b a owl:NamedIndividual .
+        ex:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty owl:bottomObjectProperty ; owl:allValuesFrom owl:Nothing ] .
+        "#,
+        &[],
+    );
+}
