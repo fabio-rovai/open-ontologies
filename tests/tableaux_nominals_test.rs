@@ -259,6 +259,63 @@ fn a_blocked_chain_into_a_nominal_is_never_answered_with_a_model() {
     }
 }
 
+/// The NN-rule case with the bound's filler `∃q.D` met only in the model:
+/// every `B` has a `q`-successor in `D ⊓ E`, so it is in `∃q.D` without
+/// either `∃q.D` or its negation in its label. With `individual`, `i` is an
+/// `A`.
+fn hidden_filler_case(n: u32, individual: bool) -> String {
+    let i = if individual { ":i a :A ." } else { "" };
+    format!(
+        r#"
+        :r a owl:ObjectProperty . :q a owl:ObjectProperty .
+        :s a owl:ObjectProperty , owl:InverseFunctionalProperty .
+        :o a owl:NamedIndividual . :D a owl:Class . :E a owl:Class .
+        :B a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ,
+            [ a owl:Restriction ; owl:onProperty :r ; owl:hasValue :o ] ,
+            [ a owl:Restriction ; owl:onProperty :q ;
+              owl:someValuesFrom [ a owl:Class ; owl:intersectionOf ( :D :E ) ] ] .
+        :A a owl:Class ; rdfs:subClassOf :B ,
+            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :s ] ;
+              owl:maxCardinality "0"^^xsd:nonNegativeInteger ] .
+        [ a owl:Class ; owl:oneOf ( :o ) ] rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :r ] ;
+              owl:maxQualifiedCardinality "{n}"^^xsd:nonNegativeInteger ;
+              owl:onClass [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom :D ] ] .
+        {i}
+        "#
+    )
+}
+
+/// HermiT: consistent, `A` unsatisfiable, for `n` = 3 and 4. The `s`-chain
+/// of `B`s from an `A` has infinitely many different elements, each an
+/// `r`-predecessor of `o` in `∃q.D`, against `o`'s bound of `n`. The choose
+/// rule waited for more than `n` undecided neighbours of `o`, and the blocked
+/// graph held only `n`, so none was put in `∃q.D`, the NN-rule never saw
+/// one, and `A` was reported satisfiable, `complete: true`. A nominal node's
+/// blockable predecessors now get their choice at once.
+#[test]
+fn a_nominal_s_bound_decides_every_blockable_predecessor() {
+    for n in [3, 4] {
+        let v = owl_dl(&hidden_filler_case(n, false));
+        complete(&v);
+        assert_eq!(v["consistent"], true, "n = {n}: {v}");
+        assert_eq!(unsat(&v), set(&["A"]), "n = {n}");
+    }
+}
+
+/// HermiT: inconsistent, for `n` = 3 and 4, since `i` is an `A`. It was
+/// reported consistent, `complete: true`, with `A` and `B` in the same
+/// report's unsatisfiable classes.
+#[test]
+fn an_individual_in_a_class_a_nominal_s_bound_empties_is_an_inconsistency() {
+    for n in [3, 4] {
+        let v = owl_dl(&hidden_filler_case(n, true));
+        complete(&v);
+        assert_eq!(v["consistent"], false, "n = {n}: {v}");
+    }
+}
+
 /// HermiT: inconsistent. `o` has two different `r`-successors in `C`, each
 /// of which has an `s`-edge to `o2`, and `o2` has at most one
 /// `s`-predecessor. The two successors carry the same label under the same

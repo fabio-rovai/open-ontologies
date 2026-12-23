@@ -3922,6 +3922,20 @@ impl Tableau {
                         // and since the bound is never marked processed the rule
                         // looks again on every pass, so a later neighbour is
                         // not missed. The merging part of the ≤-rule runs below.
+                        //
+                        // At a nominal node the wait does not hold for a
+                        // blockable neighbour that is not its child, an edge
+                        // from the tree into the nominal. The model unravelled
+                        // from a blocked node has a copy of that neighbour for
+                        // every copy of the path to it, so a few neighbours in
+                        // the graph can be unboundedly many in the model. Such
+                        // a neighbour gets its choice at once, as in the
+                        // ?-rule of Horrocks and Sattler (JAR 39, 2007), and
+                        // the NN-rule then sees the ones that chose `C`. With
+                        // the wait, `{o} ⊑ ≤3 r⁻.(∃q.D)` and a chain of
+                        // pairwise-distinct `r`-predecessors in `∃q.(D ⊓ E)`
+                        // left three of them undecided, and the blocked graph
+                        // was returned as a model that breaks the bound.
                         Concept::MaxCard(role, n, filler) => {
                             let role = *role;
                             let n = *n as usize;
@@ -3936,7 +3950,13 @@ impl Tableau {
                                 .filter(|s| self.nodes.get(s).is_some_and(|y| !y.labels.contains(&negated)))
                                 .collect();
                             if open.len() <= n {
-                                continue;
+                                if self.blockable(nid) {
+                                    continue;
+                                }
+                                open.retain(|&y| self.blockable(y) && self.nodes[&y].parent != Some(nid));
+                                if open.is_empty() {
+                                    continue;
+                                }
                             }
                             open.sort_unstable();
                             let mut sides = vec![filler.clone(), negated];
