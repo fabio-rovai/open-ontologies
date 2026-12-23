@@ -2829,6 +2829,30 @@ impl Tableau {
     }
 
     /// Main expansion with backtracking for disjunctions and MaxCard merging.
+    /// Whether a bound that holds for the whole run, the step count or the
+    /// clock, has stopped a branch, and if so, leave the search.
+    ///
+    /// Both bounds are shared by every branch: the step counter is one counter
+    /// for the run and the deadline one instant, so once either is reached
+    /// every further branch stops at its first step. The ⊔- and ≤-rules used to
+    /// go on to the next alternative anyway, and each one is a clone of the
+    /// whole completion graph, and for a merge a `merge_nodes` too, before
+    /// that first step. With up to a hundred nested choices, and a `≤` bound
+    /// over many neighbours offering a merge for every pair of them, the
+    /// unwinding alone kept an 18-axiom ontology running past 400 s against a
+    /// 180 s ceiling. Leaving at the first such branch gives the same verdict,
+    /// `Unknown`, because none of the alternatives left could have taken a
+    /// step. A branch stopped by the depth or node bound is different: those
+    /// bound one branch, so its siblings still run.
+    fn stopped_for_the_run(&mut self) -> bool {
+        if self.budget.stopped_by.is_none() {
+            return false;
+        }
+        self.budget.exhausted = true;
+        self.fail_dep = self.all_open();
+        true
+    }
+
     fn expand(&mut self, depth: usize) -> bool {
         let max_depth = crate::runtime::tableaux_max_depth();
         let max_nodes = crate::runtime::tableaux_max_nodes();
@@ -3291,6 +3315,9 @@ impl Tableau {
                         if self.budget.stopped_by.is_none() {
                             self.budget.stopped_by = branch.budget.stopped_by;
                         }
+                        if self.stopped_for_the_run() {
+                            return false;
+                        }
                         // Backjump, as for a disjunction: a clash that does
                         // not depend on this merge recurs under every other.
                         if !branch.fail_dep.contains(&choice) {
@@ -3370,9 +3397,12 @@ impl Tableau {
                         }
                         // Same here: an exhausted disjunct is not a refuted one.
                         self.budget.exhausted |= branch.budget.exhausted;
-                            if self.budget.stopped_by.is_none() {
-                                self.budget.stopped_by = branch.budget.stopped_by;
-                            }
+                        if self.budget.stopped_by.is_none() {
+                            self.budget.stopped_by = branch.budget.stopped_by;
+                        }
+                        if self.stopped_for_the_run() {
+                            return false;
+                        }
                         // Backjump: a clash that does not depend on this
                         // choice would recur under every other disjunct.
                         if !branch.fail_dep.contains(&choice) {
