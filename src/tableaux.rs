@@ -3160,11 +3160,14 @@ impl Tableau {
                     // from the top. So blocking is recomputed against the
                     // POST-MERGE graph before this rule looks at the graph again,
                     // and the `blocked` test at the head of this loop sees the
-                    // fresh answer. The condition is pairwise ancestor blocking
-                    // (Horrocks and Sattler, JAR 39), which is the variant that
-                    // stays sound with inverse roles and number restrictions
-                    // together — which is exactly the combination merging puts in
-                    // play, since an inverse-functional bound is a bound on `R⁻`.
+                    // fresh answer. The condition is pairwise anywhere blocking:
+                    // the pairwise test of Horrocks and Sattler (JAR 39), which is
+                    // what stays sound with inverse roles and number restrictions
+                    // together, applied against any earlier node rather than only
+                    // an ancestor (Motik, Shearer and Horrocks, JAIR 36); see
+                    // `update_blocking`. Inverse roles and number restrictions are
+                    // the combination merging puts in play, since an
+                    // inverse-functional bound is a bound on `R⁻`.
                     // Merging changes node labels and edges, which is precisely
                     // what that condition is computed from, so recomputing it after
                     // every merge is not an optimisation, it is required: a node
