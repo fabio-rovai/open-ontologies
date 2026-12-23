@@ -236,6 +236,79 @@ fn every_theorem_the_readme_cites_exists() {
     );
 }
 
+/// Every `<N> tools` in `text`, as (line of the number, N).
+///
+/// Reads word by word rather than line by line, so a total split across a line
+/// break is found, and accepts `N-tool` and up to three words between the
+/// number and the noun, as in `N MCP tools`. Punctuation after a word ends the
+/// phrase, so a number and a later mention of tools are not joined.
+fn tool_counts(text: &str) -> Vec<(usize, usize)> {
+    // `tools/` is a directory and `toolset` another word: neither is the noun.
+    let is_noun = |word: &str, noun: &str| {
+        word.strip_prefix(noun)
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '/'))
+    };
+    let opening = |c: char| !c.is_alphanumeric() && c != '_';
+    let words: Vec<(usize, &str)> = text
+        .lines()
+        .enumerate()
+        .flat_map(|(i, line)| line.split_whitespace().map(move |word| (i + 1, word)))
+        .filter(|(_, word)| !matches!(*word, "//" | "///" | "//!" | ">"))
+        .collect();
+
+    let mut counts = Vec::new();
+    for (i, (line, word)) in words.iter().enumerate() {
+        let word = word.trim_start_matches(opening);
+        let rest = word.trim_start_matches(|c: char| c.is_ascii_digit());
+        let Ok(count) = word[..word.len() - rest.len()].parse() else { continue };
+        let counted = if let Some(noun) = rest.strip_prefix('-') {
+            is_noun(noun, "tool") || is_noun(noun, "tools")
+        } else {
+            let after = &words[i + 1..words.len().min(i + 5)];
+            let qualifiers = after
+                .iter()
+                .take_while(|(_, w)| {
+                    !is_noun(w.trim_start_matches(opening), "tools")
+                        && w.ends_with(|c: char| c.is_alphanumeric() || c == '`' || c == '*')
+                })
+                .count();
+            rest.is_empty()
+                && (after.get(qualifiers).is_some_and(|(_, w)| is_noun(w.trim_start_matches(opening), "tools"))
+                    || after.first().is_some_and(|(_, w)| is_noun(w, "tool")))
+        };
+        if counted {
+            counts.push((*line, count));
+        }
+    }
+    counts
+}
+
+/// The forms #541 found unread, each planted here. The numbers are filled in at
+/// run time because the scan below reads this file too.
+#[test]
+fn a_tool_count_is_read_in_every_form_it_is_written() {
+    let n = 113;
+    for text in [
+        format!("has {n} tools here."),
+        format!("has {n} MCP tools here."),
+        format!("the full {n}-tool engine here."),
+        format!("has {n} registered tools here."),
+        format!("has {n} registered MCP `onto_*` tools here."),
+        format!("has {n} MCP\ntools here."),
+        format!("/// has {n} MCP\n/// tools here."),
+    ] {
+        assert_eq!(tool_counts(&text), [(1, n)], "{text:?}");
+    }
+    for text in [
+        format!("python{n} tools/run.py"),
+        format!("run {n} tools/run.py"),
+        format!("{n} files, and the tools"),
+        format!("{n} toolsets"),
+    ] {
+        assert_eq!(tool_counts(&text), [], "{text:?}");
+    }
+}
+
 /// **#165.** Every tool count in the tree, not the four phrasings someone
 /// remembered to list.
 ///
@@ -265,11 +338,12 @@ fn no_file_states_a_tool_count_this_build_cannot_justify() {
     let justifiable = [n, n - gated, gated];
 
     // Records of what was true at the time. Never rewritten to match today.
-    const HISTORICAL: [&str; 7] = [
+    const HISTORICAL: [&str; 8] = [
         "CHANGELOG.md",       // releases state what shipped in them
         "docs/decisions/",    // decision records, including the counts they diagnose
         "docs/plans/",        // dated design documents
         "docs/superpowers/plans/", // the same, for the studio port and the plugin
+        "docs/superpowers/specs/", // dated design specs, counting tools they propose
         "studio/docs/plans/", // the same, for the studio
         "case-studies/",      // delivered work, quoted as delivered
         "benchmark/",         // recorded measurements, and "tool calls" is not a total
@@ -292,41 +366,11 @@ fn no_file_states_a_tool_count_this_build_cannot_justify() {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(repo().join(rel)) else { continue };
-        for (lineno, line) in text.lines().enumerate() {
-            // A total is often written with a qualifier between the number and
-            // the noun, as in `N MCP tools`. Without this, a qualified total was
-            // invisible here, and three files kept totals the server had outgrown.
-            let line = line.replace(" MCP tool", " tool").replace(" `onto_*` tool", " tool");
-            let line = line.as_str();
-            for (i, _) in line.match_indices(" tool") {
-                let after = &line[i + " tool".len()..];
-                // " tools" or " tool " only; never " tool calls", which counts
-                // invocations rather than tools.
-                let plural = after.starts_with('s');
-                let rest = if plural { &after[1..] } else { after };
-                // A count is a whole word on both sides. Without this, a
-                // command line invoking the interpreter and a directory of
-                // scripts reads as a count: the digit belongs to `python3` and
-                // the word to `tools/`. This comment is worded to avoid
-                // tripping the very check below, which is itself the proof
-                // that the check reaches this file.
-                if rest.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '/') {
-                    continue;
-                }
-                let head = &line[..i];
-                let digits: String = head.chars().rev().take_while(|c| c.is_ascii_digit()).collect();
-                if digits.is_empty() {
-                    continue;
-                }
-                let before = head[..head.len() - digits.len()].chars().next_back();
-                if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
-                    continue;
-                }
-                let found: usize = digits.chars().rev().collect::<String>().parse().expect("digits");
-                checked += 1;
-                if !justifiable.contains(&found) {
-                    wrong.push(format!("{rel}:{}: \"{found} tool\" ({})", lineno + 1, line.trim()));
-                }
+        for (line, found) in tool_counts(&text) {
+            checked += 1;
+            if !justifiable.contains(&found) {
+                let quoted = text.lines().nth(line - 1).unwrap_or_default().trim();
+                wrong.push(format!("{rel}:{line}: \"{found} tool\" ({quoted})"));
             }
         }
     }
