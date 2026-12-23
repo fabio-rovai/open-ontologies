@@ -96,6 +96,25 @@ fn test_parse_yaml() {
 }
 
 #[test]
+fn parse_yaml_gives_nested_values_the_same_text_as_json() {
+    let yaml = "- id: b1\n  2024: open\n  tags: [bridge, 1894]\n  size: {span: 61, unit: m}\n";
+    let json = r#"[{"id":"b1","2024":"open","tags":["bridge",1894],"size":{"span":61,"unit":"m"}}]"#;
+    let rows = DataIngester::parse_yaml(yaml).unwrap();
+    assert_eq!(rows[0]["tags"], r#"["bridge",1894]"#);
+    assert_eq!(rows, DataIngester::parse_json(json).unwrap());
+}
+
+#[test]
+fn parse_yaml_keeps_nested_values_json_has_no_form_for() {
+    let yaml = "- null: a\n  limits: {null: 1, [x, 2]: 2, max: .inf}\n  top: .inf\n  kind: !unit {m: !len 3}\n";
+    let rows = DataIngester::parse_yaml(yaml).unwrap();
+    assert_eq!(rows[0]["null"], "a");
+    assert_eq!(rows[0]["limits"], r#"{"[\"x\",2]":2,"max":".inf","null":1}"#);
+    assert_eq!(rows[0]["top"], ".inf");
+    assert_eq!(rows[0]["kind"], r#"{"m":3}"#);
+}
+
+#[test]
 fn test_parse_xml_records() {
     let xml = r#"<records><record><id>b1</id><name>Tower Bridge</name></record><record><id>b2</id><name>Big Ben</name></record></records>"#;
     let rows = DataIngester::parse_xml(xml).unwrap();
