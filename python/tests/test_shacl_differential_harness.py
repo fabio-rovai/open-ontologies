@@ -231,3 +231,23 @@ def test_horn_differential_is_not_measured_when_every_case_is_capped(tmp_path, m
     monkeypatch.setattr(sys, "argv", argv)
     assert mod.main() == 2
     assert "compared nothing" in capsys.readouterr().out
+
+
+def test_horn_differential_names_the_error_of_a_failed_batch(tmp_path, monkeypatch):
+    """`batch --json` writes a failed command's reason to stdout and nothing to
+    stderr, so the detail of the row has to come from the JSON (#553)."""
+    source = tmp_path / "a.ttl"
+    source.write_text(DATA)
+    spec = importlib.util.spec_from_file_location(
+        "horn_differential_under_test", REPO / "tools" / "horn_differential.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    failed = {"command": "reason", "result": {"error": "cannot read rule table"}, "seq": 1}
+    engine = tmp_path / "engine"
+    engine.write_text(f"#!/bin/sh\ncat >/dev/null\necho '{json.dumps(failed)}'\nexit 1\n")
+    engine.chmod(0o755)
+    monkeypatch.setattr(mod, "BIN", str(engine))
+    row = mod.run_case({"name": "a", "files": [str(source)]}, tmp_path, 30)
+    assert row["verdict"] == "ERROR"
+    assert row["detail"] == "rust exit 1: reason: cannot read rule table"

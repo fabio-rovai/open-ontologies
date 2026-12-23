@@ -892,3 +892,181 @@ fn the_model_docstring_names_every_list_property_model_reads() {
         "`Model` reads a list for {properties:?} and its docstring does not name {missing:?}:\n{doc}"
     );
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The axiom pin count on the trust page (#542)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// `docs/trusted-computing-base.md` said `lean/` carries 302 axiom pins across
+// 42 files when it carried 406, and three more figures beside it counted from
+// the same 302. A pin is a `#print axioms` line, so the count is a line count
+// and costs nothing to take. The page dates its figures with "measured at
+// `<commit>`". A figure dated at a commit other than the one the headline cites
+// is a record of that commit and is left alone; every other pin count on the
+// page must be the tree's.
+
+/// The measurement: lines that start `#print axioms` in the tracked `.lean`
+/// files under `lean/`, and the number of files that hold one. The same figure
+/// as `git grep -c '^#print axioms' -- lean`, summed.
+fn axiom_pins() -> (usize, usize) {
+    let out = std::process::Command::new("git")
+        .args(["ls-files", "lean"])
+        .current_dir(repo())
+        .output()
+        .expect("git ls-files must run: without it this test would check nothing");
+    assert!(
+        out.status.success(),
+        "git ls-files failed, so this gate proved nothing"
+    );
+    let (mut pins, mut files) = (0, 0);
+    for rel in String::from_utf8(out.stdout)
+        .expect("file list is UTF-8")
+        .lines()
+    {
+        if !rel.ends_with(".lean") {
+            continue;
+        }
+        let n = read(rel)
+            .lines()
+            .filter(|l| l.starts_with("#print axioms"))
+            .count();
+        pins += n;
+        files += usize::from(n > 0);
+    }
+    assert!(
+        pins > 0,
+        "no `#print axioms` line under lean/; the measurement itself is broken"
+    );
+    (pins, files)
+}
+
+/// What a figure about the pins counts.
+#[derive(Debug, PartialEq)]
+enum PinFigure {
+    Pins(usize),
+    Files(usize),
+}
+
+/// A count written in digits, with or without a thousands comma.
+fn digits(word: &str) -> Option<usize> {
+    let bare = word.replace(',', "");
+    if bare.is_empty() || !bare.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    bare.parse().ok()
+}
+
+/// Each pin count and pin-file count one sentence states, in the shapes the
+/// trust page writes them: "N axiom pins", "N pins", "miss K of the N" and
+/// "pins across F files".
+fn pin_figures(sentence: &str) -> Vec<(PinFigure, String)> {
+    let text = flat(sentence).to_lowercase();
+    let words: Vec<&str> = text
+        .split(' ')
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+        .collect();
+    let at = |i: usize| words.get(i).copied().unwrap_or("");
+    let mut found = Vec::new();
+    for i in 0..words.len() {
+        if let Some(n) = digits(at(i)) {
+            if at(i + 1) == "pins" || (at(i + 1) == "axiom" && at(i + 2) == "pins") {
+                found.push((
+                    PinFigure::Pins(n),
+                    words[i..(i + 3).min(words.len())].join(" "),
+                ));
+            } else if i >= 4
+                && at(i - 4) == "miss"
+                && digits(at(i - 3)).is_some()
+                && at(i - 2) == "of"
+                && at(i - 1) == "the"
+            {
+                found.push((PinFigure::Pins(n), words[i - 4..=i].join(" ")));
+            }
+        }
+        if at(i) == "pins"
+            && at(i + 1) == "across"
+            && at(i + 3) == "files"
+            && let Some(n) = digits(at(i + 2))
+        {
+            found.push((PinFigure::Files(n), words[i..i + 4].join(" ")));
+        }
+    }
+    found
+}
+
+/// The commit a sentence says its figures were measured at.
+fn measured_at(sentence: &str) -> Option<String> {
+    let text = flat(sentence);
+    let start = text.find("measured at `")? + "measured at `".len();
+    let len = text[start..].find('`')?;
+    Some(text[start..start + len].to_string())
+}
+
+#[test]
+fn the_trust_page_states_the_axiom_pin_count_lean_has() {
+    // The detector first, on the sentences #542 reported.
+    let figures =
+        |text: &str| -> Vec<PinFigure> { pin_figures(text).into_iter().map(|(f, _)| f).collect() };
+    assert_eq!(
+        figures("`lean/` carries 302\n   axiom pins across 42 files"),
+        [PinFigure::Pins(302), PinFigure::Files(42)]
+    );
+    assert_eq!(
+        figures("The 302 pins' transitive closure covers 1,185"),
+        [PinFigure::Pins(302)]
+    );
+    assert_eq!(
+        figures("the nine miss 34 of the 302 pins, the eight miss 66 of the 302, and"),
+        [PinFigure::Pins(302), PinFigure::Pins(302)]
+    );
+    assert!(figures("the 135 listed theorems are pinned; R4 found 88 unpinned").is_empty());
+    assert_eq!(
+        measured_at("leaves 1,475 (measured at `6f9f5a91`) and"),
+        Some("6f9f5a91".into())
+    );
+
+    let (pins, files) = axiom_pins();
+    let page = "docs/trusted-computing-base.md";
+    let text = read(page);
+    let headline = format!("carries {pins} axiom pins across {files} files (measured at `");
+    let flat_page = flat(&text);
+    let Some(start) = flat_page.find(&headline) else {
+        panic!(
+            "lean/ carries {pins} axiom pins across {files} files and {page} does not say so: \
+             expected to find \"{headline}<commit>`)\". Fix the page rather than this test: the \
+             `#print axioms` lines are the measurement and the prose is the claim."
+        );
+    };
+    let current = measured_at(&flat_page[start..]).expect("the headline names its commit");
+
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for (line, paragraph) in paragraphs(&text) {
+        for sentence in flat(&paragraph).split(". ") {
+            if measured_at(sentence).is_some_and(|c| c != current) {
+                continue;
+            }
+            for (figure, phrase) in pin_figures(sentence) {
+                checked += 1;
+                let right = match figure {
+                    PinFigure::Pins(n) => n == pins,
+                    PinFigure::Files(n) => n == files,
+                };
+                if !right {
+                    wrong.push(format!("{page}, paragraph at line {line}: \"{phrase}\""));
+                }
+            }
+        }
+    }
+    assert!(
+        checked >= 2,
+        "only {checked} pin figure(s) read on {page}; the scan is not running"
+    );
+    assert!(
+        wrong.is_empty(),
+        "lean/ carries {pins} axiom pins across {files} files, and {page} states another count \
+         in a sentence that is not dated at a commit other than `{current}`:\n  {}\n\nRestate the \
+         figure, or date it with \"measured at `<commit>`\" if it is a record of an older tree.",
+        wrong.join("\n  ")
+    );
+}

@@ -123,7 +123,7 @@ const PREFIXES: &str = r#"
     @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 "#;
 
-/// One ontology that fires all twenty rules.
+/// One ontology that fires twenty of the thirty-seven rules (measured at `6a2d3695`).
 const EVERY_RULE: &str = r#"
     :A rdfs:subClassOf :B . :B rdfs:subClassOf :C . :a a :A .
     :p rdfs:domain :Dom ; rdfs:range :Rng . :s :p :o .

@@ -175,6 +175,16 @@ All notable changes to Open Ontologies are documented here.
   alignment, it would read up to 5,000 classes per ontology. It would not put
   the classes in any order and would report 5,000 as the class count. It would
   not say that the remaining classes were left out of the alignment.
+- **The measured figures name the commit they were measured at (#542).** The
+  trust page, the certificates page and the CI gates page now give their
+  measured figures with the commit they were measured at. The trust page said
+  302 axiom pins, and there are 408. Two hand-written theorems
+  (`OOCert.W3C.fp_identity` and `OOCert.W3C.maxqc3_identity`) had no pin. They
+  have been pinned now. A new test in `tests/readme_claims_test.rs` fails when
+  the trust page gives a pin count that the Lean files do not have.
+- **`tools/horn_differential.py` says why a Rust run failed (#553).** Before,
+  the row for a failed run would say `rust exit 1` and nothing else. The batch
+  command writes the reason to stdout, and the tool only read stderr.
 
 - **The `owl-dl` tableau no longer misses entailments HermiT proves.** The
   `owl-dl` tableau could answer satisfiable, consistent or not subsumed where
