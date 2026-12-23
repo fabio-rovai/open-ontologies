@@ -86,6 +86,11 @@ All notable changes to Open Ontologies are documented here.
   are then classified as verified, failed, conflict, or unverified. The
   source IDs of the receipts are also reported.
 
+- **Studio has component tests (#538).** They mount the tree view and the
+  Property Inspector in jsdom. The three Undo and inspector defects fixed in
+  #520 will not be able to come back unseen. `jsdom`, `@testing-library/react`
+  and `@testing-library/dom` are new dev dependencies of `studio/`.
+
 ### Changed
 
 - **The equality rules no longer conclude again an identity the closure
@@ -114,6 +119,26 @@ All notable changes to Open Ontologies are documented here.
   saved.** The failed save was only logged, so the undone edit came back at
   the next start. Undo now shows a message, restores the version it was
   undoing and keeps it on the stack (#536).
+- **Studio no longer offers Undo straight after start-up (#537).** The Undo
+  button is not available until you edit something. Each time you start
+  Studio, it saves one snapshot of the project instead of two.
+- **The data pipeline guides check the ontology before any data is mapped
+  (#540).** In the past, the data pipeline guides ran the defect check after
+  ingest and SHACL. A defect fixed then changed the ontology that the mapping
+  and the SHACL result were made against. Every line that offers `onto_extend`
+  says to run the check first, because `onto_extend` does not run it.
+  `tests/workflow_guidance_test.rs` fails on a guide that maps data before the
+  check.
+- **The tool count test reads more forms (#541).** The tool count test now
+  reads a hyphenated count, a count split over a line end, and more than one
+  word before the word `tools`. In the past, the tool count test left a stale
+  total in one of these forms without checking.
+- **The docs say the library can certify a no answer from the tableau
+  (#527).** `docs/trusted-computing-base.md` and `docs/lean-certificates.md`
+  said that a no answer from the tableau carries no certificate at all. This is
+  true for `reason --profile owl-dl`. However, the library can write a closed
+  tableau that Lean checks, and only the tests call it. Both docs say this now.
+  `docs/assurance-architecture.md` no longer says there is no Aeneas.
 
 - **The `owl-dl` tableau no longer misses entailments HermiT proves.** The
   `owl-dl` tableau could answer satisfiable, consistent or not subsumed where
