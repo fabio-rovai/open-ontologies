@@ -105,3 +105,53 @@ fn an_individual_named_only_by_an_inequality_is_still_an_element() {
     decided_and_complete(&v);
     assert_eq!(v["consistent"], false, "{v}");
 }
+
+/// HermiT: consistent. The members of an `owl:AllDifferent` are a set, as
+/// the OWL API reads them, so `( :a :b :a )` says only `a ≠ b`. Paired by
+/// position, the list also said `a ≠ a`, and the ontology came back
+/// inconsistent with `complete: true`.
+#[test]
+fn all_different_reads_its_members_as_a_set() {
+    let v = owl_dl(
+        ":a a owl:NamedIndividual . :b a owl:NamedIndividual .\n\
+         [ a owl:AllDifferent ; owl:distinctMembers ( :a :b :a ) ] .",
+    );
+    decided_and_complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
+}
+
+/// HermiT: inconsistent. The repeated member still leaves `a ≠ b`, which
+/// forbids the merge the functional role needs.
+#[test]
+fn all_different_with_a_repeated_member_still_separates_the_others() {
+    let v = owl_dl(
+        ":f a owl:ObjectProperty , owl:FunctionalProperty . :c a owl:NamedIndividual ; :f :a , :b .\n\
+         :a a owl:NamedIndividual . :b a owl:NamedIndividual .\n\
+         [ a owl:AllDifferent ; owl:distinctMembers ( :a :b :a ) ] .",
+    );
+    decided_and_complete(&v);
+    assert_eq!(v["consistent"], false, "{v}");
+}
+
+/// HermiT: consistent, for `a owl:differentFrom a` and for an
+/// `owl:AllDifferent` whose only member is `a`, twice. The OWL API reads the
+/// individuals as the set `{a}` and the statement says nothing, while the
+/// RDF-Based Semantics reads `a ≠ a`, which no interpretation meets. Since the
+/// two disagree, the statement adds nothing to the tableau and is reported,
+/// and a run that left something out does not say `consistent: true`: the
+/// answer is withheld (`null`) and not claimed complete. It was
+/// `consistent: false` with `complete: true`.
+#[test]
+fn an_individual_different_from_itself_is_reported() {
+    for body in [
+        ":a a owl:NamedIndividual . :a owl:differentFrom :a .",
+        ":a a owl:NamedIndividual . [ a owl:AllDifferent ; owl:distinctMembers ( :a :a ) ] .",
+    ] {
+        let v = owl_dl(body);
+        assert_eq!(v["search_finished"], true, "{body}: {}", v["budget_exhausted_in"]);
+        assert_eq!(v["consistent"], serde_json::Value::Null, "{body}: {v}");
+        assert_eq!(v["complete"], false, "{body}: {v}");
+        let constructs = v["constructs_not_modelled"].to_string();
+        assert!(constructs.contains("an individual different from itself"), "{body}: {constructs}");
+    }
+}
