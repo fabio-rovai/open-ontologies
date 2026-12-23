@@ -564,9 +564,15 @@ pub fn classify(graph: &Arc<GraphStore>) -> anyhow::Result<ClassificationReport>
     // `∃s.(C ⊓ E) ⊑ ⊥` when `C` comes from the range and `E` from `b`'s type.
     // It matters only for consistency: no ABox fact changes a TBox subsumption
     // of a consistent ontology.
+    // An individual's node is its nominal `{a}`, the atom an `owl:hasValue` or
+    // an `owl:oneOf` naming it reads as, and not the atom of its IRI: under
+    // OWL 2 punning the IRI can name a class as well, and the class and the
+    // individual are two entities. A data value has no nominal and keeps its
+    // own atom.
+    let node = |ind: u32| p.nominals.get(&ind).copied().unwrap_or(ind);
     let mut individuals: BTreeSet<usize> = BTreeSet::new();
     for (&ind, types) in &p.individual_types {
-        let i = t.atom(ind);
+        let i = t.atom(node(ind));
         individuals.insert(i);
         for &c in types {
             let c = t.atom(c);
@@ -574,14 +580,14 @@ pub fn classify(graph: &Arc<GraphStore>) -> anyhow::Result<ClassificationReport>
         }
     }
     for (&ind, cs) in &p.individual_anon_types {
-        let i = t.atom(ind);
+        let i = t.atom(node(ind));
         individuals.insert(i);
         for c in cs {
             t.add_rhs(i, c);
         }
     }
     for &(a, r, b) in &p.role_assertions {
-        let (ia, ib) = (t.atom(a), t.atom(b));
+        let (ia, ib) = (t.atom(node(a)), t.atom(node(b)));
         individuals.insert(ia);
         individuals.insert(ib);
         t.ex_rhs[ia].push((r, ib));

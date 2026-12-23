@@ -62,10 +62,13 @@ fn pairs(v: &serde_json::Value, ns: &str) -> BTreeSet<(String, String)> {
 fn pizza_classifies_exactly_as_hermit_does() {
     let v = classify_file("benchmark/reference/pizza-reference.owl");
     assert_eq!(v["search_finished"], true, "Pizza must be decided: {}", v["budget_exhausted_in"]);
-    // Pizza has six `owl:hasValue` and one `owl:oneOf`, which this engine
-    // approximates, so the run must not call itself complete even though its
-    // answer here is exactly HermiT's.
+    // Pizza's six `owl:hasValue` and one `owl:oneOf` are read as nominals.
+    // Its one `owl:AllDifferent` is not modelled, so the run must not call
+    // itself complete even though its answer here is exactly HermiT's.
     assert_eq!(v["complete"], false);
+    let reported: Vec<&str> =
+        v["constructs_not_modelled"].as_array().unwrap().iter().filter_map(|c| c["construct"].as_str()).collect();
+    assert_eq!(reported, vec!["owl:AllDifferent"]);
 
     let fixture = std::fs::read_to_string("tests/fixtures/hermit/pizza_classification.tsv").unwrap();
     let mut want: BTreeSet<(String, String)> = BTreeSet::new();
