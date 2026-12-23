@@ -422,6 +422,22 @@ fn a_punned_iri_s_individual_is_not_taken_for_its_class() {
     assert!(!inferred_types(&v, "a").contains("C"), "{}", v["abox"]);
 }
 
+/// HermiT: inconsistent once the individual `X` is in the class `X` and `a`
+/// is typed `¬C`, and without the `¬C`, `a : C` is entailed. A subject
+/// declared a class was never read as an individual, even when it was also
+/// declared `owl:NamedIndividual`, so `:X a :X` was dropped and the first
+/// came back consistent, `complete: true`.
+#[test]
+fn a_punned_iri_s_individual_keeps_its_own_types() {
+    let v = owl_dl(&format!("{PUNNED_FILLER} :X a :X . :a a [ a owl:Class ; owl:complementOf :C ] ."));
+    complete(&v);
+    assert_eq!(v["consistent"], false, "{v}");
+    let v = owl_dl(&format!("{PUNNED_FILLER} :X a :X ."));
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
+    assert!(inferred_types(&v, "a").contains("C"), "{}", v["abox"]);
+}
+
 const HAS_VALUE_TYPE: &str = r#"
 :r a owl:ObjectProperty . :B a owl:Class . :E a owl:Class . :a a owl:NamedIndividual , :B .
 :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:hasValue :a ] .

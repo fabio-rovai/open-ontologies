@@ -1083,10 +1083,17 @@ impl OwlParser {
         ];
         let mut individual_subjects: Vec<String> = Vec::new();
         for (subject, types) in &subject_types {
-            if types.iter().any(|t| schema_markers.contains(&t.as_str())) {
+            // A subject declared `owl:NamedIndividual` is one, whatever else it
+            // declares: under OWL 2 punning `:X a owl:Class ,
+            // owl:NamedIndividual` names a class and an individual, and the
+            // individual's types and edges are its own. Skipped as schema,
+            // `:X a :X` was dropped, and with `C ≡ ∃r.X`, `a r X` and `a` typed
+            // `¬C` the ontology came back consistent, `complete: true`, where
+            // HermiT finds it inconsistent.
+            let explicit = types.iter().any(|t| t == OWL_NAMED_INDIVIDUAL);
+            if !explicit && types.iter().any(|t| schema_markers.contains(&t.as_str())) {
                 continue;
             }
-            let explicit = types.iter().any(|t| t == OWL_NAMED_INDIVIDUAL);
             let typed_by_known_class = types.iter().any(|t| {
                 t.starts_with('<') && {
                     let id = self.interner.intern(t);
