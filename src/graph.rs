@@ -987,6 +987,31 @@ impl GraphStore {
         Ok(rows)
     }
 
+    /// Run a SELECT over the union dataset and hand each solution to `visit`
+    /// as it is produced, without collecting the result first.
+    ///
+    /// The dataset is the one [`Self::sparql_select_union`] reads. This is the
+    /// path for a tool that must read every row of a query whose answer grows
+    /// with the graph, such as one row per triple, and keeps only a count or
+    /// a short list from it: the collecting forms hold the whole answer in
+    /// memory at once, which is what tempted a tool to cap the query instead
+    /// and report on part of the graph (#526).
+    pub fn sparql_select_union_each(
+        &self,
+        query: &str,
+        mut visit: impl FnMut(&oxigraph::sparql::QuerySolution) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        self.union_without_ledger(prepared.dataset_mut())?;
+        let QueryResults::Solutions(solutions) = prepared.on_store(&self.store).execute()? else {
+            anyhow::bail!("visiting solutions needs a SELECT query");
+        };
+        for solution in solutions {
+            visit(&solution?)?;
+        }
+        Ok(())
+    }
+
     /// Run a SELECT once per term, with `var` pre-bound to that term, over the
     /// union dataset. Returns the solutions per term, in the order given.
     ///
