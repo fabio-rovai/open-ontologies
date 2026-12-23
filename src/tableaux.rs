@@ -1032,7 +1032,11 @@ impl OwlParser {
             // An individual typed only by an anonymous class expression is still an
             // individual, and its constraint still has to be checked.
             let typed_by_anon_class = types.iter().any(|t| t.starts_with("_:"));
-            if explicit || typed_by_known_class || typed_by_anon_class {
+            // So is one typed `owl:Nothing`, which is a contradiction on its own.
+            // `owl:Nothing` is kept out of `named_classes`, so it counted as no
+            // type at all and the individual was never looked at.
+            let typed_nothing = types.iter().any(|t| t == OWL_NOTHING);
+            if explicit || typed_by_known_class || typed_by_anon_class || typed_nothing {
                 individual_subjects.push(subject.clone());
             }
         }
@@ -1102,6 +1106,12 @@ impl OwlParser {
                     // named class, so this is disjoint from the branch below.
                     let concept = self.parse_class_expr(t).to_nnf();
                     individual_anon_types.entry(ind_id).or_default().push(concept);
+                    continue;
+                }
+                // `owl:Nothing` is not a named class, so the test below dropped
+                // it. It is `⊥` on the individual's node, which is a clash.
+                if t == OWL_NOTHING {
+                    individual_anon_types.entry(ind_id).or_default().push(Concept::Bottom);
                     continue;
                 }
                 let t_id = self.interner.intern(t);
