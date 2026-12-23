@@ -5,8 +5,9 @@
 //!
 //! Each test not named `control_` is an ontology in which the tableau used to
 //! build a clash-free completion graph for a class that has no model, and so
-//! reported the class satisfiable, or a subsumption false, with the run marked
-//! `complete: true`. The pairwise blocking case is the one exception, below.
+//! reported the class satisfiable, a subsumption false or an ABox consistent,
+//! with the run marked `complete: true`. The pairwise blocking case is the one
+//! exception, below.
 //! Each wrong answer came from a rule of Horrocks, Sattler and Tobies,
 //! "Practical reasoning for very expressive description logics" (2000), and
 //! "Reasoning with individuals for the description logic SHIQ" (CADE 2000),
@@ -20,7 +21,10 @@
 //!   the ≤-rule may only merge two nodes that are not distinct, and clashes when
 //!   more than `n` distinct neighbours carry the filler;
 //! - the choose rule has to put `C` or `¬C` on every `r`-neighbour of a node
-//!   carrying `≤n r.C`, or a neighbour that carries neither is never counted.
+//!   carrying `≤n r.C`, or a neighbour that carries neither is never counted;
+//! - a ≤ merge has to keep an edge between the two nodes it merges, as a loop
+//!   on the survivor, or a `∀` through that edge never reaches the merged
+//!   element.
 //!
 //! The pairwise blocking case pins the blocking condition SHIQ needs once inverse
 //! roles and number restrictions occur together. The answer was right before
@@ -92,6 +96,16 @@ fn assert_only_x_unsatisfiable(body: &str) {
         "HermiT: X unsatisfiable and nothing else; engine: unsatisfiable {got:?} with \
          complete: {}",
         v["complete"]
+    );
+    assert_complete(&v);
+}
+
+fn assert_abox_consistent(body: &str, hermit: bool) {
+    let v = owl_dl(body);
+    assert_eq!(
+        v["consistent"], hermit,
+        "HermiT: consistent {hermit}; engine: consistent {} with complete: {}",
+        v["consistent"], v["complete"]
     );
     assert_complete(&v);
 }
@@ -578,5 +592,151 @@ fn control_choose_through_an_inverse_role_within_the_bound() {
               owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
               owl:onClass [ a owl:Class ; owl:complementOf ex:A ] ] ) ] ] .
         "#,
+    );
+}
+
+// ── ≤-rule merge: an edge between the merged nodes ─────────────────────────
+
+/// `S` functional, `z S a`, `z S b`, so `a` and `b` are one element. Then
+/// `a T b` is `a T a`, and `∀T⁻.D` on `a` puts `D` on `a` itself, beside `¬D`.
+/// HermiT: inconsistent.
+#[test]
+fn a_merge_keeps_the_inverse_of_an_edge_between_the_merged_nodes_as_a_loop() {
+    assert_abox_consistent(
+        r#"
+        ex:S a owl:ObjectProperty, owl:FunctionalProperty .
+        ex:T a owl:ObjectProperty .
+        ex:D a owl:Class .
+        ex:z a owl:NamedIndividual ; ex:S ex:a, ex:b .
+        ex:a a owl:NamedIndividual, [ a owl:Class ; owl:complementOf ex:D ],
+          [ a owl:Restriction ; owl:onProperty [ owl:inverseOf ex:T ] ; owl:allValuesFrom ex:D ] .
+        ex:b a owl:NamedIndividual .
+        ex:a ex:T ex:b .
+        "#,
+        false,
+    );
+}
+
+/// The edge the other way round, `b T a`, with `∀T.D` on `a`. HermiT:
+/// inconsistent.
+#[test]
+fn a_merge_keeps_an_edge_from_the_removed_node_to_the_kept_one_as_a_loop() {
+    assert_abox_consistent(
+        r#"
+        ex:S a owl:ObjectProperty, owl:FunctionalProperty .
+        ex:T a owl:ObjectProperty .
+        ex:D a owl:Class .
+        ex:z a owl:NamedIndividual ; ex:S ex:a, ex:b .
+        ex:a a owl:NamedIndividual, [ a owl:Class ; owl:complementOf ex:D ],
+          [ a owl:Restriction ; owl:onProperty ex:T ; owl:allValuesFrom ex:D ] .
+        ex:b a owl:NamedIndividual .
+        ex:b ex:T ex:a .
+        "#,
+        false,
+    );
+}
+
+/// `a T b` with `∀T.D ⊓ ¬D` on `b`, so no `∀` fires before the merge and the
+/// `T` loop is the only way `D` reaches the merged element. HermiT:
+/// inconsistent.
+#[test]
+fn a_merge_keeps_an_edge_into_the_node_carrying_the_forall_as_a_loop() {
+    assert_abox_consistent(
+        r#"
+        ex:S a owl:ObjectProperty, owl:FunctionalProperty .
+        ex:T a owl:ObjectProperty .
+        ex:D a owl:Class .
+        ex:z a owl:NamedIndividual ; ex:S ex:a, ex:b .
+        ex:a a owl:NamedIndividual .
+        ex:b a owl:NamedIndividual, [ a owl:Class ; owl:complementOf ex:D ],
+          [ a owl:Restriction ; owl:onProperty ex:T ; owl:allValuesFrom ex:D ] .
+        ex:a ex:T ex:b .
+        "#,
+        false,
+    );
+}
+
+/// The same with `a` typed as well, which gives `a` the lower node id, so `a`
+/// is kept and the loop that matters comes from the kept node's own edge to
+/// the removed one. HermiT: inconsistent.
+#[test]
+fn a_merge_keeps_an_edge_from_the_kept_node_to_the_removed_one_as_a_loop() {
+    assert_abox_consistent(
+        r#"
+        ex:S a owl:ObjectProperty, owl:FunctionalProperty .
+        ex:T a owl:ObjectProperty .
+        ex:D a owl:Class .
+        ex:A a owl:Class .
+        ex:z a owl:NamedIndividual ; ex:S ex:a, ex:b .
+        ex:a a owl:NamedIndividual, ex:A .
+        ex:b a owl:NamedIndividual, [ a owl:Class ; owl:complementOf ex:D ],
+          [ a owl:Restriction ; owl:onProperty ex:T ; owl:allValuesFrom ex:D ] .
+        ex:a ex:T ex:b .
+        "#,
+        false,
+    );
+}
+
+/// A loop already on one of the two nodes, `b T b`, with `∀T.D ⊓ ¬D` on `a`.
+/// HermiT: inconsistent.
+#[test]
+fn a_merge_keeps_a_loop_on_the_removed_node() {
+    assert_abox_consistent(
+        r#"
+        ex:S a owl:ObjectProperty, owl:FunctionalProperty .
+        ex:T a owl:ObjectProperty .
+        ex:D a owl:Class .
+        ex:z a owl:NamedIndividual ; ex:S ex:a, ex:b .
+        ex:a a owl:NamedIndividual, [ a owl:Class ; owl:complementOf ex:D ],
+          [ a owl:Restriction ; owl:onProperty ex:T ; owl:allValuesFrom ex:D ] .
+        ex:b a owl:NamedIndividual .
+        ex:b ex:T ex:b .
+        "#,
+        false,
+    );
+}
+
+/// Control, and the test of the loop's dependency set: `z : ≤2 S` over `a`,
+/// `b` and `c`, with `a T b` and `a T c`. Merging `a` with `b` or with `c`
+/// clashes through the loop; merging `b` with `c` does not. The loop exists
+/// only under the merge's choice, so its clash may not end the search.
+/// HermiT: consistent.
+#[test]
+fn control_a_loop_clash_depends_on_the_merge_that_made_it() {
+    assert_abox_consistent(
+        r#"
+        ex:S a owl:ObjectProperty .
+        ex:T a owl:ObjectProperty .
+        ex:D a owl:Class .
+        ex:z a owl:NamedIndividual ; ex:S ex:a, ex:b, ex:c ;
+          a [ a owl:Restriction ; owl:onProperty ex:S ;
+              owl:maxCardinality "2"^^xsd:nonNegativeInteger ] .
+        ex:a a owl:NamedIndividual, [ a owl:Class ; owl:complementOf ex:D ],
+          [ a owl:Restriction ; owl:onProperty [ owl:inverseOf ex:T ] ; owl:allValuesFrom ex:D ] .
+        ex:b a owl:NamedIndividual .
+        ex:c a owl:NamedIndividual .
+        ex:a ex:T ex:b .
+        ex:a ex:T ex:c .
+        "#,
+        true,
+    );
+}
+
+/// Control: the first case with `S` not functional, so nothing merges.
+/// HermiT: consistent.
+#[test]
+fn control_no_merge_no_loop() {
+    assert_abox_consistent(
+        r#"
+        ex:S a owl:ObjectProperty .
+        ex:T a owl:ObjectProperty .
+        ex:D a owl:Class .
+        ex:z a owl:NamedIndividual ; ex:S ex:a, ex:b .
+        ex:a a owl:NamedIndividual, [ a owl:Class ; owl:complementOf ex:D ],
+          [ a owl:Restriction ; owl:onProperty [ owl:inverseOf ex:T ] ; owl:allValuesFrom ex:D ] .
+        ex:b a owl:NamedIndividual .
+        ex:a ex:T ex:b .
+        "#,
+        true,
     );
 }

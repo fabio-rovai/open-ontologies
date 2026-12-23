@@ -2700,23 +2700,30 @@ impl Tableau {
         self.ctx = merge_ctx.clone();
 
         // 2. Merge edges
+        //
+        // The two nodes become one element, so an edge between them, either
+        // way round, or a loop on the removed node, is a loop on the survivor.
+        // These edges used to be dropped: with `a T b` and `a`, `b` merged, the
+        // survivor lost `a T a` and its inverse, and a `∀T⁻.D` on `a` never
+        // reached `a` itself.
         let remove_edges = self.nodes[&remove_id].edges.clone();
         for (role, targets) in remove_edges {
             for target in targets {
-                if target != keep_id && target != remove_id {
-                    let mut d = merge_ctx.clone();
-                    match self.nodes[&remove_id].edge_deps.get(&(role, target)) {
-                        Some(e) => d.extend(e.iter().copied()),
-                        None => d.extend(self.all_open()),
-                    }
-                    let keep = self.nodes.get_mut(&keep_id).unwrap();
-                    keep.edges.entry(role).or_default().insert(target);
-                    keep.edge_deps.entry((role, target)).or_insert(d);
+                let to = if target == remove_id || target == keep_id { keep_id } else { target };
+                let mut d = merge_ctx.clone();
+                match self.nodes[&remove_id].edge_deps.get(&(role, target)) {
+                    Some(e) => d.extend(e.iter().copied()),
+                    None => d.extend(self.all_open()),
                 }
+                let keep = self.nodes.get_mut(&keep_id).unwrap();
+                keep.edges.entry(role).or_default().insert(to);
+                keep.edge_deps.entry((role, to)).or_insert(d);
             }
         }
 
-        // 3. Redirect references: in all other nodes, replace remove_id with keep_id
+        // 3. Redirect references: in every node, replace remove_id with
+        // keep_id. On the survivor itself an edge to the removed node becomes a
+        // loop, for the reason given in step 2.
         let mut all_ids: Vec<u32> = self.nodes.keys().copied().collect();
         // Sorted: HashMap iteration order is seeded per process, so an unsorted
         // traversal makes expansion order (and therefore which checks finish
@@ -2731,11 +2738,10 @@ impl Tableau {
             let node = self.nodes.get_mut(&nid).unwrap();
             let mut moved: Vec<u32> = Vec::new();
             for (&role, targets) in node.edges.iter_mut() {
-                if targets.remove(&remove_id)
-                    && nid != keep_id {
-                        targets.insert(keep_id);
-                        moved.push(role);
-                    }
+                if targets.remove(&remove_id) {
+                    targets.insert(keep_id);
+                    moved.push(role);
+                }
             }
             // An edge redirected to the survivor exists there only because of
             // the merge.
