@@ -271,9 +271,31 @@ impl OntologyService {
     }
 
     /// Save a named version (snapshot) of the current graph store.
+    ///
+    /// The content and the triple count beside it are read from one pinned
+    /// state of the store, so the count `onto_history` lists is the count of
+    /// what `onto_rollback` restores. They used to be two reads of the live
+    /// store, and a write between them recorded a count for a different graph
+    /// (#530).
     pub fn save_version(db: &StateDb, store: &Arc<GraphStore>, label: &str) -> anyhow::Result<String> {
-        let content = store.snapshot("nquads")?;
-        let count = store.triple_count();
+        Self::save_version_with_hook(db, store, label, || {})
+    }
+
+    /// [`Self::save_version`], running `between` after the content has been
+    /// read and before the count is: the window a concurrent write used to
+    /// fall into. The hook the test for #530 needs, since a test cannot
+    /// otherwise make a write land at that point every time.
+    #[doc(hidden)]
+    pub fn save_version_with_hook(
+        db: &StateDb,
+        store: &Arc<GraphStore>,
+        label: &str,
+        between: impl FnOnce(),
+    ) -> anyhow::Result<String> {
+        let state = store.pin();
+        let content = state.serialize("nquads")?;
+        between();
+        let count = state.triple_count();
         let conn = db.conn();
         conn.execute(
             "INSERT INTO ontology_versions (label, triple_count, content, format) VALUES (?1, ?2, ?3, ?4)",

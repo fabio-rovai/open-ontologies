@@ -1349,7 +1349,7 @@ impl OpenOntologiesServer {
         }
     }
 
-    #[tool(name = "onto_support_check", description = "Check whether the graph's claims are backed by the sources they cite. Returns which claims cite NO source at all (computed, no model needed) and, for those that do, verification TASKS: the claim as a sentence, the source, and what to decide. Read each source and record supported/refuted/unrelated with onto_support_verdict. Complements onto_vocab_check: conformance asks whether a claim is expressible, support asks whether it is true to its source, and a claim can fail either independently.")]
+    #[tool(name = "onto_support_check", description = "Check whether the graph's claims are backed by the sources they cite. Returns which claims cite NO source at all (computed, no model needed) and, for those that do, verification TASKS: the claim as a sentence, the source, and what to decide. claims_total, unsourced_total and unsourced_rate count every claim in the graph; the unsourced and tasks lists hold at most limit entries each (default 25). Read each source and record supported/refuted/unrelated with onto_support_verdict. Complements onto_vocab_check: conformance asks whether a claim is expressible, support asks whether it is true to its source, and a claim can fail either independently.")]
     async fn onto_support_check(&self, Parameters(input): Parameters<OntoSupportCheckInput>) -> String {
         use crate::support::SupportChecker;
         let checker = SupportChecker::new(self.graph.clone(), self.db.clone());
@@ -1369,7 +1369,7 @@ impl OpenOntologiesServer {
         }
     }
 
-    #[tool(name = "onto_support_report", description = "Summarise provenance quality: the unsourced-claim rate over the whole graph, and the support rate across the claims judged so far.")]
+    #[tool(name = "onto_support_report", description = "Summarise provenance quality: the unsourced-claim rate over the whole graph (every claim and every source link is read), and the support rate across the claims judged so far.")]
     async fn onto_support_report(&self, Parameters(input): Parameters<OntoSupportReportInput>) -> String {
         use crate::support::SupportChecker;
         let checker = SupportChecker::new(self.graph.clone(), self.db.clone());
