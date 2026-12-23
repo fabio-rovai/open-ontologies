@@ -402,7 +402,10 @@ def run_case(case: dict, workdir: pathlib.Path, timeout: int) -> dict:
         return {**row, "verdict": "NOT_RUN", "detail": f"the rust engine timed out after {timeout}s"}
     rust_seconds = time.time() - t0
     if proc.returncode != 0:
-        return {**row, "detail": f"rust exit {proc.returncode}: {proc.stderr.strip()[:300]}"}
+        # `batch --json` reports a failed command on stdout, in that command's result.
+        errors = [f"{name}: {r['error']}" for name, r in results.items() if "error" in r]
+        reason = "; ".join(errors) or proc.stderr.strip()
+        return {**row, "detail": f"rust exit {proc.returncode}: {reason[:300]}"}
     if results.get("load", {}).get("ok") is not True:
         return {**row, "detail": f"rust load: {json.dumps(results.get('load'))[:300]}"}
     rust = results.get("reason", {})
