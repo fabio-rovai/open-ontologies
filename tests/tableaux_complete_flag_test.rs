@@ -13,7 +13,9 @@
 //!   an undecided class read as satisfiable;
 //! - a cardinality restriction on a non-simple role is outside SHIQ, where the
 //!   calculus is not known to be sound or complete, and every entry point
-//!   reported it as an ordinary input.
+//!   reported it as an ordinary input;
+//! - a model certificate the emitter refused, because the folded completion
+//!   graph does not satisfy an axiom, sat beside `complete: true`.
 //!
 //! Every expected answer is HermiT 1.4.3.456's (OWL API 4.5.29), run on
 //! 2026-12-23 over the same Turtle through `benchmark/reasoner/JavaReasoner.java`.
@@ -21,7 +23,7 @@
 //! each test quotes the refusal.
 //!
 //! Every test takes `LOCK`, because some of them set the process-wide step
-//! budget, and that would change what the others see.
+//! budget or `OO_DL_MODEL_DIR`, and both would change what the others see.
 
 use open_ontologies::graph::GraphStore;
 use open_ontologies::tableaux::DlReasoner;
@@ -489,4 +491,76 @@ fn every_entry_point_withholds_complete_over_a_non_simple_role() {
             .is_some_and(|r| r.contains(NON_SIMPLE)),
         "plan: the reason should name the construct: {logic}"
     );
+}
+
+// ── a refused model certificate ──────────────────────────────────────────
+
+/// `s` inverse functional, `A ⊑ ∃s.A`, `C ≡ ¬A ⊓ ∃s.A`. HermiT: every class
+/// satisfiable. C has only infinite models: a chain of A's, each with one
+/// `s`-predecessor, that can never close. A has a finite one (a single element
+/// that is its own `s`-successor), but folding the completion graph does not
+/// find it. The tableau's answers are right; the folded graph gives the
+/// blocker a second `s`-predecessor, so the emitter refuses it on
+/// `invfunc s`.
+const INFINITE_ONLY: &str = r#"
+    ex:s a owl:ObjectProperty, owl:InverseFunctionalProperty .
+    ex:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:s ; owl:someValuesFrom ex:A ] .
+    ex:C a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:intersectionOf (
+      [ a owl:Class ; owl:complementOf ex:A ]
+      [ a owl:Restriction ; owl:onProperty ex:s ; owl:someValuesFrom ex:A ] ) ] .
+"#;
+
+/// `owl-dl` with `OO_DL_MODEL_DIR` set to a fresh directory.
+fn owl_dl_with_certificates(body: &str) -> serde_json::Value {
+    let dir = tempfile::tempdir().unwrap();
+    // SAFETY: every test in this file holds `LOCK`, so no other thread in
+    // this process reads the environment while it changes.
+    unsafe { std::env::set_var("OO_DL_MODEL_DIR", dir.path()) };
+    let v = owl_dl(body);
+    unsafe { std::env::remove_var("OO_DL_MODEL_DIR") };
+    v
+}
+
+#[test]
+fn a_refused_model_withholds_complete_and_names_the_axiom() {
+    let _g = lock();
+    let v = owl_dl_with_certificates(INFINITE_ONLY);
+    assert_eq!(
+        v["unsatisfiable_classes"],
+        serde_json::json!([]),
+        "HermiT: all satisfiable: {v}"
+    );
+    assert_eq!(v["search_finished"], true, "{v}");
+    assert_eq!(
+        v["complete"], false,
+        "the emitter refused the model, so the answer is not claimed as a proof: {v}"
+    );
+    let refused = v["model_certificate_refused"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no model_certificate_refused in {v}"));
+    for class in ["A", "C"] {
+        assert!(
+            refused
+                .iter()
+                .any(|r| r["model_of"] == format!("class {}", ex(class))
+                    && r["axiom"] == "invfunc <http://example.org/s>"),
+            "the refusal for {class} should name `invfunc s`: {refused:?}"
+        );
+    }
+}
+
+/// Control: a model that folds. HermiT: X satisfiable.
+#[test]
+fn control_a_certified_model_leaves_complete_alone() {
+    let _g = lock();
+    let v = owl_dl_with_certificates(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:A a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:A ] .
+        "#,
+    );
+    assert_eq!(v["complete"], true, "{v}");
+    assert_eq!(v["model_certificate_refused"], serde_json::json!([]), "{v}");
 }

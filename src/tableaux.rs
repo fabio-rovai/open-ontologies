@@ -5122,8 +5122,20 @@ impl DlReasoner {
         // certificate", not "certified unsatisfiable".
         if let Ok(root) = std::env::var("OO_DL_MODEL_DIR") {
             let root = std::path::PathBuf::from(root);
-            let describe = |r: anyhow::Result<ModelOutcome>| match r {
-                Ok(o) => o.describe(),
+            // A model whose folded completion graph fails an axiom leaves the
+            // answer it stands for unchecked, so the run is not claimed as
+            // complete, and the failed axiom is named. A wrong "satisfiable"
+            // cannot pass this check, since no interpretation satisfies an
+            // unsatisfiable axiom set; nor can an ontology whose models are
+            // all infinite, which SHIQ allows.
+            let mut refused: Vec<serde_json::Value> = Vec::new();
+            let mut describe = |of: String, r: anyhow::Result<ModelOutcome>| match r {
+                Ok(o) => {
+                    if let Some(axiom) = o.unsatisfied_axiom() {
+                        refused.push(serde_json::json!({"model_of": of, "axiom": axiom}));
+                    }
+                    o.describe()
+                }
                 Err(e) => format!("no certificate: {e}"),
             };
             // Per class as well as per ontology. TBox consistency is honestly
@@ -5136,13 +5148,18 @@ impl DlReasoner {
                 let sub = root.join("classes").join(i.to_string());
                 classes.insert(
                     class.clone(),
-                    serde_json::json!(describe(reasoner.certify_class_satisfiable(class, &sub))),
+                    serde_json::json!(describe(
+                        format!("class {class}"),
+                        reasoner.certify_class_satisfiable(class, &sub)
+                    )),
                 );
             }
+            let tbox = describe("tbox".to_string(), reasoner.certify_tbox_consistent(&root.join("tbox")));
+            let abox = describe("abox".to_string(), reasoner.certify_abox_consistent(&root.join("abox")));
             output["model_certificate"] = serde_json::json!({
                 "dir": root.display().to_string(),
-                "tbox": describe(reasoner.certify_tbox_consistent(&root.join("tbox"))),
-                "abox": describe(reasoner.certify_abox_consistent(&root.join("abox"))),
+                "tbox": tbox,
+                "abox": abox,
                 "classes": classes,
                 "checker": "oo-dlmodel",
                 "theorem": "Dl.satisfiable_of_checkModel",
@@ -5157,6 +5174,10 @@ impl DlReasoner {
                     .collect::<Vec<_>>(),
                 "not_covered": "unsatisfiability and inconsistency carry no certificate",
             });
+            if !refused.is_empty() {
+                output["complete"] = serde_json::json!(false);
+            }
+            output["model_certificate_refused"] = serde_json::json!(refused);
         }
 
         if !explanations.is_empty() {
@@ -5571,9 +5592,10 @@ pub struct ClassificationResult {
 //     absent from the certificate and the checker never sees it.
 //  2. Nothing is emitted for an answer that is not positive, and nothing is
 //     emitted when the completion graph cannot be turned into a finite
-//     interpretation. `ModelOutcome::Refused` says which, and no file is
-//     written. Emitting something that will not check would be worse than
-//     emitting nothing.
+//     interpretation that satisfies the axioms. `ModelOutcome::Refused`, or
+//     `ModelOutcome::Unsatisfied` with the axiom that fails, says which, and no
+//     file is written. Emitting something that will not check would be worse
+//     than emitting nothing.
 //  3. The self-check below decides whether to emit. It is the same semantics
 //     `lean/Dl/Check.lean` implements, written twice on purpose: the Rust copy
 //     is a gate on the emitter, and the Lean copy is the one with the proof. A
@@ -5635,10 +5657,17 @@ pub enum ModelOutcome {
     Refuted,
     /// A resource budget was hit. Nothing was proven either way.
     Undetermined,
-    /// A positive answer was reached but the completion graph could not be
-    /// turned into a finite interpretation that satisfies the axioms. No file
-    /// was written. The string says why.
+    /// A positive answer was reached but no certificate could be written: a
+    /// name would not survive the format, there is nothing to certify, or the
+    /// completion graph did not fold into a well-formed finite interpretation.
+    /// No file was written. The string says why.
     Refused(String),
+    /// A positive answer was reached, the completion graph folded into a
+    /// finite interpretation, and that interpretation does not satisfy
+    /// `axiom`. No file was written. Either the answer is wrong or the
+    /// ontology has no finite model this folding finds, which SHIQ allows;
+    /// the answer is unchecked either way.
+    Unsatisfied { axiom: String },
 }
 
 impl ModelOutcome {
@@ -5658,6 +5687,18 @@ impl ModelOutcome {
             ModelOutcome::Refuted => "no certificate: the answer was negative".to_string(),
             ModelOutcome::Undetermined => "no certificate: the run was undetermined".to_string(),
             ModelOutcome::Refused(why) => format!("no certificate: {why}"),
+            ModelOutcome::Unsatisfied { axiom } => format!(
+                "no certificate: the folded completion graph does not satisfy the axiom `{axiom}`"
+            ),
+        }
+    }
+
+    /// The axiom the folded completion graph failed, when that is why there is
+    /// no certificate.
+    pub fn unsatisfied_axiom(&self) -> Option<&str> {
+        match self {
+            ModelOutcome::Unsatisfied { axiom } => Some(axiom),
+            _ => None,
         }
     }
 }
@@ -6387,10 +6428,9 @@ impl DlReasoner {
             )));
         }
         if let Some(bad) = axioms.iter().find(|a| !model.holds(a)) {
-            return Ok(ModelOutcome::Refused(format!(
-                "the folded completion graph does not satisfy the axiom `{}`",
-                axiom_line(&self.interner, bad, &mut None).replace('\t', " ")
-            )));
+            return Ok(ModelOutcome::Unsatisfied {
+                axiom: axiom_line(&self.interner, bad, &mut None).replace('\t', " "),
+            });
         }
 
         std::fs::create_dir_all(dir)?;
