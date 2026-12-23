@@ -7058,6 +7058,45 @@ impl DlReasoner {
                 found.push(("datatype restriction".to_string(), n));
             }
         }
+        // A value on a property with a data range, `p rdfs:range xsd:integer`
+        // with `s p "abc"`, say, which HermiT finds inconsistent. The parser
+        // skips a datatype range, since a datatype is no class, so no value
+        // was ever checked against one. A value whose own datatype is the
+        // range is not counted, nor is a range of rdfs:Literal; every other
+        // value on the property or on a sub-property of it is.
+        let q = "SELECT (COUNT(*) AS ?n) WHERE { \
+                 ?p <http://www.w3.org/2000/01/rdf-schema#range> ?d . \
+                 FILTER(?d != <http://www.w3.org/2000/01/rdf-schema#Literal>) \
+                 FILTER(EXISTS { ?p a <http://www.w3.org/2002/07/owl#DatatypeProperty> } \
+                        || EXISTS { ?d a <http://www.w3.org/2000/01/rdf-schema#Datatype> } \
+                        || (isIRI(?d) \
+                            && (STRSTARTS(STR(?d), \"http://www.w3.org/2001/XMLSchema#\") \
+                                || ?d IN (<http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral>, \
+                                          <http://www.w3.org/1999/02/22-rdf-syntax-ns#langString>, \
+                                          <http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral>, \
+                                          <http://www.w3.org/2002/07/owl#real>, \
+                                          <http://www.w3.org/2002/07/owl#rational>)))) \
+                 ?q <http://www.w3.org/2000/01/rdf-schema#subPropertyOf>* ?p . \
+                 ?s ?q ?v . \
+                 FILTER(isLiteral(?v)) \
+                 FILTER(!(isIRI(?d) \
+                          && (DATATYPE(?v) = ?d \
+                              || (?d = <http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral> \
+                                  && DATATYPE(?v) IN (<http://www.w3.org/2001/XMLSchema#string>, \
+                                                      <http://www.w3.org/1999/02/22-rdf-syntax-ns#langString>))))) \
+                 }";
+        if let Ok(raw) = graph.sparql_select_union(q)
+            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            let n = v["results"][0]["n"]
+                .as_str()
+                .and_then(|s| s.trim_matches('"').split('"').next())
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            if n > 0 {
+                found.push(("data value tested against a data range".to_string(), n));
+            }
+        }
         // `owl:topDataProperty` relates every individual to every literal, and
         // read as an ordinary role it relates nothing it is not made to, which
         // is weaker. OWL 2 DL allows it only as the super-property of a

@@ -804,3 +804,62 @@ fn control_a_value_on_a_data_property_with_a_domain() {
         true,
     );
 }
+
+// ── a value against a data range ────────────────────────────────────────
+
+/// The occurrences of `data value tested against a data range`, with the
+/// consistency answer withheld.
+fn range_checks(body: &str) -> serde_json::Value {
+    let v = owl_dl(body);
+    assert_eq!(v["consistent"], serde_json::Value::Null, "{v}");
+    assert_eq!(v["complete"], false, "{v}");
+    v["constructs_not_modelled"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["construct"] == "data value tested against a data range")
+        .map(|c| c["occurrences"].clone())
+        .unwrap_or(serde_json::Value::Null)
+}
+
+/// `p rdfs:range xsd:integer` and the string `"abc"` on `p`. The parser
+/// skips a datatype range, so the value was never checked. HermiT:
+/// inconsistent.
+#[test]
+fn a_string_on_an_integer_property_is_reported() {
+    let n = range_checks(
+        r#"
+        ex:p a owl:DatatypeProperty ; rdfs:range xsd:integer .
+        ex:s a owl:NamedIndividual ; ex:p "abc" .
+        "#,
+    );
+    assert_eq!(n, 1);
+}
+
+/// The same with the value on a sub-property of `p`. HermiT: inconsistent.
+#[test]
+fn a_string_on_a_sub_property_of_an_integer_property_is_reported() {
+    let n = range_checks(
+        r#"
+        ex:p a owl:DatatypeProperty ; rdfs:range xsd:integer .
+        ex:q a owl:DatatypeProperty ; rdfs:subPropertyOf ex:p .
+        ex:s a owl:NamedIndividual ; ex:q "abc" .
+        "#,
+    );
+    assert_eq!(n, 1);
+}
+
+/// Control: values whose datatype is the range, a plain and a language-tagged
+/// string under `rdf:PlainLiteral`, an integer under `xsd:integer`, and a
+/// label beside them. HermiT: consistent.
+#[test]
+fn control_values_of_the_range_datatype() {
+    assert_consistent(
+        r#"
+        ex:p a owl:DatatypeProperty ; rdfs:range rdf:PlainLiteral .
+        ex:n a owl:DatatypeProperty ; rdfs:range xsd:integer .
+        ex:s a owl:NamedIndividual ; ex:p "abc" , "abc"@en ; ex:n 5 ; rdfs:label "s" .
+        "#,
+        true,
+    );
+}
