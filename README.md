@@ -7,8 +7,8 @@
 <h1 align="center">Open Ontologies</h1>
 
 <p align="center">
-  <strong>Plan a change to a production ontology. See every consequence before you apply it.<br>
-  Then give the reviewer a proof they can check without having to trust you.</strong><br>
+  <strong>Open Ontologies lets you plan a change to a production ontology and see every consequence before you apply it.<br>
+  Then you can give the reviewer a proof they can check without having to trust you.</strong><br>
   Open Ontologies is written in Rust and ships as a single binary.
 </p>
 
@@ -40,7 +40,7 @@
 
 <p align="center">
   <a href="https://tesseractsemantics.com"><b>Need enterprise support? tesseractsemantics.com</b></a><br>
-  <sub>The engine is MIT, and it stays MIT. The platform is the hosted version of the engine.</sub>
+  <sub>The engine is MIT licensed and will stay MIT. The platform is the hosted version of the engine.</sub>
 </p>
 
 ---
@@ -55,15 +55,16 @@
   <img src="https://raw.githubusercontent.com/fabio-rovai/open-ontologies/main/docs/assets/demo-certify.svg" alt="A terminal runs the Lean certificate checker while a supplier graph lights up beside it: three asserted edges in grey, three derived edges in green that the checker accepts, then one conclusion forged and the same checker refusing it in red" width="940">
 </p>
 
-Three triples go in, and three triples come out. A person asserted only that
-`ex:Northwind` is in a sanctioned jurisdiction, and the engine *derived* that it
-needs enhanced due diligence. Someone else can check that derivation without
-having to trust you or this engine, or even the model that wrote the ontology.
+In the demo, three triples go in, and three come out. A person asserts only that
+`ex:Northwind` is in a sanctioned jurisdiction. The engine *derives* that it
+needs enhanced due diligence. Someone else can check the derivation without
+having to trust you, this engine, or the model that wrote the ontology.
 
-Watch the last few seconds. Someone forges one conclusion but leaves the two
-premises exactly as they were. The same checker rejects it and names the rule. Every line in that terminal is what `oo-horn` printed for the fixtures in
-[`tests/fixtures/horn/supplier/`](tests/fixtures/horn/supplier). A test reruns
-the checker and fails if the animation and the checker ever disagree.
+In the last few seconds, someone forges one conclusion and leaves the two
+premises exactly as they were. The same checker rejects it and names the rule.
+Every line in that terminal is what `oo-horn` printed for the fixtures in
+[`tests/fixtures/horn/supplier/`](tests/fixtures/horn/supplier), and a test
+reruns it and fails if the animation and the checker ever disagree.
 
 ## With a proof and without one
 
@@ -78,9 +79,9 @@ the checker and fails if the animation and the checker ever disagree.
 | What an auditor gets | a screenshot | a file they can check again themselves |
 | Guarantee on an unsatisfiability answer | asserted | **none, and the tool says so** |
 
-Anything the tool measured is labelled *measured*, and a prover's opinion is
-never labelled as if the checker had accepted it. See [what the tool proves, and what it
-doesn't](#what-the-tool-proves).
+Everything the tool measured is labelled as measured. A prover's opinion is
+never labelled as if the checker had accepted it. See [what the tool proves, and
+what it doesn't](#what-the-tool-proves).
 
 ## What the tool does
 
@@ -99,8 +100,8 @@ doesn't](#what-the-tool-proves).
 
 ## Run the checker yourself
 
-The three files are in the repository, and the output below is trimmed to the
-fields that matter.
+The three files are in the repository. The output below is trimmed to the fields
+that matter.
 
 ```bash
 $ cd lean && lake build            # builds the checkers, core Lean 4, no Mathlib
@@ -117,10 +118,10 @@ $ lake exe oo-horn check $F/user_rules.tsv $F/asserted.tsv $F/good.tsv
 {"ok":true,"verdict":"entailed_under_supplied_rules","theorem":"OOCert.horn_certificate_sound"}
 ```
 
-The third one is the one to look at. The inference is the same, but you wrote
-one of the rules, so the certificate can only carry that rule as an assumption.
-It can't establish it as a fact. That's why the verdict changes, and a test fails
-if it ever stops changing.
+The third run does the same inference as the first run. You wrote one of the
+rules, so the certificate can only carry that rule as an assumption, not as a
+fact. That is why the verdict changes, and a test fails if it ever stops
+changing.
 
 ```mermaid
 flowchart LR
@@ -134,7 +135,7 @@ flowchart LR
 ## Run it on your own ontology
 
 Those fixtures ship with the repository. Now try the same thing on a file you
-write yourself. It takes a minute.
+write yourself. It takes about a minute.
 
 ```bash
 mkdir /tmp/oo-demo && cd /tmp/oo-demo
@@ -153,8 +154,8 @@ open-ontologies --data-dir /tmp/oo-demo/store reason --profile rdfs --certificat
 ```
 
 Three triples go in and three come out: the cup is a Coffee, the cup is a Drink,
-and Espresso is a subclass of Drink. Any RDFS reasoner can do that much. What's
-different is the directory the run leaves behind.
+and Espresso is a subclass of Drink. Any RDFS reasoner can do that much. What is
+different is the directory that the run leaves behind.
 
 ```bash
 lake exe oo-cert /tmp/oo-demo/cert/asserted.tsv /tmp/oo-demo/cert/derivations.tsv
@@ -178,14 +179,14 @@ lake exe oo-cert /tmp/oo-demo/forged/asserted.tsv /tmp/oo-demo/forged/derivation
              "<http://example.org/Coffee> <...#subClassOf> <http://example.org/Drink>"]}
 ```
 
-It exits with code 1 and gives the number of the bad line. It also names the rule
-and shows the premises, so you can see for yourself that they don't support the
-conclusion.
+The checker exits with code 1 and gives the number of the bad line. It also
+names the rule and shows the premises, so you can see for yourself that they do
+not support the conclusion.
 
 ### What the proof contains
 
-The proof is two tab-separated files, 1.3 KB in total for the run above.
-`asserted.tsv` holds your claims:
+The proof is two tab-separated files, 1.3 KB in total for the run above. The
+first one, `asserted.tsv`, contains your claims:
 
 ```
 <ex:myCup>      <rdf:type>          <ex:Espresso>
@@ -193,8 +194,8 @@ The proof is two tab-separated files, 1.3 KB in total for the run above.
 <ex:Espresso>   <rdfs:subClassOf>   <ex:Coffee>
 ```
 
-`derivations.tsv` holds one line per step: the rule, then the conclusion, then
-the premises it came from.
+The second file, `derivations.tsv`, contains one line per step: the rule, then
+the conclusion, then the premises it came from.
 
 ```
 rdfs9    <ex:myCup> <rdf:type> <ex:Coffee>              <ex:myCup> <rdf:type> <ex:Espresso>        <ex:Espresso> <rdfs:subClassOf> <ex:Coffee>
@@ -202,16 +203,17 @@ rdfs11   <ex:Espresso> <rdfs:subClassOf> <ex:Drink>     <ex:Espresso> <rdfs:subC
 rdfs9    <ex:myCup> <rdf:type> <ex:Drink>               <ex:myCup> <rdf:type> <ex:Coffee>          <ex:Coffee> <rdfs:subClassOf> <ex:Drink>
 ```
 
-That's the whole proof. You can check it offline, and no model or vendor is involved.
+That is the whole proof. You can check it offline, and no model or vendor is
+involved.
 
-A checker reads each line and derives the conclusion again from that line's
-premises, under the rule the line names. It then confirms that every premise was
-either asserted or concluded by an **earlier** line. Anybody can write a checker
-like that. This one has a soundness theorem.
+This checker reads each line and derives the conclusion again from that line's
+premises, under the rule the line names. It checks that each premise was either
+asserted or concluded by an **earlier** line. Anybody can write a checker like
+that. This one has a soundness theorem.
 
 ### Who checks the certificate, and when
 
-The certificate is a file, so whoever holds it can check it whenever they like.
+The certificate is a file. Whoever holds it can check it whenever they like.
 
 | Who | When | What they run |
 | --- | --- | --- |
@@ -220,54 +222,74 @@ The certificate is a file, so whoever holds it can check it whenever they like.
 | An auditor, months later | long after the engine moved on | the same command, on the archived files |
 | Another agent | when it gets a claim from an agent it doesn't trust | the same command, before it acts on the claim |
 
-The tool streams nothing and never phones home. The engine and the checker only meet
-through files on disk, with no protocol between them, and that's what makes the
-last two rows possible.
-An auditor checking a claim next year needs the two files and a Lean build. They
-don't need a running copy of this software at all.
+This tool streams nothing and never phones home. The engine and the checker only
+meet through files on disk, and there is no protocol between them. This is what
+makes the last two rows possible. An auditor checking a claim next year needs
+the two files and a Lean build, not a running copy of this software.
 
-The certificate also records a digest of the assertions the run used, kept in
+The certificate also records a digest of the assertions the run used, in
 `asserted.sha256` next to the other two files. Anyone with the store can run
-`certificate-check <dir>`. It reads the digest, computes the same digest from the
-store, and reports whether the two agree.
+`certificate-check <dir>`. It reads the digest from the file, computes the same
+digest from the store, and reports whether the two agree.
 
-That answer has a limit, and the command says so. A digest ties a certificate to
-bytes. It can't tie it to a state of the world, so a store that changed and then
-changed back gives the same answer. The type-level version of this is [decision
-0010](docs/decisions/0010-the-input-is-a-value-and-not-a-store.md), and that work
-is still open.
+The answer is limited, and the command says so. A digest ties a certificate to
+bytes, not to a state of the world. A store that changes and then changes back
+gives the same answer. The type-level version of this is [decision
+0010](docs/decisions/0010-the-input-is-a-value-and-not-a-store.md), and that
+work is still open.
 
-One case is worth explaining, because you'll run into it. By default `reason`
-writes its inferences into the store, so a check after such a run finds more
-triples in the store than the certificate lists. The report gives that as the reason and
-doesn't call the store a different graph. It only says *different graph* when the
-store holds a triple that isn't a conclusion of the run.
+One case is worth explaining because you will run into it. By default the
+`reason` command writes its inferences into the store, so a check after such a
+run will find more triples than the certificate lists. The report will give that
+as the reason, and only say *different graph* when the store holds a triple that
+the run did not conclude.
 
-Two defaults can trip you up. First, storage is in-memory unless you set
-`OPEN_ONTOLOGIES_STORAGE_MODE=persistent`, so a `load` followed by a `reason`
+Two defaults can trip you up. Storage is in memory unless you set
+`OPEN_ONTOLOGIES_STORAGE_MODE=persistent`. A `load` followed by a `reason`
 starts from an empty store and certifies nothing. The tool warns you, but the
-warning is easy to miss. Second, `--data-dir` is a flag rather than an environment
-variable, so a demo run without it writes into `~/.open-ontologies`, right next
-to your real work.
+warning is easy to miss.
 
-The rules behind all this take effort to follow, and they've paid for themselves:
+`--data-dir` is a flag rather than an environment variable, so a demo run
+without it writes into `~/.open-ontologies`, right next to your real work.
+
+The rules behind all this are not easy to follow, but the effort is worth it.
 [docs/decisions](docs/decisions/) lists each rule and what it caught.
 
 ## Three claims that used to be taken on trust
 
 ![Three claims, each checked against a real run of the engine](docs/assets/certified-claims.svg)
 
-A crosswalk states a match type, and nothing used to check it. The engine now reasons over each side separately and compares what each side entails, going through the mapping itself. Then it reports the tightest match type the evidence supports.
+A crosswalk states a match type, and nothing used to check it. The engine now
+reasons over each side separately, compares what each side entails through the
+mapping, and reports the tightest match type the evidence supports.
 
-An `exactMatch` that the entailments don't support comes back downgraded, with the reason. The report also names every term the crosswalk leaves out, and that second list is the one most crosswalk files lose. The output is valid SSSOM, so the tools you already use can read it.
+When the entailments do not support an `exactMatch`, the report downgrades it
+and provides a reason. The report also lists every term that the crosswalk
+leaves out. The output is valid SSSOM, so your existing tools can read it.
 
-The check compares where two terms sit in their hierarchies. It doesn't compare what they mean, so two sibling terms under the same mapped parent look identical to it. That's why it can refute a match type but can never make a claim stronger. If the mapping leaves out a parent, the report names it as a gap. If a row has nothing to compare, the report says so and doesn't certify it.
+The check is a comparison of where two terms sit in their hierarchies. It does
+not understand what the terms mean, only where they sit, so two sibling terms
+under the same mapped parent will look identical to it. This is why it can
+refute a match type but never make one stronger. A missing parent is named as a
+gap. A row with nothing to compare is not certified.
 
-There's also a stricter test than a downgrade. The engine carries the translated claims over into the target ontology and reasons again. If that produces a clash, the target contradicts something the mapping brought in, and a person needs to resolve it. Run it with `crosswalk-probe`.
+There is also a stricter test than a downgrade. The engine carries the
+translated claims into the target ontology and reasons again. If that produces a
+clash, the target contradicts something the mapping brought in, and a person has
+to resolve it. The command is called `crosswalk-probe`.
 
-Contexts can disagree. Birds fly, and penguins are birds, but penguins don't fly. A single graph that holds both is inconsistent, and this engine finds the clash. So instead, each module reasons on its own, and a fact counts as "true everywhere" when k of the n modules entail it.
+Contexts can disagree. Birds fly, penguins are birds, and penguins do not fly,
+so a single graph that holds all three is inconsistent, and this engine finds
+the clash. Instead each module reasons on its own, and a fact counts as true
+everywhere when k of the n modules entail it.
 
-Numeric results can now carry a certificate too. `oo-matcert` recomputes a matrix product from the definition and prints `MatCert.mul_of_check` when it accepts. That guarantee holds for integers only. Freivalds' check is cheaper but only gives a probability, so it's reported as an opinion, with its bound printed. Floating point reports a tolerance, because a proof over the real numbers says nothing about IEEE-754.
+Numeric results can carry a certificate too. `oo-matcert` recomputes the matrix
+product from the definition and prints `MatCert.mul_of_check` when it accepts.
+This guarantee holds only for integers.
+
+Freivalds' check is cheaper but only gives a probability. It is reported as an
+opinion with its bound printed. Floating point reports a tolerance, because a
+proof over the real numbers says nothing about IEEE-754.
 
 ```bash
 open-ontologies batch plan.json   # crosswalk-certify, crosswalk-probe, modules --threshold k, matcert
@@ -286,34 +308,40 @@ open-ontologies crosswalk-probe source.ttl target.ttl mapping.tsv   # exits 1 on
 | Does this data fit the shapes | A validation report | `Shacl.validate_spec` |
 | Does a retrieval slice still support the answer | A preservation result for each claim | `OOCert.certificate_sound` |
 
-A retrieval slice with 99% coverage can lose the one triple an answer needs, while
-a slice with 60% coverage can keep every claim that matters. Coverage is only a proxy,
-and it goes up whenever the slice gets bigger.
+A retrieval slice with 99% coverage can lose the one triple an answer needs. A
+slice with 60% coverage can keep every claim that matters. Coverage is only a
+proxy, and it goes up whenever the slice gets bigger.
 
-So a retriever tuned on coverage learns to fetch more triples, which isn't the
+So, a retriever tuned on coverage learns to fetch more triples, which is not the
 same as fetching the right ones. Entailment preservation is the property you
-actually want. For these slices the tool can actually decide it, and it gives
-you one certificate per claim. See [decision 0007](docs/decisions/0007-a-slice-preserves-a-conclusion-or-it-does-not.md).
+want, and for these slices the tool can decide it and gives one certificate per
+claim. [Decision
+0007](docs/decisions/0007-a-slice-preserves-a-conclusion-or-it-does-not.md)
+explains why.
 
-Measuring the loss is the second-best answer. The best is a subset that can't
-lose anything, and `onto_module_extract` computes one: a syntactic locality module
-over a signature. Every entailment of the full ontology over those terms is also
-an entailment of the subset.
+Measuring the loss is the second best answer. The best answer is a subset that
+cannot lose anything. `onto_module_extract` computes one: a syntactic locality
+module over a signature.
 
-That guarantee is a theorem of Cuenca Grau, Horrocks, Kazakov and Sattler (JAIR 31,
-2008). The tool *cites* it, and nothing here machine-checks it. No file under
-[lean/](lean/) deals with locality, and the report says exactly that.
+Every entailment of the full ontology over those terms is also an entailment of
+the subset.
 
-So the report doesn't point to any theorem proved in this project. It gives a measurement
-instead: it reasons over the ontology and over the module to a fixpoint, then
-reports every conclusion over the signature that the module misses. On this
-repository's pizza ontology, the module is 238 of 1,345 axioms.
+That guarantee is a theorem of Cuenca Grau, Horrocks, Kazakov and Sattler (JAIR
+31, 2008). This tool cites it, and we do not have a machine check for this
+guarantee. Also, there is no file in [lean/](lean/) that deals with locality,
+and the report says so.
 
-That run found 2,583 differences, and none of them was a lost conclusion. `onto_conservative_check`
-applies the same machinery to the ontology lifecycle and answers one question:
-does adding these axioms change any consequence over the names the ontology
-already used? See
-[decision 0011](docs/decisions/0011-a-module-carries-a-theorem-and-a-slice-carries-a-measurement.md).
+So the report does not point to a theorem that has been proved in this project.
+Instead it reasons over the ontology and the module and then lists all the
+conclusions over the signature that the module misses. On the pizza ontology in
+this repository, the module is 238 of 1,345 axioms.
+
+That run found 2,583 differences, and none of them was a lost conclusion.
+`onto_conservative_check` applies the same machinery to the ontology lifecycle
+and answers one question: does adding these axioms change any consequence over
+the names the ontology already used? [Decision
+0011](docs/decisions/0011-a-module-carries-a-theorem-and-a-slice-carries-a-measurement.md)
+has the details.
 
 ## Install
 
@@ -336,14 +364,14 @@ cargo build --release --features embeddings,plugins,sql
 For Intel macOS, native Windows and other systems, see
 [docs/quickstart.md](docs/quickstart.md) and [docs/windows.md](docs/windows.md).
 
-The Docker image is for linux/amd64 only, so on Apple silicon run it under
-emulation with
+The Docker image is for linux/amd64 only. If you are on a Mac with Apple silicon,
+you will need to run it under emulation:
 `docker run --rm -i --platform linux/amd64 ghcr.io/fabio-rovai/open-ontologies:latest`.
 
 The `serve` command starts an MCP server that speaks JSON-RPC over stdin and
-stdout. Once started, it looks as if it has hung, because it's waiting for a
-client. That's expected. From a terminal, use the CLI subcommands instead, such
-as `open-ontologies validate <file.ttl>`.
+stdout. Once started, it appears as if it has hung because it is waiting for a
+client. This is as expected. From a terminal, use the CLI subcommands, for
+example `open-ontologies validate <file.ttl>`.
 
 ## Connect to Claude
 
@@ -367,8 +395,8 @@ For Claude Desktop on macOS, add this block to
 }
 ```
 
-Restart Claude Desktop to load the `onto_*` tools. For Cursor, Windsurf,
-Zed and VS Code, see [docs/quickstart.md](docs/quickstart.md).
+Restart Claude Desktop to load the `onto_*` tools. For Cursor, Windsurf, Zed and
+VS Code, see [docs/quickstart.md](docs/quickstart.md).
 
 ## Stars
 
