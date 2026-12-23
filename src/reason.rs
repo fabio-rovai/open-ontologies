@@ -2063,7 +2063,9 @@ impl Reasoner {
             // every report" is a sentence a reader has to be able to rely on,
             // and a tool that omits it on one profile makes its absence
             // ambiguous between "read everything" and "older build".
-            let raw = crate::tableaux::DlReasoner::run(graph, materialize)?;
+            // The OWL 2 DL verdict is judged on the graph as given, and decides
+            // which reading of it the tableau gets: see `owl2_dl::run_tableau`.
+            let raw = crate::owl2_dl::run_tableau(graph, materialize)?;
             let mut parsed: serde_json::Value = serde_json::from_str(&raw)?;
             if parsed.is_object() {
                 parsed["scope"] = manifest.to_json();
