@@ -15,7 +15,10 @@
 //! - the ∀+ rule: `∀r.C` with `Trans(s)` and `s ⊑ r` has to put `∀s.C` on every
 //!   `s`-neighbour, or the constraint stops after one `s` step;
 //! - the ≤-rule has to look at a bound again whenever the graph changes, not
-//!   only the first time it is checked.
+//!   only the first time it is checked;
+//! - the ≥-rule has to create successors that are pairwise distinct (`≠`), and
+//!   the ≤-rule may only merge two nodes that are not distinct, and clashes when
+//!   more than `n` distinct neighbours carry the filler.
 //!
 //! The pairwise blocking case pins the blocking condition SHIQ needs once inverse
 //! roles and number restrictions occur together. The answer was right before
@@ -317,6 +320,159 @@ fn control_a_later_successor_within_the_bound_is_kept() {
             [ a owl:Class ; owl:unionOf (
                 [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:B ]
                 [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:D ] ) ] .
+        "#,
+    );
+}
+
+// ── ≥-rule: successors are distinct ─────────────────────────────────────
+
+/// `r` functional, `s ⊑ r`, `X ⊑ ≥2 s`. The two `s`-successors are two
+/// `r`-successors, which `≤1 r` forbids. They used to be merged into one,
+/// leaving X with a single `s`-successor under `≥2 s`. HermiT: X
+/// unsatisfiable.
+#[test]
+fn min_successors_stay_distinct_under_a_bound_on_a_super_role() {
+    assert_only_x_unsatisfiable(
+        r#"
+        ex:r a owl:ObjectProperty, owl:FunctionalProperty .
+        ex:s a owl:ObjectProperty ; rdfs:subPropertyOf ex:r .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:s ; owl:minCardinality "2"^^xsd:nonNegativeInteger ] .
+        "#,
+    );
+}
+
+/// `X ⊑ ≥2 r.A ⊓ ∀r.B ⊓ ≤1 r.B`. The `∀` makes both `A`-successors `B`, so the
+/// `≤1 r.B` bound sees two of them, and they may not be merged. HermiT: X
+/// unsatisfiable.
+#[test]
+fn min_successors_stay_distinct_after_a_forall_gives_them_the_bounded_filler() {
+    assert_only_x_unsatisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:A a owl:Class . ex:B a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onClass ex:A ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:allValuesFrom ex:B ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass ex:B ] .
+        "#,
+    );
+}
+
+/// `r` functional, `s ⊑ r`, `X ⊑ ∃s.A ⊓ ∃s.B ⊓ ≥2 s`. The two existentials
+/// make two `s`-successors that are NOT known to be distinct, so they do not
+/// satisfy `≥2 s` on their own: counting them as two, which the ≥-rule did,
+/// lets the functional bound merge them and leaves one. HermiT: X
+/// unsatisfiable.
+#[test]
+fn min_counts_distinct_successors_not_merely_existing_ones() {
+    assert_only_x_unsatisfiable(
+        r#"
+        ex:r a owl:ObjectProperty, owl:FunctionalProperty .
+        ex:s a owl:ObjectProperty ; rdfs:subPropertyOf ex:r .
+        ex:A a owl:Class . ex:B a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:s ; owl:someValuesFrom ex:A ] ,
+          [ a owl:Restriction ; owl:onProperty ex:s ; owl:someValuesFrom ex:B ] ,
+          [ a owl:Restriction ; owl:onProperty ex:s ; owl:minCardinality "2"^^xsd:nonNegativeInteger ] .
+        "#,
+    );
+}
+
+/// `X ⊑ ≥2 r.D ⊓ ∃r.A ⊓ ≤2 r ⊓ ∀r.(¬D ⊔ E) ⊓ ≤1 r.E`. The two `D`-successors
+/// are distinct, and `≤2 r` merges the `A`-successor into one of them. The
+/// survivor has to stay distinct from the other `D`-successor, because it now
+/// IS the first one: both get `E` from the `∀`, and `≤1 r.E` may not merge
+/// them. HermiT: X unsatisfiable.
+#[test]
+fn a_merged_node_stays_distinct_from_what_the_node_it_absorbed_was_distinct_from() {
+    assert_only_x_unsatisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:A a owl:Class . ex:D a owl:Class . ex:E a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onClass ex:D ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:A ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:maxCardinality "2"^^xsd:nonNegativeInteger ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:allValuesFrom
+            [ a owl:Class ; owl:unionOf ( [ a owl:Class ; owl:complementOf ex:D ] ex:E ) ] ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass ex:E ] .
+        "#,
+    );
+}
+
+/// Control: the same with `≤2 r.E`. HermiT: all satisfiable.
+#[test]
+fn control_a_merged_node_within_the_bound() {
+    assert_all_satisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:A a owl:Class . ex:D a owl:Class . ex:E a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onClass ex:D ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:A ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:maxCardinality "2"^^xsd:nonNegativeInteger ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:allValuesFrom
+            [ a owl:Class ; owl:unionOf ( [ a owl:Class ; owl:complementOf ex:D ] ex:E ) ] ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:maxQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onClass ex:E ] .
+        "#,
+    );
+}
+
+/// Control: `≥2 s` under `≤2 r`. HermiT: all satisfiable.
+#[test]
+fn control_distinct_successors_within_the_bound() {
+    assert_all_satisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:s a owl:ObjectProperty ; rdfs:subPropertyOf ex:r .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:s ; owl:minCardinality "2"^^xsd:nonNegativeInteger ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:maxCardinality "2"^^xsd:nonNegativeInteger ] .
+        "#,
+    );
+}
+
+/// Control: `≥2 r.A ⊓ ∀r.B ⊓ ≤2 r.B`. HermiT: all satisfiable.
+#[test]
+fn control_a_forall_within_the_bound() {
+    assert_all_satisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:A a owl:Class . ex:B a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onClass ex:A ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:allValuesFrom ex:B ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:maxQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onClass ex:B ] .
+        "#,
+    );
+}
+
+/// Control: two existing `s`-successors in disjoint classes, `≥2 s` and
+/// `≤2 r`. The bound leaves room for exactly the two the existentials make, so
+/// the ≥-rule must not insist on two MORE that are distinct from them and from
+/// each other. HermiT: all satisfiable.
+#[test]
+fn control_existing_successors_can_meet_a_min_bound() {
+    assert_all_satisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:s a owl:ObjectProperty ; rdfs:subPropertyOf ex:r .
+        ex:A a owl:Class . ex:B a owl:Class .
+        ex:A owl:disjointWith ex:B .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:s ; owl:someValuesFrom ex:A ] ,
+          [ a owl:Restriction ; owl:onProperty ex:s ; owl:someValuesFrom ex:B ] ,
+          [ a owl:Restriction ; owl:onProperty ex:s ; owl:minCardinality "2"^^xsd:nonNegativeInteger ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:maxCardinality "2"^^xsd:nonNegativeInteger ] .
         "#,
     );
 }

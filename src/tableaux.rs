@@ -1607,6 +1607,9 @@ struct ProcessedTBox {
     binary_defs: HashMap<u32, Vec<(u32, Concept)>>,
     /// Disjointness pairs.
     disjoint_pairs: Vec<(Concept, Concept)>,
+    /// `a` → every atom `b` with `a ⊓ b ⊑ ⊥` as an absorbed binary rule,
+    /// sorted. Two nodes carrying `a` and `b` can never be one element.
+    exclusive_atoms: HashMap<u32, Vec<u32>>,
     /// Role hierarchy: super-role → every sub-role, transitively.
     super_to_sub: HashMap<u32, HashSet<u32>>,
     /// `r` → every transitive role `t` with `t ⊑* r`, `r` itself included
@@ -1765,6 +1768,25 @@ impl ProcessedTBox {
         let Absorber { inverse: inverse_roles, concept_defs, binary_defs, gcis, domains, .. } =
             absorber;
 
+        // `a ⊓ b ⊑ ⊥` is absorbed as a binary rule `(a, b) → t` with `t ⊑ ⊥`,
+        // which is how every `owl:disjointWith` arrives. Read back as a map
+        // from each atom to the atoms it excludes, both directions, because a
+        // binary rule is stored under both of its conjuncts.
+        let mut exclusive_atoms: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (&a, rules) in &binary_defs {
+            for (b, d) in rules {
+                if let Concept::Atom(t) = d
+                    && concept_defs.get(t).is_some_and(|ds| ds.contains(&Concept::Bottom))
+                {
+                    exclusive_atoms.entry(a).or_default().push(*b);
+                }
+            }
+        }
+        for v in exclusive_atoms.values_mut() {
+            v.sort_unstable();
+            v.dedup();
+        }
+
         // The role hierarchy, closed under inverses (`r ⊑ s` gives `r⁻ ⊑ s⁻`)
         // and then transitively, which is what `successors` and the domain
         // and range folds below both need.
@@ -1883,6 +1905,7 @@ impl ProcessedTBox {
             gcis,
             binary_defs,
             disjoint_pairs: disjoint_pairs.to_vec(),
+            exclusive_atoms,
             super_to_sub: super_to_sub_map,
             trans_sub_roles,
             inverse_roles,
@@ -2181,6 +2204,23 @@ struct Tableau {
     /// Whether any `⊔` branch or `≤` merge has been chosen on the path to
     /// the graph this tableau holds. See `ClassModel`.
     nondeterministic: bool,
+    /// The inequality relation `≠` of the SHIQ calculus, as groups: every two
+    /// members of one group stand for different elements and so may never be
+    /// merged. Indexed by group id, each entry is the choice points the
+    /// group's inequalities depend on.
+    ///
+    /// The ≥-rule is the only source. `≥n r.C` needs `n` DIFFERENT
+    /// `C`-neighbours, and successors created without this relation could be
+    /// merged back together by any `≤` bound that sees them, which left a
+    /// node with one successor under `≥2`. One group per firing rather than
+    /// one entry per pair, because `n` comes from a literal: a pair map made
+    /// `≥2000000000 r` quadratic in the node cap. `are_distinct` also reads
+    /// distinctness off labels that exclude each other; see `exclusion_dep`.
+    distinct_groups: Vec<Dep>,
+    /// Node → the groups it is in, sorted by group id, each with the choice
+    /// points of its membership beyond the group's own: empty for a node the
+    /// ≥-rule put there, the merge's for a node that inherited the place.
+    member_of: HashMap<u32, Vec<(u32, Dep)>>,
 }
 
 impl Tableau {
@@ -2197,7 +2237,114 @@ impl Tableau {
             next_choice: 0,
             fail_dep: Dep::new(),
             nondeterministic: false,
+            distinct_groups: Vec::new(),
+            member_of: HashMap::new(),
         }
+    }
+
+    /// The first group (by id) that `a` and `b` are both in, with the choice
+    /// points of their inequality through it.
+    fn shared_group(&self, a: u32, b: u32) -> Option<Dep> {
+        let (ma, mb) = (self.member_of.get(&a)?, self.member_of.get(&b)?);
+        for (g, ea) in ma {
+            if let Some((_, eb)) = mb.iter().find(|(h, _)| h == g) {
+                let mut d = self.distinct_groups[*g as usize].clone();
+                d.extend(ea.iter().copied());
+                d.extend(eb.iter().copied());
+                return Some(d);
+            }
+        }
+        None
+    }
+
+    /// Whether `a` and `b` stand for different elements: `a ≠ b` was
+    /// asserted, or their labels exclude each other.
+    fn are_distinct(&self, a: u32, b: u32) -> bool {
+        self.shared_group(a, b).is_some() || !self.exclusions(a, b, |_, _| false)
+    }
+
+    /// The choice points `a ≠ b` depends on: the asserted inequality's, or
+    /// else those of the labels that exclude each other, or every open one if
+    /// neither is recorded.
+    fn distinct_dep(&self, a: u32, b: u32) -> Dep {
+        if let Some(d) = self.shared_group(a, b) {
+            return d;
+        }
+        self.exclusion_dep(a, b).unwrap_or_else(|| self.all_open())
+    }
+
+    /// Whether the labels of `a` and `b` say they are different elements,
+    /// with the choice points of every pair of labels that does.
+    ///
+    /// An atom on one and its negation on the other, or two atoms of an
+    /// absorbed `A ⊓ B ⊑ ⊥` (every `owl:disjointWith`), cannot hold of one
+    /// element, and labels only grow, so the two nodes are distinct for the
+    /// rest of the branch. Treating them as `≠` changes no answer: merging
+    /// them clashes at once. What it saves is the ≥-rule's: Pizza's toppings
+    /// are pairwise disjoint successors of one pizza, and without this a
+    /// `≥3 hasTopping` made three more of them, which put 21% more steps on
+    /// classifying it.
+    ///
+    /// The union over every witness, not the first found, so the set does not
+    /// depend on the order a `HashSet` yields labels.
+    fn exclusion_dep(&self, a: u32, b: u32) -> Option<Dep> {
+        let mut found = false;
+        let mut dep = Dep::new();
+        self.exclusions(a, b, |la, lb| {
+            found = true;
+            dep.extend(self.label_dep(a, la));
+            dep.extend(self.label_dep(b, lb));
+            true
+        });
+        found.then_some(dep)
+    }
+
+    /// Hands each pair of labels (one on `a`, one on `b`) that exclude each
+    /// other to `f`, until `f` returns `false`. Returns `false` if it was
+    /// stopped, `true` if it saw every pair.
+    fn exclusions(&self, a: u32, b: u32, mut f: impl FnMut(&Concept, &Concept) -> bool) -> bool {
+        let (Some(na), Some(nb)) = (self.nodes.get(&a), self.nodes.get(&b)) else {
+            return true;
+        };
+        for la in &na.labels {
+            match la {
+                Concept::Atom(x) => {
+                    let neg = Concept::NegAtom(*x);
+                    if nb.labels.contains(&neg) && !f(la, &neg) {
+                        return false;
+                    }
+                    for &y in self.tbox.exclusive_atoms.get(x).into_iter().flatten() {
+                        let other = Concept::Atom(y);
+                        if nb.labels.contains(&other) && !f(la, &other) {
+                            return false;
+                        }
+                    }
+                }
+                Concept::NegAtom(x) => {
+                    let pos = Concept::Atom(*x);
+                    if nb.labels.contains(&pos) && !f(la, &pos) {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        true
+    }
+
+    /// A set of pairwise-distinct nodes drawn from `nodes`, built greedily in
+    /// the order given. Not necessarily the largest such set, which is all its
+    /// two callers need: the ≥-rule stays sound with a smaller one (it creates
+    /// more successors than it had to), and the ≤-rule only uses it to clash
+    /// early on a case that merging would reach anyway.
+    fn distinct_subset(&self, nodes: &[u32]) -> Vec<u32> {
+        let mut out: Vec<u32> = Vec::new();
+        for &m in nodes {
+            if out.iter().all(|&o| self.are_distinct(o, m)) {
+                out.push(m);
+            }
+        }
+        out
     }
 
     fn with_deadline(tbox: Arc<ProcessedTBox>, deadline: Option<Instant>) -> Self {
@@ -2219,6 +2366,8 @@ impl Tableau {
             next_choice: 0,
             fail_dep: Dep::new(),
             nondeterministic: false,
+            distinct_groups: Vec::new(),
+            member_of: HashMap::new(),
         }
     }
 
@@ -2605,10 +2754,32 @@ impl Tableau {
             }
         }
 
-        // 4. Remove merged node
+        // 4. Move the inequalities. A node distinct from the removed one is
+        // distinct from the survivor, because they are now one element, so
+        // the survivor takes the removed node's place in each of its groups,
+        // under the merge's choice points as well as the group's. The ≤-rule
+        // never merges two nodes that share a group.
+        if let Some(places) = self.member_of.remove(&remove_id) {
+            let kept = self.member_of.entry(keep_id).or_default();
+            for (g, extra) in places {
+                debug_assert!(
+                    kept.iter().all(|(h, _)| *h != g),
+                    "a ≤ merge joined two distinct nodes"
+                );
+                if kept.iter().any(|(h, _)| *h == g) {
+                    continue;
+                }
+                let mut d = merge_ctx.clone();
+                d.extend(extra);
+                kept.push((g, d));
+            }
+            kept.sort_by_key(|(g, _)| *g);
+        }
+
+        // 5. Remove merged node
         self.nodes.remove(&remove_id);
 
-        // 5. Clear processed set for keep_id so rules are re-applied
+        // 6. Clear processed set for keep_id so rules are re-applied
         self.nodes.get_mut(&keep_id).unwrap().processed.clear();
     }
 
@@ -2702,17 +2873,44 @@ impl Tableau {
                             }
                             self.nodes.get_mut(&nid).unwrap().processed.insert(label);
                         }
-                        // ≥-rule: ensure at least n R-successors with C
+                        // ≥-rule: ensure at least n PAIRWISE DISTINCT
+                        // R-successors with C.
+                        //
+                        // Counting neighbours that carry C is not enough: two
+                        // of them that are not known to be distinct may be one
+                        // element, and a `≤` bound on a super-role, or on a
+                        // filler a `∀` gives them, merges them. So the rule
+                        // looks for a set of matching neighbours that are
+                        // pairwise `≠`, makes up the shortfall with new
+                        // successors, and records every new one as distinct
+                        // from the others and from that set. The ≤-rule never
+                        // merges two distinct nodes, so the bound stays met.
                         Concept::MinCard(role, n, filler) => {
                             let role = *role;
                             let n = *n as usize;
                             let filler = *filler.clone();
-                            let succs = self.successors(nid, role);
-                            let matching: usize = succs
-                                .iter()
-                                .filter(|&&s| self.node_satisfies(s, &filler))
-                                .count();
-                            if matching < n {
+                            let mut matching: Vec<u32> = self
+                                .successors(nid, role)
+                                .into_iter()
+                                .filter(|&s| self.node_satisfies(s, &filler))
+                                .collect();
+                            matching.sort_unstable();
+                            let basis = self.distinct_subset(&matching);
+                            if basis.len() < n {
+                                // What makes the new nodes distinct from the
+                                // basis: each member being a C-neighbour, and
+                                // the basis being pairwise distinct.
+                                let min_dep = self.ctx.clone();
+                                let mut basis_dep = min_dep.clone();
+                                for (i, &m) in basis.iter().enumerate() {
+                                    basis_dep.extend(self.edge_dep(nid, role, m));
+                                    if filler != Concept::Top {
+                                        basis_dep.extend(self.label_dep(m, &filler));
+                                    }
+                                    for &o in &basis[..i] {
+                                        basis_dep.extend(self.distinct_dep(o, m));
+                                    }
+                                }
                                 // Guard EVERY iteration: n comes from an owl:minCardinality
                                 // literal with no magnitude cap, so an ingested value in the
                                 // billions would allocate that many nodes before the outer
@@ -2720,13 +2918,31 @@ impl Tableau {
                                 // them. Hitting the node budget is not a clash; record it and
                                 // unwind so the caller reports Unknown, not a fabricated answer.
                                 let max_nodes = crate::runtime::tableaux_max_nodes();
-                                for _ in 0..(n - matching) {
+                                // One group holds the basis and the new nodes.
+                                // Its set covers both reasons a pair in it is
+                                // distinct, which is larger than a pair of two
+                                // new nodes needs and never smaller.
+                                let group = (n >= 2).then(|| {
+                                    let g = self.distinct_groups.len() as u32;
+                                    self.distinct_groups.push(basis_dep.clone());
+                                    for &m in &basis {
+                                        let places = self.member_of.entry(m).or_default();
+                                        places.push((g, Dep::new()));
+                                        places.sort_by_key(|(h, _)| *h);
+                                    }
+                                    g
+                                });
+                                for _ in 0..(n - basis.len()) {
                                     if self.nodes.len() > max_nodes || self.budget.spend() {
                                         self.budget.exhausted = true;
                                         self.fail_dep = self.all_open();
                                         return false;
                                     }
-                                    self.create_successor(nid, role, filler.clone());
+                                    self.ctx = min_dep.clone();
+                                    let y = self.create_successor(nid, role, filler.clone());
+                                    if let Some(g) = group {
+                                        self.member_of.entry(y).or_default().push((g, Dep::new()));
+                                    }
                                 }
                                 changed = true;
                             }
@@ -2918,9 +3134,6 @@ impl Tableau {
                     // the choice, to the `≤` label and to each candidate's
                     // edge and filler label, on top of what it depended on
                     // before; see `merge_nodes`.
-                    let choice = self.next_choice;
-                    self.next_choice += 1;
-                    let alternatives = matching.len() * (matching.len() - 1) / 2;
                     // Why the rule fired at all: the bound, and each candidate's
                     // edge and its filler label.
                     let max_label = Concept::MaxCard(role, n, Box::new(filler.clone()));
@@ -2931,37 +3144,65 @@ impl Tableau {
                             rule_dep.extend(self.label_dep(m, &filler));
                         }
                     }
-                    let mut failed = rule_dep.clone();
+                    // Only two nodes NOT asserted distinct may be merged. A
+                    // distinct pair is not an alternative, so whatever the
+                    // search concludes from the others depends on the
+                    // inequality that ruled it out as well.
+                    let mut pairs: Vec<(u32, u32)> = Vec::new();
                     for i in 0..matching.len() {
                         for j in (i + 1)..matching.len() {
-                            let mut branch = self.clone();
-                            branch.open.push(choice);
-                            if alternatives > 1 {
-                                branch.nondeterministic = true;
+                            let (a, b) = (matching[i], matching[j]);
+                            if self.are_distinct(a, b) {
+                                rule_dep.extend(self.distinct_dep(a, b));
+                            } else {
+                                pairs.push((a, b));
                             }
-                            let mut d = rule_dep.clone();
-                            d.insert(choice);
-                            branch.ctx = d;
-                            branch.merge_nodes(matching[i], matching[j]);
-                            branch.ctx = branch.all_open();
-                            if branch.expand(depth + 1) {
-                                *self = branch;
-                                return true;
-                            }
-                            // Carry the budget flag back: a branch that ran out
-                            // of room does not license "all merges clash".
-                            self.budget.exhausted |= branch.budget.exhausted;
-                            if self.budget.stopped_by.is_none() {
-                                self.budget.stopped_by = branch.budget.stopped_by;
-                            }
-                            // Backjump, as for a disjunction: a clash that does
-                            // not depend on this merge recurs under every other.
-                            if !branch.fail_dep.contains(&choice) {
-                                self.fail_dep = branch.fail_dep;
-                                return false;
-                            }
-                            failed.extend(branch.fail_dep.iter().copied().filter(|&c| c != choice));
                         }
+                    }
+                    // More than `n` pairwise-distinct neighbours carrying the
+                    // filler is a clash: no merge can bring them under the bound.
+                    // When no pair is mergeable at all, `matching` itself is
+                    // such a set.
+                    if pairs.is_empty() || self.distinct_subset(&matching).len() as u32 > n {
+                        self.trace.record(&format!(
+                            "Clash: node {nid} has more than {n} pairwise-distinct {role}-neighbours \
+                             with the filler"
+                        ));
+                        self.fail_dep = rule_dep;
+                        return false;
+                    }
+                    let choice = self.next_choice;
+                    self.next_choice += 1;
+                    let alternatives = pairs.len();
+                    let mut failed = rule_dep.clone();
+                    for (a, b) in pairs {
+                        let mut branch = self.clone();
+                        branch.open.push(choice);
+                        if alternatives > 1 {
+                            branch.nondeterministic = true;
+                        }
+                        let mut d = rule_dep.clone();
+                        d.insert(choice);
+                        branch.ctx = d;
+                        branch.merge_nodes(a, b);
+                        branch.ctx = branch.all_open();
+                        if branch.expand(depth + 1) {
+                            *self = branch;
+                            return true;
+                        }
+                        // Carry the budget flag back: a branch that ran out
+                        // of room does not license "all merges clash".
+                        self.budget.exhausted |= branch.budget.exhausted;
+                        if self.budget.stopped_by.is_none() {
+                            self.budget.stopped_by = branch.budget.stopped_by;
+                        }
+                        // Backjump, as for a disjunction: a clash that does
+                        // not depend on this merge recurs under every other.
+                        if !branch.fail_dep.contains(&choice) {
+                            self.fail_dep = branch.fail_dep;
+                            return false;
+                        }
+                        failed.extend(branch.fail_dep.iter().copied().filter(|&c| c != choice));
                     }
                     self.fail_dep = failed;
                     return false; // All merges lead to clash
