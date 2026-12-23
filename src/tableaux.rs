@@ -825,6 +825,22 @@ impl OwlParser {
             let Some(raw) = self.try_parse_complex(&subject) else {
                 continue;
             };
+            // A named operand is a class, as the OWL API reads it, whether or
+            // not it is declared. It used to be counted as no class at all, so
+            // with `:Mortal owl:complementOf :Immortal` and nothing declaring
+            // `:Immortal`, `:leo a :Immortal` was dropped from the individual's
+            // types and `:leo a :Mortal , :Immortal` was found consistent.
+            let mut operands: Vec<String> = self.index.objects(&subject, OWL_COMPLEMENT);
+            for list in [OWL_UNION, OWL_INTERSECTION] {
+                if let Some(head) = self.index.object(&subject, list) {
+                    operands.extend(self.index.walk_list(&head));
+                }
+            }
+            for operand in operands {
+                if operand.starts_with('<') && operand != OWL_THING && operand != OWL_NOTHING {
+                    named_classes.insert(self.interner.intern(&operand));
+                }
+            }
             let body = raw.to_nnf();
             let id = self.interner.intern(&subject);
             named_classes.insert(id);

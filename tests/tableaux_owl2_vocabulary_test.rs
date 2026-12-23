@@ -92,3 +92,48 @@ fn control_nothing_as_a_superclass() {
     assert_eq!(v["unsatisfiable_classes"], serde_json::json!(["<http://example.org/A>"]), "{v}");
     assert_eq!(v["complete"], true, "{v}");
 }
+
+// ── a named operand of a class constructor ──────────────────────────────
+
+/// `:Mortal owl:complementOf :Immortal` and `:leo a :Mortal , :Immortal`, the
+/// repository's `tests/fixtures/clash-coverage/cls-com.ttl`. The OWL API reads
+/// the first as `Mortal ≡ ¬Immortal`, and so did this parser, but `:Immortal`
+/// is declared nowhere, so it was not a class and `:leo`'s type `:Immortal`
+/// was dropped. HermiT: inconsistent.
+#[test]
+fn an_undeclared_complement_operand_is_a_class() {
+    assert_consistent(
+        r#"
+        ex:Mortal owl:complementOf ex:Immortal .
+        ex:leo a ex:Mortal , ex:Immortal .
+        "#,
+        false,
+    );
+}
+
+/// The same for a member of a named union: `:x a :B` with `:B` declared
+/// nowhere but in `:A owl:unionOf ( :B :C )`, and `:A` disjoint with `:E`.
+/// HermiT: inconsistent.
+#[test]
+fn an_undeclared_union_member_is_a_class() {
+    assert_consistent(
+        r#"
+        ex:A owl:unionOf ( ex:B ex:C ) .
+        ex:A owl:disjointWith ex:E .
+        ex:x a ex:B , ex:E .
+        "#,
+        false,
+    );
+}
+
+/// Control: `:leo` in `:Mortal` only. HermiT: consistent.
+#[test]
+fn control_an_individual_on_one_side_of_a_complement() {
+    assert_consistent(
+        r#"
+        ex:Mortal owl:complementOf ex:Immortal .
+        ex:leo a ex:Mortal .
+        "#,
+        true,
+    );
+}
