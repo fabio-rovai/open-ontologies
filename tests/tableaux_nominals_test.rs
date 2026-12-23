@@ -391,6 +391,37 @@ fn a_punned_iri_s_class_and_individual_stay_two_entities() {
     assert_eq!(unsat(&v), set(&["X"]));
 }
 
+/// The inferred types of individual `name` in a run's ABox section.
+fn inferred_types(v: &serde_json::Value, name: &str) -> BTreeSet<String> {
+    v["abox"]["inferred"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["individual"].as_str().map(local).as_deref() == Some(name))
+        .flat_map(|row| row["inferred_types"].as_array().unwrap().iter().map(|t| local(t.as_str().unwrap())))
+        .collect()
+}
+
+const PUNNED_FILLER: &str = r#"
+:r a owl:ObjectProperty .
+:X a owl:Class , owl:NamedIndividual .
+:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :X ] .
+:a a owl:NamedIndividual ; :r :X .
+"#;
+
+/// HermiT: `a : C` is not entailed (the ontology stays consistent with `a`
+/// typed `¬C`). `:X` names a class and an individual, and `C` is `∃r.X` over
+/// the class. Realization compared the edge's object, the individual `X`,
+/// with the filler, the class `X`, by id, and inferred `a : C` from the
+/// shared IRI alone.
+#[test]
+fn a_punned_iri_s_individual_is_not_taken_for_its_class() {
+    let v = owl_dl(PUNNED_FILLER);
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
+    assert!(!inferred_types(&v, "a").contains("C"), "{}", v["abox"]);
+}
+
 const HAS_VALUE_TYPE: &str = r#"
 :r a owl:ObjectProperty . :B a owl:Class . :E a owl:Class . :a a owl:NamedIndividual , :B .
 :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:hasValue :a ] .

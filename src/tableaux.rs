@@ -5578,14 +5578,20 @@ impl DlReasoner {
                         if !self.role_matches(r, *role) {
                             return false;
                         }
-                        // nominal: the filler names the object itself
+                        // nominal: the filler is the object's own nominal atom
                         // class filler: the object is typed by it, by a named
                         // type or by a named conjunct of an anonymous one.
                         // `has_type` holds for a set when it holds for one
                         // member, so the two sources are checked separately and
                         // the object's type set is never copied per edge.
-                        o == target
-                            || self.nominal_individual.get(&target) == Some(&o)
+                        //
+                        // The object is never compared with the filler itself.
+                        // A filler atom is a class, and under punning a class
+                        // and an individual share an IRI: with `:a :r :X`, the
+                        // class `X` matched the individual `X`, and `a` was
+                        // inferred into `∃r.X` though nothing puts the
+                        // individual `X` in the class `X`.
+                        self.nominal_individual.get(&target) == Some(&o)
                             || self
                                 .individual_types
                                 .get(&o)
