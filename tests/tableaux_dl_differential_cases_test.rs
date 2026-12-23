@@ -597,3 +597,97 @@ fn webont_description_logic_901() {
         "#,
     );
 }
+
+/// `shiq-1-1189`:
+///
+/// ```text
+/// InverseObjectProperties(g:r0 g:r1)
+/// SymmetricObjectProperty(g:r0)
+/// ObjectPropertyDomain(g:r1 ObjectMaxCardinality(0 g:r0))
+/// SubClassOf(g:C2 ObjectSomeValuesFrom(g:r1 g:C0))
+/// SubClassOf(g:C1 g:C2)
+/// ```
+///
+/// HermiT: `g:C1` unsatisfiable, because `r1 = r0⁻` and `r0` symmetric make `r1 = r0`,
+/// so the `r1` successor of `C2` is an `r0` successor, and the domain of `r1` puts `C2`
+/// in `≤0 r0`. `C1 ⊑ C2` takes `C1` with it. The rule that was missing: every inverse a
+/// role is declared to have is the same role, a symmetric role included.
+#[test]
+fn shiq_1_1189() {
+    assert_unsatisfiable(
+        r#"
+        <http://oo-dl-differential.invalid/gen/ontology> a owl:Ontology .
+        g:C0 a owl:Class .
+        g:C1 a owl:Class .
+        g:C2 a owl:Class .
+        g:r0 a owl:ObjectProperty .
+        g:r1 a owl:ObjectProperty .
+        g:r0 owl:inverseOf g:r1 .
+        g:r0 a owl:SymmetricProperty .
+        g:r1 rdfs:domain [ a owl:Restriction ; owl:onProperty g:r0 ; owl:maxCardinality "0"^^xsd:nonNegativeInteger ] .
+        g:C2 rdfs:subClassOf [ a owl:Restriction ; owl:onProperty g:r1 ; owl:someValuesFrom g:C0 ] .
+        g:C1 rdfs:subClassOf g:C2 .
+        "#,
+        "C1",
+    );
+}
+
+/// `shiq-1-1608`:
+///
+/// ```text
+/// InverseObjectProperties(g:r1 g:r0)
+/// SymmetricObjectProperty(g:r1)
+/// SubClassOf(g:C1 ObjectSomeValuesFrom(g:r1 ObjectAllValuesFrom(g:r1 g:C0)))
+/// ```
+///
+/// HermiT: `g:C1 ⊑ g:C0`, because `r1` is symmetric, so the `r1` successor of a `C1`
+/// element has that element as an `r1` successor, and its `∀r1.C0` puts the element in
+/// `C0`. Declaring `r1 owl:inverseOf r0` used to replace the symmetry, so the edge back
+/// was never made. The rule that was missing: every inverse a role is declared to have
+/// is the same role, a symmetric role included.
+#[test]
+fn shiq_1_1608() {
+    assert_subsumed(
+        r#"
+        <http://oo-dl-differential.invalid/gen/ontology> a owl:Ontology .
+        g:C0 a owl:Class .
+        g:C1 a owl:Class .
+        g:r0 a owl:ObjectProperty .
+        g:r1 a owl:ObjectProperty .
+        g:r1 owl:inverseOf g:r0 .
+        g:r1 a owl:SymmetricProperty .
+        g:C1 rdfs:subClassOf [ a owl:Restriction ; owl:onProperty g:r1 ; owl:someValuesFrom [ a owl:Restriction ; owl:onProperty g:r1 ; owl:allValuesFrom g:C0 ] ] .
+        "#,
+        "C1",
+        "C0",
+    );
+}
+
+/// `owl2-1-1343`:
+///
+/// ```text
+/// InverseObjectProperties(g:r1 g:r0)
+/// SymmetricObjectProperty(g:r0)
+/// SubClassOf(g:C2 ObjectSomeValuesFrom(g:r0 ObjectAllValuesFrom(g:r0 g:C0)))
+/// ```
+///
+/// HermiT: `g:C2 ⊑ g:C0`, because the same shape as `shiq-1-1608`, with the symmetry
+/// declared on the other role of the pair. The rule that was missing: every inverse a
+/// role is declared to have is the same role, a symmetric role included.
+#[test]
+fn owl2_1_1343() {
+    assert_subsumed(
+        r#"
+        <http://oo-dl-differential.invalid/gen/ontology> a owl:Ontology .
+        g:C0 a owl:Class .
+        g:C2 a owl:Class .
+        g:r0 a owl:ObjectProperty .
+        g:r1 a owl:ObjectProperty .
+        g:r1 owl:inverseOf g:r0 .
+        g:r0 a owl:SymmetricProperty .
+        g:C2 rdfs:subClassOf [ a owl:Restriction ; owl:onProperty g:r0 ; owl:someValuesFrom [ a owl:Restriction ; owl:onProperty g:r0 ; owl:allValuesFrom g:C0 ] ] .
+        "#,
+        "C2",
+        "C0",
+    );
+}

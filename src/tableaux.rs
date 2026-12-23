@@ -517,9 +517,13 @@ impl OwlParser {
             .filter(|(_, types)| types.iter().any(|t| t == OWL_SYMMETRIC))
             .map(|(s, _)| s.clone())
             .collect();
+        // Every inverse a role is declared to have, itself included when it is
+        // symmetric. `inverse_roles` keeps one per role; this keeps them all.
+        let mut declared_inverses: HashMap<u32, BTreeSet<u32>> = HashMap::new();
         for s in sym_subjects {
             let id = self.interner.intern(&s);
             inverse_roles.insert(id, id); // symmetric = own inverse
+            declared_inverses.entry(id).or_default().insert(id);
         }
 
         // Collect functional properties
@@ -564,6 +568,13 @@ impl OwlParser {
             let b = self.role_of(&b_str);
             inverse_roles.insert(a, b);
             inverse_roles.insert(b, a);
+            declared_inverses.entry(a).or_default().insert(b);
+            declared_inverses.entry(b).or_default().insert(a);
+        }
+        // An inverse `role_of` minted above for `[ owl:inverseOf r ]` is an
+        // inverse too, and the loop below may overwrite it.
+        for (&a, &b) in &self.inverse {
+            declared_inverses.entry(a).or_default().insert(b);
         }
         // `role_of` consults `self.inverse`, so the declared pairs go in first.
         for (&a, &b) in &inverse_roles {
@@ -627,6 +638,22 @@ impl OwlParser {
             }
         }
         inverse_roles.extend(self.inverse.iter().map(|(&a, &b)| (a, b)));
+        // A role has one inverse in every model, so two roles declared inverse
+        // to the same role are the same role, and a symmetric role is the same
+        // role as any inverse it is declared to have. `inverse_roles` keeps one
+        // inverse per role, so the others were dropped: with `r1 owl:inverseOf
+        // r0` and `r0` symmetric, `r0` lost its symmetry, and an `r0` edge never
+        // carried a `∀r0` back to where it started. Each further inverse is now
+        // made equivalent to the one kept, which is what the semantics says.
+        for (role, invs) in &declared_inverses {
+            let kept = inverse_roles.get(role).copied().unwrap_or(*role);
+            for &other in invs {
+                if other != kept {
+                    sub_to_super.entry(other).or_default().insert(kept);
+                    sub_to_super.entry(kept).or_default().insert(other);
+                }
+            }
+        }
 
         // Close the role hierarchy under inverses: `r ⊑ s` entails `r⁻ ⊑ s⁻`.
         //
@@ -652,11 +679,11 @@ impl OwlParser {
         // and no chance of divergence.
         //
         // The map holds ONE inverse per role, so an ontology declaring two
-        // different inverses for the same property keeps only the last and the
-        // involution does not hold there. That under-closes: some entailed
-        // `r⁻ ⊑ s⁻` is missed. It never OVER-closes, because every pair added
-        // here is entailed by the pair it came from whatever else the map says,
-        // so the failure mode is a missed constraint and never a fabricated one.
+        // different inverses for the same property keeps only the last, and the
+        // involution does not hold there. The others were made equivalent to
+        // the one kept, just above, so no entailed inclusion is lost through
+        // them. Nothing is OVER-closed, because every pair added here is
+        // entailed by the pair it came from whatever else the map says.
         // `onto_defects` reports that ontology shape as `inverse_not_mutual`.
         //
         // Transitivity is deliberately left to the existing downstream closure:

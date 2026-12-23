@@ -26,6 +26,12 @@
 //!   on the survivor, or a `∀` through that edge never reaches the merged
 //!   element.
 //!
+//! One more came from reading the role axioms rather than from a rule: a role
+//! has one inverse in every model, so every inverse a role is declared to have,
+//! itself included when it is symmetric, is the same role. The parser kept one
+//! inverse per role and dropped the others, a symmetric role's symmetry among
+//! them.
+//!
 //! The pairwise blocking case pins the blocking condition SHIQ needs once inverse
 //! roles and number restrictions occur together. The answer was right before
 //! these fixes, but only because, without the ∀+ rule, the two nodes it must
@@ -738,5 +744,144 @@ fn control_no_merge_no_loop() {
         ex:a ex:T ex:b .
         "#,
         true,
+    );
+}
+
+// ── one inverse per role ───────────────────────────────────────────────────
+
+/// `Sym(r)`, `s owl:inverseOf r`, `X ⊑ C ⊓ ∃r.∀r.¬C`. The `r` successor has
+/// X as an `r` successor by symmetry, so it puts `¬C` on X. The declared
+/// inverse used to replace the symmetry in the one-inverse-per-role map, so
+/// the edge back was never made. HermiT: X unsatisfiable.
+#[test]
+fn a_symmetric_role_stays_symmetric_beside_a_declared_inverse() {
+    assert_only_x_unsatisfiable(
+        r#"
+        ex:r a owl:ObjectProperty, owl:SymmetricProperty .
+        ex:s a owl:ObjectProperty ; owl:inverseOf ex:r .
+        ex:C a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf ex:C ,
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom
+            [ a owl:Restriction ; owl:onProperty ex:r ;
+              owl:allValuesFrom [ a owl:Class ; owl:complementOf ex:C ] ] ] .
+        "#,
+    );
+}
+
+/// The same with the inverse declared from the symmetric role's side,
+/// `r owl:inverseOf s`, and the `∀` on the other role: `s` is `r⁻`, which is
+/// `r`. HermiT: X unsatisfiable.
+#[test]
+fn a_symmetric_role_is_the_same_role_as_its_declared_inverse() {
+    assert_only_x_unsatisfiable(
+        r#"
+        ex:r a owl:ObjectProperty, owl:SymmetricProperty ; owl:inverseOf ex:s .
+        ex:s a owl:ObjectProperty .
+        ex:C a owl:Class .
+        ex:X a owl:Class ;
+          rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:C ] ,
+            [ a owl:Restriction ; owl:onProperty ex:s ;
+              owl:allValuesFrom [ a owl:Class ; owl:complementOf ex:C ] ] .
+        "#,
+    );
+}
+
+/// `X` and `Y` unsatisfiable and nothing else, with the run complete.
+fn assert_only_x_and_y_unsatisfiable(body: &str) {
+    let v = owl_dl(body);
+    let got = unsatisfiable(&v);
+    assert_eq!(
+        got,
+        vec!["<http://example.org/X>".to_string(), "<http://example.org/Y>".to_string()],
+        "HermiT: X and Y unsatisfiable and nothing else; engine: unsatisfiable {got:?} with \
+         complete: {}",
+        v["complete"]
+    );
+    assert_complete(&v);
+}
+
+/// `s owl:inverseOf r` and `t owl:inverseOf r`: `s` and `t` are both `r⁻`, so
+/// they are one role, and neither `X ⊑ ∃s.C ⊓ ∀t.¬C` nor `Y ⊑ ∃t.C ⊓ ∀s.¬C`
+/// has a model. Both directions are asked, since each needs one of `s ⊑ t` and
+/// `t ⊑ s`. HermiT: X and Y unsatisfiable.
+#[test]
+fn two_roles_declared_inverse_to_one_role_are_the_same_role() {
+    assert_only_x_and_y_unsatisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:s a owl:ObjectProperty ; owl:inverseOf ex:r .
+        ex:t a owl:ObjectProperty ; owl:inverseOf ex:r .
+        ex:C a owl:Class .
+        ex:X a owl:Class ;
+          rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:s ; owl:someValuesFrom ex:C ] ,
+            [ a owl:Restriction ; owl:onProperty ex:t ;
+              owl:allValuesFrom [ a owl:Class ; owl:complementOf ex:C ] ] .
+        ex:Y a owl:Class ;
+          rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:t ; owl:someValuesFrom ex:C ] ,
+            [ a owl:Restriction ; owl:onProperty ex:s ;
+              owl:allValuesFrom [ a owl:Class ; owl:complementOf ex:C ] ] .
+        "#,
+    );
+}
+
+/// `a owl:inverseOf [ owl:inverseOf r ]`: `a` is `(r⁻)⁻`, which is `r`. The
+/// parser names `r⁻` for the blank node, and the pair `a`, `r⁻` then took the
+/// place of the pair `r`, `r⁻`, so `a` and `r` were never one role. HermiT: X
+/// and Y unsatisfiable.
+#[test]
+fn a_role_declared_inverse_to_an_inverse_is_the_role_itself() {
+    assert_only_x_and_y_unsatisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:a a owl:ObjectProperty ; owl:inverseOf [ owl:inverseOf ex:r ] .
+        ex:C a owl:Class .
+        ex:X a owl:Class ;
+          rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:a ; owl:someValuesFrom ex:C ] ,
+            [ a owl:Restriction ; owl:onProperty ex:r ;
+              owl:allValuesFrom [ a owl:Class ; owl:complementOf ex:C ] ] .
+        ex:Y a owl:Class ;
+          rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:C ] ,
+            [ a owl:Restriction ; owl:onProperty ex:a ;
+              owl:allValuesFrom [ a owl:Class ; owl:complementOf ex:C ] ] .
+        "#,
+    );
+}
+
+/// Control: an inverse pair with no symmetry declared. `X ⊑ C ⊓ ∃r.∀r.¬C` has
+/// a model in which the `r` successor has no `r` successor of its own, so the
+/// fix must not make every role with an inverse symmetric. HermiT: every class
+/// satisfiable.
+#[test]
+fn control_a_declared_inverse_alone_does_not_make_a_role_symmetric() {
+    assert_all_satisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:s a owl:ObjectProperty ; owl:inverseOf ex:r .
+        ex:C a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf ex:C ,
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom
+            [ a owl:Restriction ; owl:onProperty ex:r ;
+              owl:allValuesFrom [ a owl:Class ; owl:complementOf ex:C ] ] ] .
+        "#,
+    );
+}
+
+/// Control: `s` and `t` each the inverse of a different role. They are not
+/// one role, and `X ⊑ ∃s.C ⊓ ∀t.¬C` is satisfiable. HermiT: every class
+/// satisfiable.
+#[test]
+fn control_inverses_of_two_different_roles_stay_apart() {
+    assert_all_satisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:q a owl:ObjectProperty .
+        ex:s a owl:ObjectProperty ; owl:inverseOf ex:r .
+        ex:t a owl:ObjectProperty ; owl:inverseOf ex:q .
+        ex:C a owl:Class .
+        ex:X a owl:Class ;
+          rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:s ; owl:someValuesFrom ex:C ] ,
+            [ a owl:Restriction ; owl:onProperty ex:t ;
+              owl:allValuesFrom [ a owl:Class ; owl:complementOf ex:C ] ] .
+        "#,
     );
 }
