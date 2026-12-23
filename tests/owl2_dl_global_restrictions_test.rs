@@ -50,7 +50,8 @@ const PREFIXES: &str = r#"
 
 fn store(body: &str) -> Arc<GraphStore> {
     let g = Arc::new(GraphStore::new());
-    g.load_turtle(&format!("{PREFIXES}{body}"), None).expect("the case must parse");
+    g.load_turtle(&format!("{PREFIXES}{body}"), None)
+        .expect("the case must parse");
     g
 }
 
@@ -77,7 +78,13 @@ fn found(r: &Report) -> BTreeSet<(Kind, Vec<String>)> {
             let ents = v
                 .entities
                 .iter()
-                .map(|e| if e.starts_with("_:") { "_:".to_string() } else { e.clone() })
+                .map(|e| {
+                    if e.starts_with("_:") {
+                        "_:".to_string()
+                    } else {
+                        e.clone()
+                    }
+                })
                 .collect();
             (v.kind, ents)
         })
@@ -93,7 +100,11 @@ fn assert_violations(body: &str, expected: &[(Kind, Vec<String>)]) {
         got,
         want,
         "violations differ from the ones named; the report was:\n{}",
-        r.violations.iter().map(|v| format!("  {} {:?}: {}", v.kind.id(), v.entities, v.detail)).collect::<Vec<_>>().join("\n")
+        r.violations
+            .iter()
+            .map(|v| format!("  {} {:?}: {}", v.kind.id(), v.entities, v.detail))
+            .collect::<Vec<_>>()
+            .join("\n")
     );
     assert!(!r.in_owl2_dl());
 }
@@ -104,7 +115,11 @@ fn assert_in_dl(body: &str) {
     assert!(
         r.in_owl2_dl(),
         "the control is inside OWL 2 DL, but the report says:\n{}",
-        r.violations.iter().map(|v| format!("  {} {:?}: {}", v.kind.id(), v.entities, v.detail)).collect::<Vec<_>>().join("\n")
+        r.violations
+            .iter()
+            .map(|v| format!("  {} {:?}: {}", v.kind.id(), v.entities, v.detail))
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }
 
@@ -212,29 +227,50 @@ const SIMPLE_ROLE_AXIOMS_ON_SIMPLE_PROPERTIES: &str = r#"
 
 #[test]
 fn a_number_restriction_on_a_transitive_property_is_outside_owl2_dl() {
-    assert_violations(CARDINALITY_ON_TRANSITIVE, &[(Kind::SimpleRoles, vec![t("r")])]);
+    assert_violations(
+        CARDINALITY_ON_TRANSITIVE,
+        &[(Kind::SimpleRoles, vec![t("r")])],
+    );
     assert_in_dl(CARDINALITY_ON_PLAIN);
 }
 
 #[test]
 fn a_property_is_not_simple_when_a_sub_property_is_transitive() {
-    assert_violations(CARDINALITY_ON_SUPER_OF_TRANSITIVE, &[(Kind::SimpleRoles, vec![t("s")])]);
+    assert_violations(
+        CARDINALITY_ON_SUPER_OF_TRANSITIVE,
+        &[(Kind::SimpleRoles, vec![t("s")])],
+    );
     assert_in_dl(CARDINALITY_ON_SUB_OF_TRANSITIVE);
 }
 
 #[test]
 fn simplicity_is_judged_through_inverses_and_chains() {
-    assert_violations(INVERSE_FUNCTIONAL_ON_INVERSE_OF_TRANSITIVE, &[(Kind::SimpleRoles, vec![t("r")])]);
-    assert_violations(FUNCTIONAL_ON_CHAIN_SUPER, &[(Kind::SimpleRoles, vec![t("r")])]);
+    assert_violations(
+        INVERSE_FUNCTIONAL_ON_INVERSE_OF_TRANSITIVE,
+        &[(Kind::SimpleRoles, vec![t("r")])],
+    );
+    assert_violations(
+        FUNCTIONAL_ON_CHAIN_SUPER,
+        &[(Kind::SimpleRoles, vec![t("r")])],
+    );
     assert_in_dl(FUNCTIONAL_ON_CHAIN_MEMBER);
 }
 
 #[test]
 fn every_axiom_that_needs_a_simple_property_is_checked() {
     assert_violations(HAS_SELF_ON_TRANSITIVE, &[(Kind::SimpleRoles, vec![t("r")])]);
-    assert_violations(IRREFLEXIVE_ON_TRANSITIVE, &[(Kind::SimpleRoles, vec![t("r")])]);
-    assert_violations(ASYMMETRIC_ON_TRANSITIVE_VIA_INVERSE, &[(Kind::SimpleRoles, vec![t("r")])]);
-    assert_violations(DISJOINT_WITH_TRANSITIVE, &[(Kind::SimpleRoles, vec![t("r")])]);
+    assert_violations(
+        IRREFLEXIVE_ON_TRANSITIVE,
+        &[(Kind::SimpleRoles, vec![t("r")])],
+    );
+    assert_violations(
+        ASYMMETRIC_ON_TRANSITIVE_VIA_INVERSE,
+        &[(Kind::SimpleRoles, vec![t("r")])],
+    );
+    assert_violations(
+        DISJOINT_WITH_TRANSITIVE,
+        &[(Kind::SimpleRoles, vec![t("r")])],
+    );
     assert_in_dl(SIMPLE_ROLE_AXIOMS_ON_SIMPLE_PROPERTIES);
 }
 
@@ -293,7 +329,10 @@ fn a_property_hierarchy_with_no_regular_order_is_outside_owl2_dl() {
     );
     let r = report(MUTUAL_CHAINS);
     assert!(
-        !r.violations.is_empty() && r.violations.iter().all(|v| v.kind == Kind::PropertyHierarchy),
+        !r.violations.is_empty()
+            && r.violations
+                .iter()
+                .all(|v| v.kind == Kind::PropertyHierarchy),
         "{:?}",
         r.violations
     );
@@ -350,21 +389,28 @@ _:a1 :hasChild :Stewie .
 
 #[test]
 fn anonymous_individuals_are_kept_out_of_the_places_section_11_2_forbids() {
-    assert_violations(ANONYMOUS_IN_SAME_AS, &[(Kind::AnonymousIndividuals, vec!["_:".into()])]);
-    assert_violations(ANONYMOUS_IN_HAS_VALUE, &[(Kind::AnonymousIndividuals, vec!["_:".into()])]);
+    assert_violations(
+        ANONYMOUS_IN_SAME_AS,
+        &[(Kind::AnonymousIndividuals, vec!["_:".into()])],
+    );
+    assert_violations(
+        ANONYMOUS_IN_HAS_VALUE,
+        &[(Kind::AnonymousIndividuals, vec!["_:".into()])],
+    );
 }
 
 #[test]
 fn anonymous_individuals_must_form_a_forest_with_one_assertion_per_pair() {
     assert_violations(
         ANONYMOUS_CYCLE,
-        &[(Kind::AnonymousIndividuals, vec!["_:".into(), "_:".into(), "_:".into()])],
+        &[(
+            Kind::AnonymousIndividuals,
+            vec!["_:".into(), "_:".into(), "_:".into()],
+        )],
     );
     assert_violations(
         ANONYMOUS_PAIR_TWICE,
-        &[
-            (Kind::AnonymousIndividuals, vec!["_:".into(), "_:".into()]),
-        ],
+        &[(Kind::AnonymousIndividuals, vec!["_:".into(), "_:".into()])],
     );
     assert_in_dl(ANONYMOUS_TREE);
 }
@@ -443,17 +489,29 @@ const DATATYPES_IN_THE_MAP_AND_DEFINED: &str = r#"
 fn every_datatype_is_in_the_map_or_defined_and_definitions_are_acyclic() {
     assert_violations(
         DATATYPE_NOT_IN_THE_MAP,
-        &[(Kind::Datatypes, vec!["<http://www.w3.org/2001/XMLSchema#date>".into()])],
+        &[(
+            Kind::Datatypes,
+            vec!["<http://www.w3.org/2001/XMLSchema#date>".into()],
+        )],
     );
-    assert_violations(DATATYPE_DECLARED_NOT_DEFINED, &[(Kind::Datatypes, vec![t("dt")])]);
+    assert_violations(
+        DATATYPE_DECLARED_NOT_DEFINED,
+        &[(Kind::Datatypes, vec![t("dt")])],
+    );
     let r = report(DATATYPE_DEFINITION_CYCLE);
     assert!(
         !r.violations.is_empty() && r.violations.iter().all(|v| v.kind == Kind::Datatypes),
         "{:?}",
         r.violations
     );
-    assert!(r.violations.iter().any(|v| v.owl_api == Some("CycleInDatatypeDefinition")));
-    assert_violations(DEFINED_DATATYPE_IN_A_LITERAL, &[(Kind::Datatypes, vec![t("age")])]);
+    assert!(r
+        .violations
+        .iter()
+        .any(|v| v.owl_api == Some("CycleInDatatypeDefinition")));
+    assert_violations(
+        DEFINED_DATATYPE_IN_A_LITERAL,
+        &[(Kind::Datatypes, vec![t("age")])],
+    );
     assert_in_dl(DATATYPES_IN_THE_MAP_AND_DEFINED);
 }
 
@@ -499,16 +557,25 @@ const CLASS_AND_INDIVIDUAL: &str = r#"
 #[test]
 fn every_entity_used_is_declared_as_what_it_is_used_as() {
     assert_violations(UNDECLARED_CLASS, &[(Kind::Undeclared, vec![t("C")])]);
-    assert_violations(UNDECLARED_OBJECT_PROPERTY, &[(Kind::Undeclared, vec![t("p")])]);
+    assert_violations(
+        UNDECLARED_OBJECT_PROPERTY,
+        &[(Kind::Undeclared, vec![t("p")])],
+    );
     assert_in_dl(DECLARED);
 }
 
 #[test]
 fn no_iri_is_two_kinds_of_property_or_a_class_and_a_datatype() {
-    assert_violations(OBJECT_AND_DATA_PROPERTY, &[(Kind::TypingConflict, vec![t("p")])]);
+    assert_violations(
+        OBJECT_AND_DATA_PROPERTY,
+        &[(Kind::TypingConflict, vec![t("p")])],
+    );
     assert_violations(
         CLASS_AND_DATATYPE,
-        &[(Kind::TypingConflict, vec![t("C")]), (Kind::Datatypes, vec![t("C")])],
+        &[
+            (Kind::TypingConflict, vec![t("C")]),
+            (Kind::Datatypes, vec![t("C")]),
+        ],
     );
     assert_in_dl(CLASS_AND_INDIVIDUAL);
 }
@@ -550,13 +617,22 @@ const BUILT_IN_VOCABULARY: &str = r#"
 fn reserved_iris_are_used_only_as_the_vocabulary_they_are() {
     assert_violations(
         RESERVED_AS_OBJECT_PROPERTY,
-        &[(Kind::ReservedVocabulary, vec!["<http://www.w3.org/2000/01/rdf-schema#member>".into()])],
+        &[(
+            Kind::ReservedVocabulary,
+            vec!["<http://www.w3.org/2000/01/rdf-schema#member>".into()],
+        )],
     );
     assert_violations(
         RESERVED_AS_CLASS,
-        &[(Kind::ReservedVocabulary, vec!["<http://www.w3.org/2000/01/rdf-schema#Resource>".into()])],
+        &[(
+            Kind::ReservedVocabulary,
+            vec!["<http://www.w3.org/2000/01/rdf-schema#Resource>".into()],
+        )],
     );
-    assert_violations(MISSPELT_RESERVED_PREDICATE, &[(Kind::ReservedVocabulary, vec![owl("subPropertyOf")])]);
+    assert_violations(
+        MISSPELT_RESERVED_PREDICATE,
+        &[(Kind::ReservedVocabulary, vec![owl("subPropertyOf")])],
+    );
     assert_in_dl(BUILT_IN_VOCABULARY);
 }
 
@@ -643,12 +719,18 @@ const WELL_FORMED_EXPRESSIONS: &str = r#"
 #[test]
 fn a_graph_the_reverse_mapping_cannot_read_is_outside_owl2_dl() {
     for (name, body) in [
-        ("restriction on two properties", RESTRICTION_ON_TWO_PROPERTIES),
+        (
+            "restriction on two properties",
+            RESTRICTION_ON_TWO_PROPERTIES,
+        ),
         ("unterminated list", UNTERMINATED_LIST),
         ("intersection of one class", INTERSECTION_OF_ONE),
         ("cardinality that is not a number", CARDINALITY_NOT_A_NUMBER),
         ("restriction with no rdf:type", UNTYPED_RESTRICTION),
-        ("data property restricted to an IRI", DATA_HAS_VALUE_ON_AN_IRI),
+        (
+            "data property restricted to an IRI",
+            DATA_HAS_VALUE_ON_AN_IRI,
+        ),
     ] {
         let r = report(body);
         assert!(
@@ -656,12 +738,18 @@ fn a_graph_the_reverse_mapping_cannot_read_is_outside_owl2_dl() {
             "{name}: expected one mapping defect, got {:?}",
             r.violations
         );
-        assert_eq!(r.violations[0].kind.section(), "OWL 2 Mapping to RDF Graphs §3", "{name}");
+        assert_eq!(
+            r.violations[0].kind.section(),
+            "OWL 2 Mapping to RDF Graphs §3",
+            "{name}"
+        );
     }
     assert_in_dl(WELL_FORMED_EXPRESSIONS);
     assert_in_dl(UNTYPED_UNION);
     assert!(
-        owl2_dl::NOT_CHECKED.iter().any(|n| n.contains("read as if it had it")),
+        owl2_dl::NOT_CHECKED
+            .iter()
+            .any(|n| n.contains("read as if it had it")),
         "an untyped Boolean expression read as typed is named as a limit"
     );
 }
@@ -686,14 +774,24 @@ fn an_ontology_inside_owl2_dl_gets_the_answer_it_always_got_plus_the_verdict() {
     assert_eq!(v["violation_count"], 0);
     assert_eq!(v["violations"], serde_json::json!([]));
     assert_eq!(v["only_missing_declarations"], false);
-    assert!(v["not_checked"].as_array().is_some_and(|a| !a.is_empty()), "the limits are printed beside the verdict");
+    assert!(
+        v["not_checked"].as_array().is_some_and(|a| !a.is_empty()),
+        "the limits are printed beside the verdict"
+    );
 }
 
 #[test]
 fn an_ontology_outside_owl2_dl_does_not_get_an_owl2_dl_answer() {
     let r = owl_dl(CARDINALITY_ON_TRANSITIVE);
-    assert_eq!(r["complete"], false, "the tableau is no decision procedure for this graph");
-    assert_eq!(r["consistent"], serde_json::Value::Null, "a consistent: true is withheld");
+    assert_eq!(
+        r["complete"], false,
+        "the tableau is no decision procedure for this graph"
+    );
+    assert_eq!(
+        r["consistent"],
+        serde_json::Value::Null,
+        "a consistent: true is withheld"
+    );
     let v = &r["owl2_dl"];
     assert_eq!(v["in_owl2_dl"], false);
     assert_eq!(v["answer_holds_for"], "only_the_fragment_the_tableau_read");
@@ -702,11 +800,20 @@ fn an_ontology_outside_owl2_dl_does_not_get_an_owl2_dl_answer() {
     let x = &v["violations"][0];
     assert_eq!(x["kind"], "restriction_on_simple_roles");
     assert_eq!(x["restriction"], "Restriction on Simple Roles");
-    assert_eq!(x["section"], "OWL 2 Structural Specification §11.2 (simple: §11.1)");
+    assert_eq!(
+        x["section"],
+        "OWL 2 Structural Specification §11.2 (simple: §11.1)"
+    );
     assert_eq!(x["construct"], "ObjectMaxCardinality");
     assert_eq!(x["entities"], serde_json::json!([t("r")]));
-    assert_eq!(x["owl_api"], "UseOfNonSimplePropertyInCardinalityRestriction");
-    assert!(v["means"].as_str().unwrap().contains("NOT an OWL 2 DL answer"));
+    assert_eq!(
+        x["owl_api"],
+        "UseOfNonSimplePropertyInCardinalityRestriction"
+    );
+    assert!(v["means"]
+        .as_str()
+        .unwrap()
+        .contains("NOT an OWL 2 DL answer"));
 }
 
 const RDF_TYPE: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
@@ -721,8 +828,15 @@ fn inferred(v: &serde_json::Value) -> BTreeSet<String> {
         .iter()
         .map(|d| {
             let triple = d["triple"].as_str().expect("triple");
-            assert!(d["because"].as_str().is_some_and(|b| !b.is_empty()), "{triple} says what it is read from");
-            triple.split(' ').map(|t| if t.starts_with("_:") { "_:" } else { t }).collect::<Vec<_>>().join(" ")
+            assert!(
+                d["because"].as_str().is_some_and(|b| !b.is_empty()),
+                "{triple} says what it is read from"
+            );
+            triple
+                .split(' ')
+                .map(|t| if t.starts_with("_:") { "_:" } else { t })
+                .collect::<Vec<_>>()
+                .join(" ")
         })
         .collect()
 }
@@ -774,16 +888,28 @@ fn a_missing_declaration_is_read_from_use_and_the_answer_is_kept() {
     assert_eq!(declared["owl2_dl"]["in_owl2_dl"], true);
 
     let undeclared = owl_dl(UNDECLARED_PROPERTY_IN_AN_ASSERTION);
-    assert_eq!(undeclared["consistent"], false, "read with :p an object property, the clash is found");
+    assert_eq!(
+        undeclared["consistent"], false,
+        "read with :p an object property, the clash is found"
+    );
     assert_eq!(undeclared["complete"], declared["complete"]);
     let v = &undeclared["owl2_dl"];
-    assert_eq!(v["in_owl2_dl"], false, "the graph as given is still outside OWL 2 DL");
-    assert_eq!(v["answer_holds_for"], "this_ontology_with_inferred_declarations");
+    assert_eq!(
+        v["in_owl2_dl"], false,
+        "the graph as given is still outside OWL 2 DL"
+    );
+    assert_eq!(
+        v["answer_holds_for"],
+        "this_ontology_with_inferred_declarations"
+    );
     assert_eq!(v["only_missing_declarations"], true);
     assert_eq!(v["violations"][0]["entities"], serde_json::json!([t("p")]));
     assert_eq!(
         inferred(v),
-        BTreeSet::from([typing(&t("p"), "ObjectProperty"), typing(&t("a"), "NamedIndividual")])
+        BTreeSet::from([
+            typing(&t("p"), "ObjectProperty"),
+            typing(&t("a"), "NamedIndividual")
+        ])
     );
     assert_eq!(v["not_inferred"], serde_json::json!([]));
     assert!(v["means"].as_str().unwrap().contains("not in the store"));
@@ -791,8 +917,14 @@ fn a_missing_declaration_is_read_from_use_and_the_answer_is_kept() {
     let r = owl_dl(KIND_FIXED_THROUGH_A_SUPER_PROPERTY);
     assert_eq!(r["consistent"], false);
     let v = &r["owl2_dl"];
-    assert_eq!(v["answer_holds_for"], "this_ontology_with_inferred_declarations");
-    assert!(inferred(v).contains(&typing(&t("s"), "ObjectProperty")), "{v}");
+    assert_eq!(
+        v["answer_holds_for"],
+        "this_ontology_with_inferred_declarations"
+    );
+    assert!(
+        inferred(v).contains(&typing(&t("s"), "ObjectProperty")),
+        "{v}"
+    );
 }
 
 /// Without its rdf:type the tableau reads the restriction as a named class,
@@ -819,11 +951,20 @@ const TYPED_RESTRICTION_WITH_A_CLASH: &str = r#"
 fn an_untyped_restriction_is_read_as_a_restriction_and_the_answer_is_kept() {
     assert_eq!(owl_dl(TYPED_RESTRICTION_WITH_A_CLASH)["consistent"], false);
     let r = owl_dl(UNTYPED_RESTRICTION_WITH_A_CLASH);
-    assert_eq!(r["consistent"], false, "read as a restriction, the clash is found");
+    assert_eq!(
+        r["consistent"], false,
+        "read as a restriction, the clash is found"
+    );
     let v = &r["owl2_dl"];
     assert_eq!(v["violations"][0]["kind"], "mapping_to_rdf_graphs");
-    assert_eq!(v["violations"][0]["construct"], owl2_dl::UNTYPED_RESTRICTION);
-    assert_eq!(v["answer_holds_for"], "this_ontology_with_inferred_declarations");
+    assert_eq!(
+        v["violations"][0]["construct"],
+        owl2_dl::UNTYPED_RESTRICTION
+    );
+    assert_eq!(
+        v["answer_holds_for"],
+        "this_ontology_with_inferred_declarations"
+    );
     assert_eq!(inferred(v), BTreeSet::from([typing("_:", "Restriction")]));
 }
 
@@ -847,21 +988,47 @@ const PROPERTY_WITH_ONLY_A_DOMAIN: &str = r#"
 #[test]
 fn an_entity_whose_use_gives_two_kinds_or_none_gets_no_reading() {
     for (name, body, entity, reason) in [
-        ("two kinds", PROPERTY_WITH_AN_IRI_AND_A_LITERAL_OBJECT, t("q"), "both an object property and a data property"),
-        ("no kind", PROPERTY_WITH_ONLY_A_DOMAIN, t("r"), "does not say which kind of property"),
+        (
+            "two kinds",
+            PROPERTY_WITH_AN_IRI_AND_A_LITERAL_OBJECT,
+            t("q"),
+            "both an object property and a data property",
+        ),
+        (
+            "no kind",
+            PROPERTY_WITH_ONLY_A_DOMAIN,
+            t("r"),
+            "does not say which kind of property",
+        ),
     ] {
         let r = owl_dl(body);
-        assert_eq!(r["consistent"], serde_json::Value::Null, "{name}: the answer is withheld");
+        assert_eq!(
+            r["consistent"],
+            serde_json::Value::Null,
+            "{name}: the answer is withheld"
+        );
         assert_eq!(r["complete"], false, "{name}");
         let v = &r["owl2_dl"];
-        assert_eq!(v["answer_holds_for"], "only_the_fragment_the_tableau_read", "{name}");
+        assert_eq!(
+            v["answer_holds_for"], "only_the_fragment_the_tableau_read",
+            "{name}"
+        );
         assert_eq!(v["inferred_declarations"], serde_json::json!([]), "{name}");
-        let why: Vec<&str> = v["not_inferred"].as_array().unwrap().iter().filter_map(|w| w.as_str()).collect();
+        let why: Vec<&str> = v["not_inferred"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|w| w.as_str())
+            .collect();
         assert!(
-            why.iter().any(|w| w.contains(entity.as_str()) && w.contains(reason)),
+            why.iter()
+                .any(|w| w.contains(entity.as_str()) && w.contains(reason)),
             "{name}: not_inferred names {entity} and says why: {why:?}"
         );
-        assert!(v["means"].as_str().unwrap().contains("not_inferred"), "{name}");
+        assert!(
+            v["means"].as_str().unwrap().contains("not_inferred"),
+            "{name}"
+        );
     }
 }
 
@@ -880,28 +1047,50 @@ const SUBSUMPTION_ONLY_WITH_THE_TYPE: &str = r#"
 fn owl_dl_on(g: &Arc<GraphStore>, materialize: bool) -> serde_json::Value {
     open_ontologies::runtime::set_tableaux_test_timeout_ms(0);
     open_ontologies::runtime::set_classify_timeout_ms(0);
-    serde_json::from_str(&Reasoner::run(g, "owl-dl", materialize).expect("owl-dl run")).expect("JSON")
+    serde_json::from_str(&Reasoner::run(g, "owl-dl", materialize).expect("owl-dl run"))
+        .expect("JSON")
 }
 
 #[test]
 fn the_inferred_declarations_never_reach_the_store() {
-    for body in [UNDECLARED_PROPERTY_IN_AN_ASSERTION, UNTYPED_RESTRICTION_WITH_A_CLASH, SUBSUMPTION_ONLY_WITH_THE_TYPE] {
+    for body in [
+        UNDECLARED_PROPERTY_IN_AN_ASSERTION,
+        UNTYPED_RESTRICTION_WITH_A_CLASH,
+        SUBSUMPTION_ONLY_WITH_THE_TYPE,
+    ] {
         for materialize in [false, true] {
             let g = store(body);
-            let before: BTreeSet<(String, String, String)> = g.all_triples().unwrap().into_iter().collect();
+            let before: BTreeSet<(String, String, String)> =
+                g.all_triples().unwrap().into_iter().collect();
             let count = g.triple_count();
             let r = owl_dl_on(&g, materialize);
             let v = &r["owl2_dl"];
-            assert_eq!(v["answer_holds_for"], "this_ontology_with_inferred_declarations", "{body}");
-            let after: BTreeSet<(String, String, String)> = g.all_triples().unwrap().into_iter().collect();
-            assert!(after.is_superset(&before), "{body}: the run removed triples");
+            assert_eq!(
+                v["answer_holds_for"], "this_ontology_with_inferred_declarations",
+                "{body}"
+            );
+            let after: BTreeSet<(String, String, String)> =
+                g.all_triples().unwrap().into_iter().collect();
+            assert!(
+                after.is_superset(&before),
+                "{body}: the run removed triples"
+            );
             for (s, p, o) in after.difference(&before) {
-                assert!(materialize && p == RDFS_SUBCLASS, "{body}: the run wrote {s} {p} {o}");
+                assert!(
+                    materialize && p == RDFS_SUBCLASS,
+                    "{body}: the run wrote {s} {p} {o}"
+                );
             }
-            let typing_after: BTreeSet<String> =
-                after.iter().filter(|(_, p, _)| p == RDF_TYPE).map(|(s, p, o)| format!("{s} {p} {o} .")).collect();
+            let typing_after: BTreeSet<String> = after
+                .iter()
+                .filter(|(_, p, _)| p == RDF_TYPE)
+                .map(|(s, p, o)| format!("{s} {p} {o} ."))
+                .collect();
             for d in v["inferred_declarations"].as_array().unwrap() {
-                assert!(!typing_after.contains(d["triple"].as_str().unwrap()), "{body}: {d} is in the store");
+                assert!(
+                    !typing_after.contains(d["triple"].as_str().unwrap()),
+                    "{body}: {d} is in the store"
+                );
             }
             assert_eq!(r["initial_triples"], count, "{body}");
             assert_eq!(r["final_triples"], g.triple_count(), "{body}");
@@ -917,15 +1106,33 @@ fn the_inferred_declarations_never_reach_the_store() {
 fn a_materialising_run_writes_only_what_the_graph_as_given_entails() {
     let g = store(SUBSUMPTION_ONLY_WITH_THE_TYPE);
     let r = owl_dl_on(&g, true);
-    let reported = r["classification"]
-        .as_array()
+    let reported = r["classification"].as_array().unwrap().iter().any(|row| {
+        row["class"] == t("A")
+            && row["superclasses"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!(t("D")))
+    });
+    assert!(
+        reported,
+        "the answer, read with the type, has :A under :D: {}",
+        r["classification"]
+    );
+    let written = g
+        .all_triples()
         .unwrap()
-        .iter()
-        .any(|row| row["class"] == t("A") && row["superclasses"].as_array().unwrap().contains(&serde_json::json!(t("D"))));
-    assert!(reported, "the answer, read with the type, has :A under :D: {}", r["classification"]);
-    let written = g.all_triples().unwrap().contains(&(t("A"), RDFS_SUBCLASS.to_string(), t("D")));
-    assert!(!written, "the subsumption exists only because of the inferred type, so it is not written");
-    assert!(r["owl2_dl"]["materialised"]["held_back"].as_u64().is_some_and(|n| n >= 1), "{}", r["owl2_dl"]);
+        .contains(&(t("A"), RDFS_SUBCLASS.to_string(), t("D")));
+    assert!(
+        !written,
+        "the subsumption exists only because of the inferred type, so it is not written"
+    );
+    assert!(
+        r["owl2_dl"]["materialised"]["held_back"]
+            .as_u64()
+            .is_some_and(|n| n >= 1),
+        "{}",
+        r["owl2_dl"]
+    );
     assert_eq!(r["inferred_count"], r["owl2_dl"]["materialised"]["written"]);
 }
 
@@ -1021,7 +1228,11 @@ fn shipped_rdf() -> Vec<String> {
 #[test]
 fn every_shipped_rdf_file_gets_the_owl_api_verdict_or_a_named_reason() {
     let files = shipped_rdf();
-    assert!(files.len() >= 300, "expected the whole corpus, found {} files", files.len());
+    assert!(
+        files.len() >= 300,
+        "expected the whole corpus, found {} files",
+        files.len()
+    );
     let mut in_dl: Vec<String> = Vec::new();
     let mut out_of_dl = 0usize;
     let mut unreadable = 0usize;
@@ -1029,7 +1240,10 @@ fn every_shipped_rdf_file_gets_the_owl_api_verdict_or_a_named_reason() {
     let mut mismatches: Vec<String> = Vec::new();
     for rel in &files {
         let store = GraphStore::new();
-        if store.load_file(&repo().join(rel).display().to_string()).is_err() {
+        if store
+            .load_file(&repo().join(rel).display().to_string())
+            .is_err()
+        {
             unreadable += 1;
             continue;
         }
@@ -1041,7 +1255,10 @@ fn every_shipped_rdf_file_gets_the_owl_api_verdict_or_a_named_reason() {
             read.extend(extra.iter().map(|d| d.triple()));
             let again = owl2_dl::check_triples(&read);
             if !again.in_owl2_dl() {
-                mismatches.push(format!("{rel}: the reading with inferred declarations is outside OWL 2 DL: {:?}", again.violations));
+                mismatches.push(format!(
+                    "{rel}: the reading with inferred declarations is outside OWL 2 DL: {:?}",
+                    again.violations
+                ));
             }
         }
         let api_in = OWL_API_IN_OWL2_DL.contains(&rel.as_str());
@@ -1054,18 +1271,31 @@ fn every_shipped_rdf_file_gets_the_owl_api_verdict_or_a_named_reason() {
         match (r.in_owl2_dl(), api_in, deliberate) {
             (true, true, None) | (false, false, None) => {}
             (false, true, Some((_, kind, entity, _))) => {
-                if !r.violations.iter().any(|v| v.kind == *kind && v.entities.iter().any(|e| e == entity)) {
-                    mismatches.push(format!("{rel}: the named violation is gone: {:?}", r.violations));
+                if !r
+                    .violations
+                    .iter()
+                    .any(|v| v.kind == *kind && v.entities.iter().any(|e| e == entity))
+                {
+                    mismatches.push(format!(
+                        "{rel}: the named violation is gone: {:?}",
+                        r.violations
+                    ));
                 }
                 if r.violations.iter().any(|v| v.kind != *kind) {
-                    mismatches.push(format!("{rel}: violations beyond the named one: {:?}", r.violations));
+                    mismatches.push(format!(
+                        "{rel}: violations beyond the named one: {:?}",
+                        r.violations
+                    ));
                 }
             }
             (mine, api, _) => mismatches.push(format!(
                 "{rel}: this check says {}, the OWL API {}{}",
                 if mine { "in OWL 2 DL" } else { "outside" },
                 if api { "in OWL 2 DL" } else { "outside" },
-                r.violations.first().map(|v| format!(" (first violation: {})", v.detail)).unwrap_or_default()
+                r.violations
+                    .first()
+                    .map(|v| format!(" (first violation: {})", v.detail))
+                    .unwrap_or_default()
             )),
         }
     }
@@ -1084,7 +1314,13 @@ fn every_shipped_rdf_file_gets_the_owl_api_verdict_or_a_named_reason() {
          OWL API verdict: run benchmark/reasoner/Owl2DlProfileCheck.java on it.\n{}",
         mismatches.join("\n")
     );
-    assert!(in_dl.len() >= 20, "the corpus has OWL 2 DL ontologies in it: {in_dl:?}");
+    assert!(
+        in_dl.len() >= 20,
+        "the corpus has OWL 2 DL ontologies in it: {in_dl:?}"
+    );
     // 177 of the 253 files that lack only declarations when this was written.
-    assert!(with_reading >= 150, "most files that lack only declarations get a reading: {with_reading}");
+    assert!(
+        with_reading >= 150,
+        "most files that lack only declarations get a reading: {with_reading}"
+    );
 }

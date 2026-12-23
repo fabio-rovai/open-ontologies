@@ -792,7 +792,10 @@ fn assert_only_x_and_y_unsatisfiable(body: &str) {
     let got = unsatisfiable(&v);
     assert_eq!(
         got,
-        vec!["<http://example.org/X>".to_string(), "<http://example.org/Y>".to_string()],
+        vec![
+            "<http://example.org/X>".to_string(),
+            "<http://example.org/Y>".to_string()
+        ],
         "HermiT: X and Y unsatisfiable and nothing else; engine: unsatisfiable {got:?} with \
          complete: {}",
         v["complete"]

@@ -119,7 +119,11 @@ fn store(body: &str) -> Arc<GraphStore> {
 /// Run `work` on its own thread and give up after `limit`. A run that does
 /// not stop is the failure being tested for, so the test must not wait for
 /// it; the thread is left behind and ends with the test process.
-fn within<T: Send + 'static>(limit: Duration, what: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
+fn within<T: Send + 'static>(
+    limit: Duration,
+    what: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> T {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(work());
@@ -146,7 +150,10 @@ fn abox_check_under_a_step_budget(body: &'static str, what: &str) {
     });
     open_ontologies::runtime::set_tableaux_max_steps(0);
     let (undecided, stopped_by, steps) = result;
-    assert!(undecided, "{what}: the check should be cut short by the step budget");
+    assert!(
+        undecided,
+        "{what}: the check should be cut short by the step budget"
+    );
     assert_eq!(stopped_by, Some("steps"), "{what}");
     assert_eq!(
         steps, BUDGET as u64,
@@ -176,7 +183,10 @@ fn owl_dl_under_a_step_budget(body: &str, what: &str) {
     });
     open_ontologies::runtime::set_tableaux_max_steps(0);
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(v["complete"], false, "{what} was cut short and must say so: {v}");
+    assert_eq!(
+        v["complete"], false,
+        "{what} was cut short and must say so: {v}"
+    );
     assert!(
         !v["budget_exhausted_in"].as_array().unwrap().is_empty(),
         "{what} should name the phases its budget stopped: {v}"
@@ -207,9 +217,11 @@ fn owl2_1_1945_is_inconsistent() {
     open_ontologies::runtime::set_tableaux_test_timeout_ms(0);
     open_ontologies::runtime::set_classify_timeout_ms(0);
     let graph = store(OWL2_1_1945);
-    let out = within(Duration::from_secs(60), "the owl-dl run of owl2-1-1945", move || {
-        Reasoner::run(&graph, "owl-dl", false).unwrap()
-    });
+    let out = within(
+        Duration::from_secs(60),
+        "the owl-dl run of owl2-1-1945",
+        move || Reasoner::run(&graph, "owl-dl", false).unwrap(),
+    );
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!(v["consistent"], false, "{v}");
     assert_eq!(v["complete"], true, "{v}");
