@@ -19,19 +19,24 @@
 //! The tests use the step budget, which stops a run at the same place on
 //! every machine. Under a budget of `N` steps a tableau has to stop at step
 //! `N`: the ABox check of `owl2-1-1121` reports exactly `N`, and the whole
-//! `owl-dl` run of each ontology has to come back. Without the fix each of
-//! the three tests was still running after 60 s, which is where `within`
-//! gives up on it.
+//! `owl-dl` run has to come back. Without the fix the ABox check takes 311
+//! steps under a budget of 300. Before a ≤ merge deleted the subtree of the
+//! node it removes, the unwinding was far longer, and both tests were still
+//! running after 60 s, which is where `within` gives up on them.
 //!
-//! `owl2-1-1945` uses `owl:topObjectProperty`, which the engine read as an
-//! ordinary role when these runs were measured. It is the universal property
-//! now, so every tableau runs with the individuals, and their clash ends each
-//! one at once. The budget test runs the ontology as it was read then, with
-//! an ordinary role `g:u` in its place, and a test of its own pins the answer.
+//! `owl2-1-1945` no longer reaches its budget. It uses `owl:topObjectProperty`,
+//! which the engine read as an ordinary role when these runs were measured;
+//! it is the universal property now, so every tableau runs with the
+//! individuals, and their clash ends each one at once. Read with an ordinary
+//! role `g:u` in its place, as it was then, it ran to its budget until a
+//! merge deleted the subtree of the node it removes (see
+//! `tableaux_prune_test.rs`), and now it is answered too. Two tests pin those
+//! answers.
 //!
 //! What HermiT says, for the record: `owl2-1-1121` is consistent, and
-//! `owl2-1-1945` is not, with the universal property or with `g:u`. Only the
-//! last of these is asserted, since the other runs are cut short by design.
+//! `owl2-1-1945` is not, with the universal property or with `g:u`. The
+//! answers on `owl2-1-1945` are asserted; the run on `owl2-1-1121` is cut
+//! short by design.
 
 use open_ontologies::graph::GraphStore;
 use open_ontologies::reason::Reasoner;
@@ -198,31 +203,36 @@ fn owl2_1_1121_comes_back_under_a_step_budget() {
     owl_dl_under_a_step_budget(OWL2_1_1121, "the owl-dl run of owl2-1-1121");
 }
 
-/// Here the ABox check finds its clash inside the budget; it is the
-/// consistency, satisfiability and subsumption tableaux that used to go on
-/// unwinding for minutes.
-#[test]
-fn owl2_1_1945_with_an_ordinary_role_comes_back_under_a_step_budget() {
-    let body = OWL2_1_1945.replace("owl:topObjectProperty", "g:u");
-    owl_dl_under_a_step_budget(&body, "the owl-dl run of owl2-1-1945 with g:u");
+/// The whole `owl-dl` run of `body` with no budget, which has to come back
+/// within 60 s with HermiT's answer: inconsistent.
+fn owl_dl_inconsistent(body: &str, what: &str) {
+    let _guard = lock();
+    open_ontologies::runtime::set_tableaux_test_timeout_ms(0);
+    open_ontologies::runtime::set_classify_timeout_ms(0);
+    let graph = store(body);
+    let out = within(Duration::from_secs(60), what, move || {
+        Reasoner::run(&graph, "owl-dl", false).unwrap()
+    });
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["consistent"], false, "{what}: {v}");
+    assert_eq!(v["complete"], true, "{what}: {v}");
 }
 
-/// `owl2-1-1945` as generated, with no budget. `r1` is the inverse of `r0`
-/// and inverse functional, so `r0` is functional, and `a0` has at least two
+/// `owl2-1-1945` as generated. `r1` is the inverse of `r0` and inverse
+/// functional, so `r0` is functional, and `a0` has at least two
 /// `r0`-successors. The universal property puts the individuals in every
 /// test, so each finds that clash at once. HermiT: inconsistent.
 #[test]
 fn owl2_1_1945_is_inconsistent() {
-    let _guard = lock();
-    open_ontologies::runtime::set_tableaux_test_timeout_ms(0);
-    open_ontologies::runtime::set_classify_timeout_ms(0);
-    let graph = store(OWL2_1_1945);
-    let out = within(
-        Duration::from_secs(60),
-        "the owl-dl run of owl2-1-1945",
-        move || Reasoner::run(&graph, "owl-dl", false).unwrap(),
-    );
-    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(v["consistent"], false, "{v}");
-    assert_eq!(v["complete"], true, "{v}");
+    owl_dl_inconsistent(OWL2_1_1945, "the owl-dl run of owl2-1-1945");
+}
+
+/// The same with an ordinary role `g:u` for the universal property. The
+/// ABox check finds the clash, and the consistency, satisfiability and
+/// subsumption tableaux, which used to go on unwinding for minutes, now
+/// finish. HermiT: inconsistent.
+#[test]
+fn owl2_1_1945_with_an_ordinary_role_is_inconsistent() {
+    let body = OWL2_1_1945.replace("owl:topObjectProperty", "g:u");
+    owl_dl_inconsistent(&body, "the owl-dl run of owl2-1-1945 with g:u");
 }

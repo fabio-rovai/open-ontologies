@@ -2939,6 +2939,15 @@ impl Tableau {
             }
         }
 
+        // 0. Prune. The generated nodes below the removed one go, with their
+        // labels, edges, inequalities and blocking, as in the ≤-rule of
+        // Horrocks, Sattler and Tobies for SHIQ (Prune(y), CADE 2000). Its
+        // labels go over to the survivor, which grows what they still ask
+        // for. Kept, the subtree hung from the survivor: merged into a root,
+        // a successor left its own successor as the root's new neighbour,
+        // which the same bound merged in turn, and so on to the depth cap.
+        let pruned = self.prune_below(remove_id, keep_id);
+
         // 1. Merge labels
         let mut remove_labels: Vec<Concept> = self.nodes[&remove_id].labels.iter().cloned().collect();
         remove_labels.sort_unstable();
@@ -3038,6 +3047,62 @@ impl Tableau {
 
         // 6. Clear processed set for keep_id so rules are re-applied
         self.nodes.get_mut(&keep_id).unwrap().processed.clear();
+
+        // 7. After a prune, blocking as it now stands. A node blocked by a
+        // deleted node, or under one, would keep its mark through the next
+        // pass, which skips it, and stay unexpanded if that pass changes
+        // nothing.
+        if pruned {
+            self.update_blocking();
+        }
+    }
+
+    /// Delete every generated node below `top`, the nodes whose chain of
+    /// parents reaches it. An individual has no parent, so none is ever
+    /// deleted. An edge from a node that stays to a deleted one goes too, and
+    /// that node's rules run again, since an `∃` or `≥` it met through the
+    /// deleted node is unmet now. Nothing is deleted if `keep` is among them:
+    /// a parent is made before its children and the ≤-rule keeps the older
+    /// node, so that does not happen. Whether anything was deleted.
+    fn prune_below(&mut self, top: u32, keep: u32) -> bool {
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (&id, node) in &self.nodes {
+            if let Some(p) = node.parent {
+                children.entry(p).or_default().push(id);
+            }
+        }
+        let mut pruned: HashSet<u32> = HashSet::new();
+        let mut stack: Vec<u32> = children.get(&top).cloned().unwrap_or_default();
+        while let Some(id) = stack.pop() {
+            if pruned.insert(id) {
+                stack.extend(children.get(&id).into_iter().flatten().copied());
+            }
+        }
+        debug_assert!(!pruned.contains(&keep), "a ≤ merge kept a node below the one it removed");
+        if pruned.is_empty() || pruned.contains(&keep) {
+            return false;
+        }
+        let mut gone: Vec<u32> = pruned.iter().copied().collect();
+        gone.sort_unstable();
+        self.trace.record(&format!("prune: removing the nodes {gone:?} below node {top}"));
+        for id in &gone {
+            self.nodes.remove(id);
+            self.member_of.remove(id);
+        }
+        for node in self.nodes.values_mut() {
+            let mut lost = false;
+            for targets in node.edges.values_mut() {
+                let before = targets.len();
+                targets.retain(|t| !pruned.contains(t));
+                lost |= targets.len() != before;
+            }
+            if lost {
+                node.edges.retain(|_, targets| !targets.is_empty());
+                node.edge_deps.retain(|(_, t), _| !pruned.contains(t));
+                node.processed.clear();
+            }
+        }
+        true
     }
 
     /// Main expansion with backtracking for disjunctions and MaxCard merging.
