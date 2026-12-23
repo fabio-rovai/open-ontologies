@@ -95,6 +95,7 @@ pub mod ofn;
 /// with every triple that maps back to no axiom reported by name (issue #322).
 pub mod ofn_writer;
 pub mod ontology;
+pub mod owl2_dl;
 pub mod ossie;
 pub mod plan;
 pub mod plan_classical;

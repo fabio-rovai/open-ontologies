@@ -408,7 +408,7 @@ impl Planner {
                 ),
             };
         }
-        let unmodelled = DlReasoner::unmodelled_constructs(graph);
+        let unmodelled = reasoner.constructs_not_modelled(graph);
         if !unmodelled.is_empty() {
             let names: Vec<String> =
                 unmodelled.iter().map(|(k, n)| format!("{k} ({n})")).collect();

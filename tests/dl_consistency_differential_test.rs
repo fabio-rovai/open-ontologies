@@ -55,7 +55,8 @@ fn consistent_cases() -> Vec<(&'static str, &'static str)> {
                                  ex:A rdfs:subClassOf ex:B . ex:B rdfs:subClassOf ex:C ."),
         ("disjoint classes with no shared member", "ex:A a owl:Class . ex:B a owl:Class . \
                                  ex:A owl:disjointWith ex:B . ex:x a ex:A ."),
-        ("a domain and a range", "ex:p a owl:ObjectProperty . ex:p rdfs:domain ex:A . \
+        ("a domain and a range", "ex:A a owl:Class . ex:B a owl:Class . \
+                                 ex:p a owl:ObjectProperty . ex:p rdfs:domain ex:A . \
                                  ex:p rdfs:range ex:B . ex:x ex:p ex:y ."),
     ]
 }

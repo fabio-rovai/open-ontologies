@@ -16,6 +16,12 @@ fn read(p: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{p}: {e}"))
 }
 
+/// The `##` sections of a skill file. Each holds one workflow at most, so the
+/// check named in one does not stand in for another.
+fn sections(text: &str) -> impl Iterator<Item = &str> {
+    text.split("\n## ").skip(1)
+}
+
 /// `onto_reason` as a whole name, so `onto_reason_incremental` does not match.
 fn first_reason(text: &str) -> Option<usize> {
     text.match_indices("onto_reason")
@@ -36,7 +42,10 @@ fn every_skill_file_checks_before_it_reasons() {
     for p in ["SKILL.md", "skills/ontology-engineer.md", "skills/ontology-engineering/SKILL.md"] {
         let text = read(p);
         assert!(first_reason(&text).is_some(), "{p} no longer mentions onto_reason");
-        assert_checks_first(p, &text);
+        for section in sections(&text) {
+            let title = section.lines().next().unwrap_or_default();
+            assert_checks_first(&format!("{p}, \"{title}\""), section);
+        }
     }
 }
 

@@ -210,6 +210,86 @@ whose answer changes between runs, an engine that calls an inconsistent
 ontology consistent, and a told-only file. Each check asserts
 the driver reports the defect, and the command exits non-zero if any does not.
 
+### OWL 2 DL differential against HermiT
+
+`tools/dl_differential.py` runs the engine's `owl-dl` tableau reasoner
+(`src/tableaux.rs`) and HermiT 1.4.3.456 on the same files and asks both the
+same questions: is the ontology consistent, is each named class satisfiable,
+and what is the full named class hierarchy. It also asks whether each
+conclusion axiom follows in the W3C entailment tests. The tool reports every
+difference and does not change anything in the reasoner.
+
+The tool needs the `lib/` described under Setup: OWL API 4.5.29, HermiT
+1.4.3.456 and the OWL API runtime dependencies. `setup_jars.sh` is not enough
+to get all of the runtime dependencies (see the known gap below), so check
+`lib/` against that list first.
+
+```bash
+cargo build --locked --release
+python3 tools/dl_differential.py --selftest    # comparator only, no Java, no engine
+python3 tools/dl_differential.py --w3c /path/to/all.rdf --repo \
+    --gen-shiq 2000 --gen-owl2 2000 --seed 1 \
+    --engine target/release/open-ontologies --java-lib benchmark/reasoner/lib \
+    --work-dir /tmp/dldiff --out /tmp/dldiff/report --jobs 6
+```
+
+The driver compiles `DlOracle.java` itself and keeps one HermiT JVM per worker.
+`--limit N` caps each corpus for a quick look. `--help` describes every
+question, verdict and corpus in full.
+
+`--only` runs the named cases alone. List the case names comma-separated,
+for example `shiq-1-334` or `WebOnt-description-logic-901`. A generated case
+needs the same `--seed` and a `--gen-*` count that covers it.
+
+**Corpora.** `--w3c` takes the W3C OWL 2 test cases as one RDF file from the
+archive of the OWL Working Group test repository. The live repository at
+`owl.semanticweb.org` is gone, and `https://www.w3.org/2009/owl-test-cases`
+points to the archive. The tool picks every test with DIRECT semantics and DL
+species that is a consistency, inconsistency, positive or negative entailment
+test. There are 311 tests in this file. `--repo` takes every tracked `*.ttl`,
+`*.owl` and `*.rdf` file up to 8 MiB (`--max-bytes`). `--gen-shiq N` makes N
+seeded random ontologies over SHIQ. `--gen-owl2 N` makes N more with one OWL 2
+DL construct the reasoner does not model in each, and the report shows which
+ones it flags.
+
+```bash
+mkdir -p /tmp/w3c-owl2-tests
+curl -L -o /tmp/w3c-owl2-tests/all.rdf https://www.w3.org/2009/11/owl-test/all.rdf
+shasum -a 256 /tmp/w3c-owl2-tests/all.rdf
+# 5383f1ddf4cf2f03703a2f886f41d4e5bc375633a1cfa94a03254fd89330f8bb (3,093,215 bytes)
+```
+
+**Entailment.** The engine does not have an entailment call, so `DlOracle.java`
+translates each conclusion axiom into a consistency question. The premise
+entails the axiom if and only if the premise plus each of its reduction files is
+inconsistent. HermiT is asked the reduced question and the axiom itself, and if
+its two answers differ the run exits as not measured, because the reduction
+would then be wrong.
+
+| Verdict | Meaning | Blocking |
+| --- | --- | --- |
+| `WRONG_POSITIVE` | we said satisfiable, consistent, not subsumed or not entailed, HermiT says the opposite, and our output said `complete: true` or a committed `consistent: true` | yes |
+| `WRONG_NEGATIVE` | we said unsatisfiable, inconsistent, subsumed or entailed and HermiT disagrees | yes |
+| `UNSUPPORTED` | our answer is missing or wrong and we said `complete: false` and named the construct under `constructs_not_modelled` | no |
+| `TIMEOUT` | our `budget_exhausted_in` or undetermined classes, or HermiT's timeout or out-of-memory error | no |
+| `HERMIT_UNSUPPORTED` | HermiT reasoned with `ignoreUnsupportedDatatypes` and so over a weaker ontology, and our answer is the negative one | no |
+| `PARSE_DIFFERS` | one side could not read what the other read, or the class sets differ | no |
+
+The tool exits 0 when there is no blocking verdict and the planted controls
+come out as planted, 1 when there is a blocking verdict, and 2 when there is
+no way to measure (no engine, no jars, a failed control, or HermiT's two
+entailment answers disagree).
+
+**Minimisation.** Each wrong answer is cut down to a minimal ontology that still
+gives the same wrong answer to the same question, by delta debugging over the
+axioms. For generated ontologies the tool also shrinks class expressions. Both
+reasoners run again on every candidate. The minimised files are saved in
+`repros/`, next to `report.md` and `report.json`, in Turtle and in Functional
+Syntax. The OWL API's rewrite of a file may not always preserve the
+difference. In such cases the difference is in how the engine reads the
+original file, so the original file is kept as the repro and the report says
+it was not minimised.
+
 ### LUBM Performance
 
 Generates university ontologies at increasing scale and measures classification time:

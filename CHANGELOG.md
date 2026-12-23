@@ -6,6 +6,29 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **The `owl-dl` report says whether the ontology is inside OWL 2 DL.** A new
+  module, `src/owl2_dl.rs`, checks the graph against the OWL 2 Structural
+  Specification. It checks simple roles, the order of property chains,
+  anonymous individuals, datatypes, typing rules, reserved vocabulary, and
+  whether the RDF mapping can read each construct. Over the 339 repository
+  files that both this check and the OWL API can load, the two agree on 337
+  about whether the file is inside OWL 2 DL. Before this change, a maximum
+  cardinality on a transitive property came back consistent and complete.
+  When the only problems are missing declarations, the reasoner reads them
+  from use and still answers; `docs/reasoning.md` says how.
+- **The `owl-dl` tableau is measured against HermiT.** The script
+  `tools/dl_differential.py` compares the consistency, satisfiability,
+  subsumption and entailment answers of the `owl-dl` tableau and HermiT. The
+  inputs are the W3C OWL 2 test cases, the repository's ontologies, and
+  randomly generated SHIQ and OWL 2 ontologies. The script minimises each
+  disagreement to a small ontology. If the engine returns a wrong answer
+  without flagging it as incomplete, the tool fails. How to run it is in the
+  README in `benchmark/reasoner`.
+- **The tableau reads the top and bottom properties.** The tableau now reads
+  `owl:topObjectProperty` as the universal role, and `owl:bottomObjectProperty`
+  and `owl:bottomDataProperty` as relating nothing. An individual typed
+  `owl:Nothing` makes the ontology inconsistent. A cardinality on a non-simple
+  role is now reported as not modelled, instead of answered.
 - **The reasoner now evaluates `prp-spo2` (#504).** The OWL 2 RL rule for
   `owl:propertyChainAxiom` is now evaluated at `owl-rl` and `owl-rl-ext`.
   Before this change, the reasoner did not evaluate `prp-spo2`: from
@@ -76,6 +99,23 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **The `owl-dl` tableau no longer misses entailments HermiT proves.** The
+  `owl-dl` tableau could answer satisfiable, consistent or not subsumed where
+  HermiT proves the opposite, and it still said `complete: true`. In the W3C
+  OWL 2 test cases, the repository's ontologies and 4,000 generated
+  ontologies, there were 66 such answers. Six rules were missing or
+  incorrect. Successors made by an at-least rule were not kept distinct.
+  There was no choose rule for a qualified at-most bound. A universal
+  restriction did not follow a transitive sub-role. An at-most bound was
+  checked only once. The merge dropped the edge between the two merged nodes.
+  A declared inverse overwrote a role's symmetry. Over the same inputs the
+  engine now gives none.
+- **`onto_dl_check` and `onto_dl_explain` say whether their answer is
+  complete.** A model certificate that fails its own check now withholds
+  `complete` and names the failing axiom. When the search is stopped by the
+  step budget or the clock, the search stops immediately. Before, an ontology
+  of 18 axioms ran for 41 minutes, past the 180-second ceiling, before it was
+  killed.
 - **The `oo-cert` checker now refuses a `cls-int1` step over an empty list
   (#507).** This step was accepted in the past: from
   `C owl:intersectionOf rdf:nil` alone it gave `x rdf:type C` for any `x`.

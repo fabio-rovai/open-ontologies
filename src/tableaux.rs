@@ -58,7 +58,7 @@
 //! - **ABox Agent**: Individual consistency checking and type inference
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -108,6 +108,14 @@ const OWL_MIN_QCARD: &str = "<http://www.w3.org/2002/07/owl#minQualifiedCardinal
 const OWL_MAX_QCARD: &str = "<http://www.w3.org/2002/07/owl#maxQualifiedCardinality>";
 const OWL_ON_CLASS: &str = "<http://www.w3.org/2002/07/owl#onClass>";
 const OWL_ON_DATA_RANGE: &str = "<http://www.w3.org/2002/07/owl#onDataRange>";
+const OWL_BOTTOM_OBJECT: &str = "<http://www.w3.org/2002/07/owl#bottomObjectProperty>";
+const OWL_BOTTOM_DATA: &str = "<http://www.w3.org/2002/07/owl#bottomDataProperty>";
+const OWL_TOP_OBJECT: &str = "<http://www.w3.org/2002/07/owl#topObjectProperty>";
+
+/// The universal role and the empty roles are each their own inverse.
+fn own_inverse(iri: &str) -> bool {
+    matches!(iri, OWL_TOP_OBJECT | OWL_BOTTOM_OBJECT | OWL_BOTTOM_DATA)
+}
 
 // Tableaux safety limits live in `crate::runtime` (initialised from
 // `[reasoner] tableaux_max_depth` / `tableaux_max_nodes` in config.toml).
@@ -391,6 +399,9 @@ struct OwlParser {
     /// Every role's inverse, both directions, from `owl:inverseOf` between two
     /// IRIs and from the anonymous inverse expressions `role_of` reads.
     inverse: HashMap<u32, u32>,
+    /// Each object cardinality restriction read, by its node, with the role it
+    /// counts. Keyed by node so a restriction referred to twice counts once.
+    cardinalities: std::collections::BTreeMap<String, u32>,
 }
 
 /// The name minted for the inverse of a role that has no named inverse.
@@ -407,6 +418,7 @@ impl OwlParser {
             index: TripleIndex::new(&triples),
             interner: Interner::new(),
             inverse: HashMap::new(),
+            cardinalities: std::collections::BTreeMap::new(),
         }
     }
 
@@ -434,6 +446,10 @@ impl OwlParser {
     fn inverse_of(&mut self, r: u32) -> u32 {
         if let Some(&inv) = self.inverse.get(&r) {
             return inv;
+        }
+        if own_inverse(self.interner.resolve(r)) {
+            self.inverse.insert(r, r);
+            return r;
         }
         let name = minted_inverse_name(self.interner.resolve(r));
         let inv = self.interner.intern(&name);
@@ -513,9 +529,13 @@ impl OwlParser {
             .filter(|(_, types)| types.iter().any(|t| t == OWL_SYMMETRIC))
             .map(|(s, _)| s.clone())
             .collect();
+        // Every inverse a role is declared to have, itself included when it is
+        // symmetric. `inverse_roles` keeps one per role; this keeps them all.
+        let mut declared_inverses: HashMap<u32, BTreeSet<u32>> = HashMap::new();
         for s in sym_subjects {
             let id = self.interner.intern(&s);
             inverse_roles.insert(id, id); // symmetric = own inverse
+            declared_inverses.entry(id).or_default().insert(id);
         }
 
         // Collect functional properties
@@ -560,6 +580,13 @@ impl OwlParser {
             let b = self.role_of(&b_str);
             inverse_roles.insert(a, b);
             inverse_roles.insert(b, a);
+            declared_inverses.entry(a).or_default().insert(b);
+            declared_inverses.entry(b).or_default().insert(a);
+        }
+        // An inverse `role_of` minted above for `[ owl:inverseOf r ]` is an
+        // inverse too, and the loop below may overwrite it.
+        for (&a, &b) in &self.inverse {
+            declared_inverses.entry(a).or_default().insert(b);
         }
         // `role_of` consults `self.inverse`, so the declared pairs go in first.
         for (&a, &b) in &inverse_roles {
@@ -623,6 +650,22 @@ impl OwlParser {
             }
         }
         inverse_roles.extend(self.inverse.iter().map(|(&a, &b)| (a, b)));
+        // A role has one inverse in every model, so two roles declared inverse
+        // to the same role are the same role, and a symmetric role is the same
+        // role as any inverse it is declared to have. `inverse_roles` keeps one
+        // inverse per role, so the others were dropped: with `r1 owl:inverseOf
+        // r0` and `r0` symmetric, `r0` lost its symmetry, and an `r0` edge never
+        // carried a `∀r0` back to where it started. Each further inverse is now
+        // made equivalent to the one kept, which is what the semantics says.
+        for (role, invs) in &declared_inverses {
+            let kept = inverse_roles.get(role).copied().unwrap_or(*role);
+            for &other in invs {
+                if other != kept {
+                    sub_to_super.entry(other).or_default().insert(kept);
+                    sub_to_super.entry(kept).or_default().insert(other);
+                }
+            }
+        }
 
         // Close the role hierarchy under inverses: `r ⊑ s` entails `r⁻ ⊑ s⁻`.
         //
@@ -648,11 +691,11 @@ impl OwlParser {
         // and no chance of divergence.
         //
         // The map holds ONE inverse per role, so an ontology declaring two
-        // different inverses for the same property keeps only the last and the
-        // involution does not hold there. That under-closes: some entailed
-        // `r⁻ ⊑ s⁻` is missed. It never OVER-closes, because every pair added
-        // here is entailed by the pair it came from whatever else the map says,
-        // so the failure mode is a missed constraint and never a fabricated one.
+        // different inverses for the same property keeps only the last, and the
+        // involution does not hold there. The others were made equivalent to
+        // the one kept, just above, so no entailed inclusion is lost through
+        // them. Nothing is OVER-closed, because every pair added here is
+        // entailed by the pair it came from whatever else the map says.
         // `onto_defects` reports that ontology shape as `inverse_not_mutual`.
         //
         // Transitivity is deliberately left to the existing downstream closure:
@@ -794,6 +837,22 @@ impl OwlParser {
             let Some(raw) = self.try_parse_complex(&subject) else {
                 continue;
             };
+            // A named operand is a class, as the OWL API reads it, whether or
+            // not it is declared. It used to be counted as no class at all, so
+            // with `:Mortal owl:complementOf :Immortal` and nothing declaring
+            // `:Immortal`, `:leo a :Immortal` was dropped from the individual's
+            // types and `:leo a :Mortal , :Immortal` was found consistent.
+            let mut operands: Vec<String> = self.index.objects(&subject, OWL_COMPLEMENT);
+            for list in [OWL_UNION, OWL_INTERSECTION] {
+                if let Some(head) = self.index.object(&subject, list) {
+                    operands.extend(self.index.walk_list(&head));
+                }
+            }
+            for operand in operands {
+                if operand.starts_with('<') && operand != OWL_THING && operand != OWL_NOTHING {
+                    named_classes.insert(self.interner.intern(&operand));
+                }
+            }
             let body = raw.to_nnf();
             let id = self.interner.intern(&subject);
             named_classes.insert(id);
@@ -1001,7 +1060,11 @@ impl OwlParser {
             // An individual typed only by an anonymous class expression is still an
             // individual, and its constraint still has to be checked.
             let typed_by_anon_class = types.iter().any(|t| t.starts_with("_:"));
-            if explicit || typed_by_known_class || typed_by_anon_class {
+            // So is one typed `owl:Nothing`, which is a contradiction on its own.
+            // `owl:Nothing` is kept out of `named_classes`, so it counted as no
+            // type at all and the individual was never looked at.
+            let typed_nothing = types.iter().any(|t| t == OWL_NOTHING);
+            if explicit || typed_by_known_class || typed_by_anon_class || typed_nothing {
                 individual_subjects.push(subject.clone());
             }
         }
@@ -1051,8 +1114,13 @@ impl OwlParser {
             {
                 continue;
             }
+            // An assertion on an empty property is one too, declared or not:
+            // it is what makes the ontology inconsistent.
             let asserts_a_role = pairs.iter().any(|(p, _)| {
-                p != RDF_TYPE && object_properties.contains(&self.interner.intern(p))
+                p != RDF_TYPE
+                    && (object_properties.contains(&self.interner.intern(p))
+                        || p == OWL_BOTTOM_OBJECT
+                        || p == OWL_BOTTOM_DATA)
             });
             if asserts_a_role {
                 untyped_role_subjects.push(subject.clone());
@@ -1071,6 +1139,12 @@ impl OwlParser {
                     // named class, so this is disjoint from the branch below.
                     let concept = self.parse_class_expr(t).to_nnf();
                     individual_anon_types.entry(ind_id).or_default().push(concept);
+                    continue;
+                }
+                // `owl:Nothing` is not a named class, so the test below dropped
+                // it. It is `⊥` on the individual's node, which is a clash.
+                if t == OWL_NOTHING {
+                    individual_anon_types.entry(ind_id).or_default().push(Concept::Bottom);
                     continue;
                 }
                 let t_id = self.interner.intern(t);
@@ -1130,6 +1204,7 @@ impl OwlParser {
 
         ParseResult {
             interner: self.interner,
+            cardinality_roles: self.cardinalities.into_values().collect(),
             axioms,
             role_domains,
             role_ranges,
@@ -1266,6 +1341,7 @@ impl OwlParser {
             .object(node, OWL_MIN_QCARD)
             .or_else(|| self.index.object(node, OWL_MIN_CARD))
             && let Some(n) = parse_card_value(&val) {
+                self.cardinalities.insert(node.to_string(), prop);
                 return RawConcept::MinCard(prop, n, Box::new(filler));
             }
         // maxQualifiedCardinality / maxCardinality → ≤n R.C
@@ -1274,6 +1350,7 @@ impl OwlParser {
             .object(node, OWL_MAX_QCARD)
             .or_else(|| self.index.object(node, OWL_MAX_CARD))
             && let Some(n) = parse_card_value(&val) {
+                self.cardinalities.insert(node.to_string(), prop);
                 return RawConcept::MaxCard(prop, n, Box::new(filler));
             }
         // qualifiedCardinality / cardinality → ≥n R.C ⊓ ≤n R.C
@@ -1289,6 +1366,7 @@ impl OwlParser {
             .object(node, OWL_EXACT_QCARD)
             .or_else(|| self.index.object(node, OWL_EXACT_CARD))
             && let Some(n) = parse_card_value(&val) {
+                self.cardinalities.insert(node.to_string(), prop);
                 return RawConcept::And(vec![
                     RawConcept::MinCard(prop, n, Box::new(filler.clone())),
                     RawConcept::MaxCard(prop, n, Box::new(filler)),
@@ -1313,6 +1391,10 @@ fn parse_card_value(literal: &str) -> Option<u32> {
 
 pub(crate) struct ParseResult {
     pub(crate) interner: Interner,
+    /// The role of each object cardinality restriction read, one entry per
+    /// restriction. `owl:FunctionalProperty` and `owl:InverseFunctionalProperty`
+    /// are in `functional_roles` and `inv_functional_roles` instead.
+    pub(crate) cardinality_roles: Vec<u32>,
     pub(crate) axioms: Vec<(Concept, Concept)>,
     pub(crate) named_classes: HashSet<u32>,
     pub(crate) thing_id: u32,
@@ -1419,6 +1501,10 @@ impl<'a> Absorber<'a> {
     fn inverse_of(&mut self, r: u32) -> u32 {
         if let Some(&inv) = self.inverse.get(&r) {
             return inv;
+        }
+        if own_inverse(self.interner.resolve(r)) {
+            self.inverse.insert(r, r);
+            return r;
         }
         let name = minted_inverse_name(self.interner.resolve(r));
         let inv = self.interner.intern(&name);
@@ -1607,10 +1693,16 @@ struct ProcessedTBox {
     binary_defs: HashMap<u32, Vec<(u32, Concept)>>,
     /// Disjointness pairs.
     disjoint_pairs: Vec<(Concept, Concept)>,
-    /// Transitive roles.
-    transitive_roles: HashSet<u32>,
+    /// `a` → every atom `b` with `a ⊓ b ⊑ ⊥` as an absorbed binary rule,
+    /// sorted. Two nodes carrying `a` and `b` can never be one element.
+    exclusive_atoms: HashMap<u32, Vec<u32>>,
     /// Role hierarchy: super-role → every sub-role, transitively.
     super_to_sub: HashMap<u32, HashSet<u32>>,
+    /// `r` → every transitive role `t` with `t ⊑* r`, `r` itself included
+    /// when it is transitive, sorted. This is what the ∀+ rule reads: a
+    /// `∀r.C` on a node puts `∀t.C` on each of its `t`-neighbours, because a
+    /// chain of `t` edges is a `t` edge and so an `r` edge.
+    trans_sub_roles: HashMap<u32, Vec<u32>>,
     /// Inverse role mapping (bidirectional): R → R⁻ and R⁻ → R.
     inverse_roles: HashMap<u32, u32>,
     /// Transitive closure of asserted Atom ⊑ Atom subsumption, used to decide
@@ -1622,6 +1714,39 @@ struct ProcessedTBox {
     role_domain: HashMap<u32, Vec<Concept>>,
     /// Effective rdfs:range per role, likewise. Applied to the TARGET node.
     role_range: HashMap<u32, Vec<Concept>>,
+    /// The roles no pair of elements is in: `owl:bottomObjectProperty`,
+    /// `owl:bottomDataProperty`, every sub-role of either and their inverses.
+    /// An edge on one is a contradiction, so `∃e.C` and `≥n e.C` with `n ≥ 1`
+    /// are `⊥`, and `∀e.C` and `≤n e.C` hold of everything.
+    empty_roles: HashSet<u32>,
+    /// The roles every pair of elements is in: `owl:topObjectProperty`, every
+    /// super-role of it and their inverses. `∀u.C` puts `C` on every element,
+    /// not only on the successors (see `Tableau::universals`). `∃u.C` and
+    /// `≥n u.C` are met by successors like any role's, since a successor is an
+    /// element and every element is a `u`-successor.
+    universal_roles: HashSet<u32>,
+    /// Whether an axiom uses a universal role. Then a class is satisfiable
+    /// only together with the individuals: `∃u.C ⊑ D` makes every individual a
+    /// `D` once anything is a `C`. See `DlReasoner::abox_in_every_test`.
+    universal_in_tbox: bool,
+    /// The `≤n u.C` with `n ≥ 1` on a universal role. They bound the `C`s in
+    /// the whole domain, and the ≤-rule counts a node's neighbours, so they
+    /// are applied only in part and are reported as not modelled. `≤0 u.C` is
+    /// `∀u.¬C`.
+    universal_counts: BTreeSet<Concept>,
+    /// The data values that are nodes: the literal objects of assertions on
+    /// a functional data property or one of its sub-properties, which the
+    /// functional bound has to count. Each carries its own atom, like an
+    /// individual. See `literals_made_one`.
+    literals: HashSet<u32>,
+    /// Each pair of those values a ≤-merge has made one element, on any
+    /// branch of any test. Whether two literals with different lexical forms
+    /// are one value is a question about their datatypes (`"-0.0"^^xsd:float`
+    /// is not `"0.0"^^xsd:float`, while `"01"^^xsd:integer` is
+    /// `"1"^^xsd:integer`), which the tableau does not answer, so it merges
+    /// them, records the pair and is reported as not having modelled it.
+    /// Shared, since every tableau of a reasoner reads one `ProcessedTBox`.
+    literals_made_one: Arc<Mutex<BTreeSet<(u32, u32)>>>,
 }
 
 /// Role-level axioms, grouped so `ProcessedTBox::new` keeps a workable
@@ -1691,6 +1816,11 @@ impl ProcessedTBox {
             }
         }
         let axioms: &[(Concept, Concept)] = &absorbed;
+        let bottom_roles: Vec<u32> = [OWL_BOTTOM_OBJECT, OWL_BOTTOM_DATA]
+            .iter()
+            .filter_map(|iri| interner.to_id.get(*iri).copied())
+            .collect();
+        let top_role: Option<u32> = interner.to_id.get(OWL_TOP_OBJECT).copied();
 
         let mut absorber = Absorber {
             interner,
@@ -1759,8 +1889,27 @@ impl ProcessedTBox {
             absorber.gcis.push(Concept::MaxCard(inv, 1, Box::new(Concept::Top)));
         }
 
-        let Absorber { inverse: inverse_roles, concept_defs, binary_defs, gcis, domains, .. } =
+        let Absorber { inverse: inverse_roles, concept_defs, binary_defs, mut gcis, domains, .. } =
             absorber;
+
+        // `a ⊓ b ⊑ ⊥` is absorbed as a binary rule `(a, b) → t` with `t ⊑ ⊥`,
+        // which is how every `owl:disjointWith` arrives. Read back as a map
+        // from each atom to the atoms it excludes, both directions, because a
+        // binary rule is stored under both of its conjuncts.
+        let mut exclusive_atoms: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (&a, rules) in &binary_defs {
+            for (b, d) in rules {
+                if let Concept::Atom(t) = d
+                    && concept_defs.get(t).is_some_and(|ds| ds.contains(&Concept::Bottom))
+                {
+                    exclusive_atoms.entry(a).or_default().push(*b);
+                }
+            }
+        }
+        for v in exclusive_atoms.values_mut() {
+            v.sort_unstable();
+            v.dedup();
+        }
 
         // The role hierarchy, closed under inverses (`r ⊑ s` gives `r⁻ ⊑ s⁻`)
         // and then transitively, which is what `successors` and the domain
@@ -1801,6 +1950,33 @@ impl ProcessedTBox {
             for &sup in sups {
                 super_to_sub_map.entry(sup).or_default().insert(sub);
             }
+        }
+        let mut empty_roles: HashSet<u32> = HashSet::new();
+        for &b in &bottom_roles {
+            empty_roles.insert(b);
+            empty_roles.extend(super_to_sub_map.get(&b).into_iter().flatten().copied());
+        }
+        let inverses: Vec<u32> =
+            empty_roles.iter().filter_map(|r| inverse_roles.get(r).copied()).collect();
+        empty_roles.extend(inverses);
+        let mut universal_roles: HashSet<u32> = HashSet::new();
+        if let Some(u) = top_role {
+            universal_roles.insert(u);
+            universal_roles.extend(super_of.get(&u).into_iter().flatten().copied());
+        }
+        let inverses: Vec<u32> =
+            universal_roles.iter().filter_map(|r| inverse_roles.get(r).copied()).collect();
+        universal_roles.extend(inverses);
+        let mut trans_sub_roles: HashMap<u32, Vec<u32>> = HashMap::new();
+        for &t in &transitive_roles {
+            trans_sub_roles.entry(t).or_default().push(t);
+            for &sup in super_of.get(&t).into_iter().flatten() {
+                trans_sub_roles.entry(sup).or_default().push(t);
+            }
+        }
+        for v in trans_sub_roles.values_mut() {
+            v.sort_unstable();
+            v.dedup();
         }
 
         // Transitive closure of asserted Atom ⊑ Atom subsumption. Needed because a
@@ -1864,17 +2040,88 @@ impl ProcessedTBox {
         let role_domain = fold(&all_domains);
         let role_range = fold(role_ranges);
 
+        // Every element is a source and a target of a universal role, itself
+        // included, so its domain and range hold everywhere. No edge carries
+        // one, so as role metadata they were never applied.
+        let mut universal_sorted: Vec<u32> = universal_roles.iter().copied().collect();
+        universal_sorted.sort_unstable();
+        for u in &universal_sorted {
+            for c in role_domain.get(u).into_iter().chain(role_range.get(u)).flatten() {
+                if !gcis.contains(c) {
+                    gcis.push(c.clone());
+                }
+            }
+        }
+        // A role both universal and empty, `owl:topObjectProperty ⊑
+        // owl:bottomObjectProperty` say, has no model: the domain is never empty.
+        if universal_roles.iter().any(|r| empty_roles.contains(r)) {
+            gcis.push(Concept::Bottom);
+        }
+        let mut universal_in_tbox = false;
+        let mut universal_counts: BTreeSet<Concept> = BTreeSet::new();
+        let absorbed_concepts = gcis
+            .iter()
+            .chain(concept_defs.values().flatten())
+            .chain(binary_defs.values().flatten().map(|(_, d)| d))
+            .chain(role_domain.values().flatten())
+            .chain(role_range.values().flatten());
+        for c in absorbed_concepts {
+            universal_uses(c, &universal_roles, &mut universal_in_tbox, &mut universal_counts);
+        }
+
         Self {
             concept_defs,
             gcis,
             binary_defs,
             disjoint_pairs: disjoint_pairs.to_vec(),
-            transitive_roles,
+            exclusive_atoms,
             super_to_sub: super_to_sub_map,
+            trans_sub_roles,
             inverse_roles,
             class_closure,
             role_domain,
             role_range,
+            empty_roles,
+            universal_roles,
+            universal_in_tbox,
+            universal_counts,
+            literals: HashSet::new(),
+            literals_made_one: Arc::new(Mutex::new(BTreeSet::new())),
+        }
+    }
+}
+
+/// Whether `c` uses one of the `universal` roles, setting `uses`, and every
+/// number restriction on one that `ProcessedTBox::universal_counts` describes.
+fn universal_uses(
+    c: &Concept,
+    universal: &HashSet<u32>,
+    uses: &mut bool,
+    counts: &mut BTreeSet<Concept>,
+) {
+    match c {
+        Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) => {}
+        Concept::And(cs) | Concept::Or(cs) => {
+            for x in cs {
+                universal_uses(x, universal, uses, counts);
+            }
+        }
+        Concept::Exists(r, f) | Concept::ForAll(r, f) => {
+            *uses |= universal.contains(r);
+            universal_uses(f, universal, uses, counts);
+        }
+        Concept::MinCard(r, _, f) => {
+            *uses |= universal.contains(r);
+            universal_uses(f, universal, uses, counts);
+        }
+        Concept::MaxCard(r, n, f) => {
+            if universal.contains(r) {
+                *uses = true;
+                if *n >= 1 {
+                    counts.insert(c.clone());
+                }
+            }
+            universal_uses(f, universal, uses, counts);
         }
     }
 }
@@ -2167,6 +2414,30 @@ struct Tableau {
     /// Whether any `⊔` branch or `≤` merge has been chosen on the path to
     /// the graph this tableau holds. See `ClassModel`.
     nondeterministic: bool,
+    /// The inequality relation `≠` of the SHIQ calculus, as groups: every two
+    /// members of one group stand for different elements and so may never be
+    /// merged. Indexed by group id, each entry is the choice points the
+    /// group's inequalities depend on.
+    ///
+    /// The ≥-rule is the only source. `≥n r.C` needs `n` DIFFERENT
+    /// `C`-neighbours, and successors created without this relation could be
+    /// merged back together by any `≤` bound that sees them, which left a
+    /// node with one successor under `≥2`. One group per firing rather than
+    /// one entry per pair, because `n` comes from a literal: a pair map made
+    /// `≥2000000000 r` quadratic in the node cap. `are_distinct` also reads
+    /// distinctness off labels that exclude each other; see `exclusion_dep`.
+    distinct_groups: Vec<Dep>,
+    /// Node → the groups it is in, sorted by group id, each with the choice
+    /// points of its membership beyond the group's own: empty for a node the
+    /// ≥-rule put there, the merge's for a node that inherited the place.
+    member_of: HashMap<u32, Vec<(u32, Dep)>>,
+    /// Each `∀u.C` on a universal role met on this branch, with the choice
+    /// points it depends on. `u` relates every element to every element, so
+    /// the label holds of each node there is and each node made later, and
+    /// each node then puts `C` on itself.
+    universals: Vec<(Concept, Dep)>,
+    /// The node `decide` created for the concept under test.
+    root: u32,
 }
 
 impl Tableau {
@@ -2183,7 +2454,116 @@ impl Tableau {
             next_choice: 0,
             fail_dep: Dep::new(),
             nondeterministic: false,
+            distinct_groups: Vec::new(),
+            member_of: HashMap::new(),
+            universals: Vec::new(),
+            root: 0,
         }
+    }
+
+    /// The first group (by id) that `a` and `b` are both in, with the choice
+    /// points of their inequality through it.
+    fn shared_group(&self, a: u32, b: u32) -> Option<Dep> {
+        let (ma, mb) = (self.member_of.get(&a)?, self.member_of.get(&b)?);
+        for (g, ea) in ma {
+            if let Some((_, eb)) = mb.iter().find(|(h, _)| h == g) {
+                let mut d = self.distinct_groups[*g as usize].clone();
+                d.extend(ea.iter().copied());
+                d.extend(eb.iter().copied());
+                return Some(d);
+            }
+        }
+        None
+    }
+
+    /// Whether `a` and `b` stand for different elements: `a ≠ b` was
+    /// asserted, or their labels exclude each other.
+    fn are_distinct(&self, a: u32, b: u32) -> bool {
+        self.shared_group(a, b).is_some() || !self.exclusions(a, b, |_, _| false)
+    }
+
+    /// The choice points `a ≠ b` depends on: the asserted inequality's, or
+    /// else those of the labels that exclude each other, or every open one if
+    /// neither is recorded.
+    fn distinct_dep(&self, a: u32, b: u32) -> Dep {
+        if let Some(d) = self.shared_group(a, b) {
+            return d;
+        }
+        self.exclusion_dep(a, b).unwrap_or_else(|| self.all_open())
+    }
+
+    /// Whether the labels of `a` and `b` say they are different elements,
+    /// with the choice points of every pair of labels that does.
+    ///
+    /// An atom on one and its negation on the other, or two atoms of an
+    /// absorbed `A ⊓ B ⊑ ⊥` (every `owl:disjointWith`), cannot hold of one
+    /// element, and labels only grow, so the two nodes are distinct for the
+    /// rest of the branch. Treating them as `≠` changes no answer: merging
+    /// them clashes at once. What it saves is the ≥-rule's: Pizza's toppings
+    /// are pairwise disjoint successors of one pizza, and without this a
+    /// `≥3 hasTopping` made three more of them, which put 21% more steps on
+    /// classifying it.
+    ///
+    /// The union over every witness, not the first found, so the set does not
+    /// depend on the order a `HashSet` yields labels.
+    fn exclusion_dep(&self, a: u32, b: u32) -> Option<Dep> {
+        let mut found = false;
+        let mut dep = Dep::new();
+        self.exclusions(a, b, |la, lb| {
+            found = true;
+            dep.extend(self.label_dep(a, la));
+            dep.extend(self.label_dep(b, lb));
+            true
+        });
+        found.then_some(dep)
+    }
+
+    /// Hands each pair of labels (one on `a`, one on `b`) that exclude each
+    /// other to `f`, until `f` returns `false`. Returns `false` if it was
+    /// stopped, `true` if it saw every pair.
+    fn exclusions(&self, a: u32, b: u32, mut f: impl FnMut(&Concept, &Concept) -> bool) -> bool {
+        let (Some(na), Some(nb)) = (self.nodes.get(&a), self.nodes.get(&b)) else {
+            return true;
+        };
+        for la in &na.labels {
+            match la {
+                Concept::Atom(x) => {
+                    let neg = Concept::NegAtom(*x);
+                    if nb.labels.contains(&neg) && !f(la, &neg) {
+                        return false;
+                    }
+                    for &y in self.tbox.exclusive_atoms.get(x).into_iter().flatten() {
+                        let other = Concept::Atom(y);
+                        if nb.labels.contains(&other) && !f(la, &other) {
+                            return false;
+                        }
+                    }
+                }
+                Concept::NegAtom(x) => {
+                    let pos = Concept::Atom(*x);
+                    if nb.labels.contains(&pos) && !f(la, &pos) {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        true
+    }
+
+    /// A set of pairwise-distinct nodes drawn from `nodes`, built greedily in
+    /// the order given. Not necessarily the largest such set, which is all its
+    /// two callers need: the ≥-rule stays sound with a smaller one (it creates
+    /// more successors than it had to), and the ≤-rule only uses it to clash
+    /// early on a case that merging would reach anyway.
+    fn distinct_subset(&self, nodes: &[u32]) -> Vec<u32> {
+        let mut out: Vec<u32> = Vec::new();
+        for &m in nodes {
+            if out.iter().all(|&o| self.are_distinct(o, m)) {
+                out.push(m);
+            }
+        }
+        out
     }
 
     fn with_deadline(tbox: Arc<ProcessedTBox>, deadline: Option<Instant>) -> Self {
@@ -2205,11 +2585,16 @@ impl Tableau {
             next_choice: 0,
             fail_dep: Dep::new(),
             nondeterministic: false,
+            distinct_groups: Vec::new(),
+            member_of: HashMap::new(),
+            universals: Vec::new(),
+            root: 0,
         }
     }
 
     fn decide(&mut self, concept: &Concept) -> Verdict {
         let root = self.fresh_node(None, None);
+        self.root = root;
         self.add_label(root, concept.clone());
         // Add GCIs to root
         for gci in self.tbox.gcis.clone() {
@@ -2229,6 +2614,12 @@ impl Tableau {
         let id = self.next_id;
         self.next_id += 1;
         self.nodes.insert(id, TNode::new(parent, parent_role));
+        let saved = self.ctx.clone();
+        for (forall, dep) in self.universals.clone() {
+            self.ctx = dep;
+            self.add_label(id, forall);
+        }
+        self.ctx = saved;
         id
     }
 
@@ -2399,6 +2790,10 @@ impl Tableau {
         if !self.nodes.contains_key(&from) || !self.nodes.contains_key(&to) {
             return;
         }
+        // No edge is in an empty role, so its source is a contradiction.
+        if self.tbox.empty_roles.contains(&role) {
+            self.add_label(from, Concept::Bottom);
+        }
         let dep = self.ctx.clone();
         let from_node = self.nodes.get_mut(&from).unwrap();
         from_node.edges.entry(role).or_default().insert(to);
@@ -2462,46 +2857,43 @@ impl Tableau {
 
         // Propagate ∀ labels from parent to new successor. What lands depends
         // on the `∀` label as well as on the edge.
+        //
+        // The new edge is a `role` edge, so it is an `S` edge for `role` and
+        // for every super-role `S` of it: a `∀S.C` on the parent puts `C` on
+        // the successor (the ∀-rule). And for every transitive `T` with
+        // `role ⊑* T ⊑* S`, the successor is a `T`-neighbour, so it also gets
+        // `∀T.C` (the ∀+ rule of SHIQ). Only `T = S = role` used to be handled,
+        // so a `∀r.C` did not follow a chain of a transitive sub-role `s ⊑ r`.
         let edge_ctx = self.ctx.clone();
         let mut parent_labels: Vec<Concept> = self.nodes[&parent_id].labels.iter().cloned().collect();
         parent_labels.sort_unstable();
-        for label in &parent_labels {
-            match label {
-                Concept::ForAll(r, f) if *r == role => {
-                    let mut d = edge_ctx.clone();
-                    d.extend(self.label_dep(parent_id, label));
-                    self.ctx = d;
-                    self.add_label(succ, *f.clone());
-                    if self.tbox.transitive_roles.contains(r) {
-                        self.add_label(succ, Concept::ForAll(*r, f.clone()));
-                    }
-                    self.ctx = edge_ctx.clone();
-                }
-                _ => {}
-            }
-        }
-
-        // Also propagate ∀S.C where S is a super-role of 'role'
-        // (if role ⊑ S, then an R-edge counts as an S-edge for ∀S propagation)
-        // Build super-roles of 'role'
-        let super_roles: Vec<u32> = self
+        let mut covering: Vec<u32> = self
             .tbox
             .super_to_sub
             .iter()
             .filter(|(_, subs)| subs.contains(&role))
             .map(|(&sup, _)| sup)
             .collect();
-        for sup_role in super_roles {
-            for label in &parent_labels {
-                if let Concept::ForAll(r, f) = label
-                    && *r == sup_role {
-                        let mut d = edge_ctx.clone();
-                        d.extend(self.label_dep(parent_id, label));
-                        self.ctx = d;
-                        self.add_label(succ, *f.clone());
-                        self.ctx = edge_ctx.clone();
-                    }
+        covering.push(role);
+        covering.sort_unstable();
+        covering.dedup();
+        for label in &parent_labels {
+            let Concept::ForAll(r, f) = label else {
+                continue;
+            };
+            if covering.binary_search(r).is_err() {
+                continue;
             }
+            let mut d = edge_ctx.clone();
+            d.extend(self.label_dep(parent_id, label));
+            self.ctx = d;
+            self.add_label(succ, *f.clone());
+            for t in self.tbox.trans_sub_roles.get(r).cloned().unwrap_or_default() {
+                if covering.binary_search(&t).is_ok() {
+                    self.add_label(succ, Concept::ForAll(t, f.clone()));
+                }
+            }
+            self.ctx = edge_ctx.clone();
         }
 
         // The forward edge was added by `add_role_edge` above, together with the
@@ -2528,6 +2920,34 @@ impl Tableau {
         // the moved thing depended on where it was.
         let merge_ctx = self.ctx.clone();
 
+        // Two data values made one element. See `literals_made_one`.
+        if !self.tbox.literals.is_empty() {
+            let value = |id: u32| {
+                self.nodes[&id].labels.iter().find_map(|l| match l {
+                    Concept::Atom(a) if self.tbox.literals.contains(a) => Some(*a),
+                    _ => None,
+                })
+            };
+            if let (Some(x), Some(y)) = (value(keep_id), value(remove_id))
+                && x != y
+            {
+                self.tbox
+                    .literals_made_one
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert((x.min(y), x.max(y)));
+            }
+        }
+
+        // 0. Prune. The generated nodes below the removed one go, with their
+        // labels, edges, inequalities and blocking, as in the ≤-rule of
+        // Horrocks, Sattler and Tobies for SHIQ (Prune(y), CADE 2000). Its
+        // labels go over to the survivor, which grows what they still ask
+        // for. Kept, the subtree hung from the survivor: merged into a root,
+        // a successor left its own successor as the root's new neighbour,
+        // which the same bound merged in turn, and so on to the depth cap.
+        let pruned = self.prune_below(remove_id, keep_id);
+
         // 1. Merge labels
         let mut remove_labels: Vec<Concept> = self.nodes[&remove_id].labels.iter().cloned().collect();
         remove_labels.sort_unstable();
@@ -2540,23 +2960,30 @@ impl Tableau {
         self.ctx = merge_ctx.clone();
 
         // 2. Merge edges
+        //
+        // The two nodes become one element, so an edge between them, either
+        // way round, or a loop on the removed node, is a loop on the survivor.
+        // These edges used to be dropped: with `a T b` and `a`, `b` merged, the
+        // survivor lost `a T a` and its inverse, and a `∀T⁻.D` on `a` never
+        // reached `a` itself.
         let remove_edges = self.nodes[&remove_id].edges.clone();
         for (role, targets) in remove_edges {
             for target in targets {
-                if target != keep_id && target != remove_id {
-                    let mut d = merge_ctx.clone();
-                    match self.nodes[&remove_id].edge_deps.get(&(role, target)) {
-                        Some(e) => d.extend(e.iter().copied()),
-                        None => d.extend(self.all_open()),
-                    }
-                    let keep = self.nodes.get_mut(&keep_id).unwrap();
-                    keep.edges.entry(role).or_default().insert(target);
-                    keep.edge_deps.entry((role, target)).or_insert(d);
+                let to = if target == remove_id || target == keep_id { keep_id } else { target };
+                let mut d = merge_ctx.clone();
+                match self.nodes[&remove_id].edge_deps.get(&(role, target)) {
+                    Some(e) => d.extend(e.iter().copied()),
+                    None => d.extend(self.all_open()),
                 }
+                let keep = self.nodes.get_mut(&keep_id).unwrap();
+                keep.edges.entry(role).or_default().insert(to);
+                keep.edge_deps.entry((role, to)).or_insert(d);
             }
         }
 
-        // 3. Redirect references: in all other nodes, replace remove_id with keep_id
+        // 3. Redirect references: in every node, replace remove_id with
+        // keep_id. On the survivor itself an edge to the removed node becomes a
+        // loop, for the reason given in step 2.
         let mut all_ids: Vec<u32> = self.nodes.keys().copied().collect();
         // Sorted: HashMap iteration order is seeded per process, so an unsorted
         // traversal makes expansion order (and therefore which checks finish
@@ -2571,11 +2998,10 @@ impl Tableau {
             let node = self.nodes.get_mut(&nid).unwrap();
             let mut moved: Vec<u32> = Vec::new();
             for (&role, targets) in node.edges.iter_mut() {
-                if targets.remove(&remove_id)
-                    && nid != keep_id {
-                        targets.insert(keep_id);
-                        moved.push(role);
-                    }
+                if targets.remove(&remove_id) {
+                    targets.insert(keep_id);
+                    moved.push(role);
+                }
             }
             // An edge redirected to the survivor exists there only because of
             // the merge.
@@ -2594,14 +3020,116 @@ impl Tableau {
             }
         }
 
-        // 4. Remove merged node
+        // 4. Move the inequalities. A node distinct from the removed one is
+        // distinct from the survivor, because they are now one element, so
+        // the survivor takes the removed node's place in each of its groups,
+        // under the merge's choice points as well as the group's. The ≤-rule
+        // never merges two nodes that share a group.
+        if let Some(places) = self.member_of.remove(&remove_id) {
+            let kept = self.member_of.entry(keep_id).or_default();
+            for (g, extra) in places {
+                debug_assert!(
+                    kept.iter().all(|(h, _)| *h != g),
+                    "a ≤ merge joined two distinct nodes"
+                );
+                if kept.iter().any(|(h, _)| *h == g) {
+                    continue;
+                }
+                let mut d = merge_ctx.clone();
+                d.extend(extra);
+                kept.push((g, d));
+            }
+            kept.sort_by_key(|(g, _)| *g);
+        }
+
+        // 5. Remove merged node
         self.nodes.remove(&remove_id);
 
-        // 5. Clear processed set for keep_id so rules are re-applied
+        // 6. Clear processed set for keep_id so rules are re-applied
         self.nodes.get_mut(&keep_id).unwrap().processed.clear();
+
+        // 7. After a prune, blocking as it now stands. A node blocked by a
+        // deleted node, or under one, would keep its mark through the next
+        // pass, which skips it, and stay unexpanded if that pass changes
+        // nothing.
+        if pruned {
+            self.update_blocking();
+        }
+    }
+
+    /// Delete every generated node below `top`, the nodes whose chain of
+    /// parents reaches it. An individual has no parent, so none is ever
+    /// deleted. An edge from a node that stays to a deleted one goes too, and
+    /// that node's rules run again, since an `∃` or `≥` it met through the
+    /// deleted node is unmet now. Nothing is deleted if `keep` is among them:
+    /// a parent is made before its children and the ≤-rule keeps the older
+    /// node, so that does not happen. Whether anything was deleted.
+    fn prune_below(&mut self, top: u32, keep: u32) -> bool {
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (&id, node) in &self.nodes {
+            if let Some(p) = node.parent {
+                children.entry(p).or_default().push(id);
+            }
+        }
+        let mut pruned: HashSet<u32> = HashSet::new();
+        let mut stack: Vec<u32> = children.get(&top).cloned().unwrap_or_default();
+        while let Some(id) = stack.pop() {
+            if pruned.insert(id) {
+                stack.extend(children.get(&id).into_iter().flatten().copied());
+            }
+        }
+        debug_assert!(!pruned.contains(&keep), "a ≤ merge kept a node below the one it removed");
+        if pruned.is_empty() || pruned.contains(&keep) {
+            return false;
+        }
+        let mut gone: Vec<u32> = pruned.iter().copied().collect();
+        gone.sort_unstable();
+        self.trace.record(&format!("prune: removing the nodes {gone:?} below node {top}"));
+        for id in &gone {
+            self.nodes.remove(id);
+            self.member_of.remove(id);
+        }
+        for node in self.nodes.values_mut() {
+            let mut lost = false;
+            for targets in node.edges.values_mut() {
+                let before = targets.len();
+                targets.retain(|t| !pruned.contains(t));
+                lost |= targets.len() != before;
+            }
+            if lost {
+                node.edges.retain(|_, targets| !targets.is_empty());
+                node.edge_deps.retain(|(_, t), _| !pruned.contains(t));
+                node.processed.clear();
+            }
+        }
+        true
     }
 
     /// Main expansion with backtracking for disjunctions and MaxCard merging.
+    /// Whether a bound that holds for the whole run, the step count or the
+    /// clock, has stopped a branch, and if so, leave the search.
+    ///
+    /// Both bounds are shared by every branch: the step counter is one counter
+    /// for the run and the deadline one instant, so once either is reached
+    /// every further branch stops at its first step. The ⊔- and ≤-rules used to
+    /// go on to the next alternative anyway, and each one is a clone of the
+    /// whole completion graph, and for a merge a `merge_nodes` too, before
+    /// that first step. With up to a hundred nested choices, and a `≤` bound
+    /// over many neighbours offering a merge for every pair of them, the
+    /// unwinding alone kept an 18-axiom ontology running past 400 s against a
+    /// 180 s ceiling. Leaving at the first such branch gives the same verdict,
+    /// `Unknown`, because none of the alternatives left could have taken a
+    /// step. A branch stopped by the depth or node bound is different: those
+    /// bound one branch, so its siblings still run.
+    fn stopped_for_the_run(&mut self) -> bool {
+        if self.budget.stopped_by.is_none() {
+            return false;
+        }
+        self.budget.exhausted = true;
+        self.fail_dep = self.all_open();
+        true
+    }
+
     fn expand(&mut self, depth: usize) -> bool {
         let max_depth = crate::runtime::tableaux_max_depth();
         let max_nodes = crate::runtime::tableaux_max_nodes();
@@ -2691,17 +3219,56 @@ impl Tableau {
                             }
                             self.nodes.get_mut(&nid).unwrap().processed.insert(label);
                         }
-                        // ≥-rule: ensure at least n R-successors with C
+                        // ≥-rule: ensure at least n PAIRWISE DISTINCT
+                        // R-successors with C.
+                        //
+                        // Counting neighbours that carry C is not enough: two
+                        // of them that are not known to be distinct may be one
+                        // element, and a `≤` bound on a super-role, or on a
+                        // filler a `∀` gives them, merges them. So the rule
+                        // looks for a set of matching neighbours that are
+                        // pairwise `≠`, makes up the shortfall with new
+                        // successors, and records every new one as distinct
+                        // from the others and from that set. The ≤-rule never
+                        // merges two distinct nodes, so the bound stays met.
+                        // `≥n e.C` on an empty role is `⊥`. The first
+                        // successor would clash through `add_role_edge`, but
+                        // only after the loop below had made all `n` of them,
+                        // and a large `n` reaches the node bound first.
+                        Concept::MinCard(role, n, _)
+                            if *n >= 1 && self.tbox.empty_roles.contains(role) =>
+                        {
+                            if self.add_label(nid, Concept::Bottom) {
+                                changed = true;
+                            }
+                            self.nodes.get_mut(&nid).unwrap().processed.insert(label);
+                        }
                         Concept::MinCard(role, n, filler) => {
                             let role = *role;
                             let n = *n as usize;
                             let filler = *filler.clone();
-                            let succs = self.successors(nid, role);
-                            let matching: usize = succs
-                                .iter()
-                                .filter(|&&s| self.node_satisfies(s, &filler))
-                                .count();
-                            if matching < n {
+                            let mut matching: Vec<u32> = self
+                                .successors(nid, role)
+                                .into_iter()
+                                .filter(|&s| self.node_satisfies(s, &filler))
+                                .collect();
+                            matching.sort_unstable();
+                            let basis = self.distinct_subset(&matching);
+                            if basis.len() < n {
+                                // What makes the new nodes distinct from the
+                                // basis: each member being a C-neighbour, and
+                                // the basis being pairwise distinct.
+                                let min_dep = self.ctx.clone();
+                                let mut basis_dep = min_dep.clone();
+                                for (i, &m) in basis.iter().enumerate() {
+                                    basis_dep.extend(self.edge_dep(nid, role, m));
+                                    if filler != Concept::Top {
+                                        basis_dep.extend(self.label_dep(m, &filler));
+                                    }
+                                    for &o in &basis[..i] {
+                                        basis_dep.extend(self.distinct_dep(o, m));
+                                    }
+                                }
                                 // Guard EVERY iteration: n comes from an owl:minCardinality
                                 // literal with no magnitude cap, so an ingested value in the
                                 // billions would allocate that many nodes before the outer
@@ -2709,15 +3276,54 @@ impl Tableau {
                                 // them. Hitting the node budget is not a clash; record it and
                                 // unwind so the caller reports Unknown, not a fabricated answer.
                                 let max_nodes = crate::runtime::tableaux_max_nodes();
-                                for _ in 0..(n - matching) {
+                                // One group holds the basis and the new nodes.
+                                // Its set covers both reasons a pair in it is
+                                // distinct, which is larger than a pair of two
+                                // new nodes needs and never smaller.
+                                let group = (n >= 2).then(|| {
+                                    let g = self.distinct_groups.len() as u32;
+                                    self.distinct_groups.push(basis_dep.clone());
+                                    for &m in &basis {
+                                        let places = self.member_of.entry(m).or_default();
+                                        places.push((g, Dep::new()));
+                                        places.sort_by_key(|(h, _)| *h);
+                                    }
+                                    g
+                                });
+                                for _ in 0..(n - basis.len()) {
                                     if self.nodes.len() > max_nodes || self.budget.spend() {
                                         self.budget.exhausted = true;
                                         self.fail_dep = self.all_open();
                                         return false;
                                     }
-                                    self.create_successor(nid, role, filler.clone());
+                                    self.ctx = min_dep.clone();
+                                    let y = self.create_successor(nid, role, filler.clone());
+                                    if let Some(g) = group {
+                                        self.member_of.entry(y).or_default().push((g, Dep::new()));
+                                    }
                                 }
                                 changed = true;
+                            }
+                            self.nodes.get_mut(&nid).unwrap().processed.insert(label);
+                        }
+                        // ∀-rule on a universal role: `C` on this node, and
+                        // the label on every node, now and later.
+                        Concept::ForAll(role, filler) if self.tbox.universal_roles.contains(role) => {
+                            let filler = *filler.clone();
+                            let dep = self.ctx.clone();
+                            if self.add_label(nid, filler) {
+                                changed = true;
+                            }
+                            if !self.universals.iter().any(|(c, _)| *c == label) {
+                                self.universals.push((label.clone(), dep.clone()));
+                                let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
+                                ids.sort_unstable();
+                                for id in ids {
+                                    self.ctx = dep.clone();
+                                    if self.add_label(id, label.clone()) {
+                                        changed = true;
+                                    }
+                                }
                             }
                             self.nodes.get_mut(&nid).unwrap().processed.insert(label);
                         }
@@ -2725,8 +3331,8 @@ impl Tableau {
                         Concept::ForAll(role, filler) => {
                             let role = *role;
                             let filler = *filler.clone();
-                            let is_transitive = self.tbox.transitive_roles.contains(&role);
-                            let succs = self.successors(nid, role);
+                            let mut succs: Vec<u32> = self.successors(nid, role).into_iter().collect();
+                            succs.sort_unstable();
                             let forall_dep = self.ctx.clone();
                             for s in succs {
                                 if !self.nodes.contains_key(&s) {
@@ -2738,8 +3344,26 @@ impl Tableau {
                                 if self.add_label(s, filler.clone()) {
                                     changed = true;
                                 }
-                                if is_transitive {
-                                    let forall = Concept::ForAll(role, Box::new(filler.clone()));
+                            }
+                            // ∀+-rule: for every transitive `t ⊑* role`, each
+                            // `t`-neighbour gets `∀t.C`, so the constraint
+                            // follows a chain of `t` edges, each of which is
+                            // an edge of `role`. `t = role` is the case this
+                            // rule always handled; a transitive SUB-role was
+                            // missed, so `∀r.C` with `Trans(s)` and `s ⊑ r`
+                            // stopped after one `s` step.
+                            let trans = self.tbox.trans_sub_roles.get(&role).cloned().unwrap_or_default();
+                            for t in trans {
+                                let mut ts: Vec<u32> = self.successors(nid, t).into_iter().collect();
+                                ts.sort_unstable();
+                                for s in ts {
+                                    if !self.nodes.contains_key(&s) {
+                                        continue;
+                                    }
+                                    let mut d = forall_dep.clone();
+                                    d.extend(self.edge_dep(nid, t, s));
+                                    self.ctx = d;
+                                    let forall = Concept::ForAll(t, Box::new(filler.clone()));
                                     if self.add_label(s, forall) {
                                         changed = true;
                                     }
@@ -2754,8 +3378,66 @@ impl Tableau {
                         | Concept::Bottom => {
                             self.nodes.get_mut(&nid).unwrap().processed.insert(label);
                         }
-                        // ⊔-rule and ≤-rule: handled below (non-deterministic)
-                        Concept::Or(_) | Concept::MaxCard(..) => {}
+                        // `≤0 u.C` on a universal role is `∀u.¬C`. A larger
+                        // bound counts the whole domain, which the rules below
+                        // apply only among this node's neighbours, and is
+                        // reported (`universal_counts`).
+                        Concept::MaxCard(role, 0, filler) if self.tbox.universal_roles.contains(role) => {
+                            let forall = Concept::ForAll(*role, Box::new(filler.negate()));
+                            if self.add_label(nid, forall) {
+                                changed = true;
+                            }
+                            self.nodes.get_mut(&nid).unwrap().processed.insert(label);
+                        }
+                        // choose-rule: every `r`-neighbour of a node carrying
+                        // `≤n r.C` has to be on one side of `C`, so each one
+                        // that carries neither `C` nor `¬C` gets `C ⊔ ¬C`, and
+                        // the ⊔-rule below makes the choice. Without it the
+                        // ≤-rule counts only neighbours that happen to carry
+                        // `C`, and a neighbour with neither label is in no
+                        // count: `≥3 r ⊓ ≤1 r.A ⊓ ≤1 r.¬A` had three such
+                        // successors and was returned as a model.
+                        //
+                        // The rule waits until more than `n` neighbours do not
+                        // carry `¬C`. Until then no choice can break the bound,
+                        // and since the bound is never marked processed the rule
+                        // looks again on every pass, so a later neighbour is
+                        // not missed. The merging part of the ≤-rule runs below.
+                        Concept::MaxCard(role, n, filler) => {
+                            let role = *role;
+                            let n = *n as usize;
+                            let filler = *filler.clone();
+                            if matches!(filler, Concept::Top | Concept::Bottom) {
+                                continue;
+                            }
+                            let negated = filler.negate();
+                            let mut open: Vec<u32> = self
+                                .successors(nid, role)
+                                .into_iter()
+                                .filter(|s| self.nodes.get(s).is_some_and(|y| !y.labels.contains(&negated)))
+                                .collect();
+                            if open.len() <= n {
+                                continue;
+                            }
+                            open.sort_unstable();
+                            let mut sides = vec![filler.clone(), negated];
+                            sides.sort_unstable();
+                            let either = Concept::Or(sides);
+                            let bound_dep = self.ctx.clone();
+                            for y in open {
+                                if self.nodes[&y].labels.contains(&filler) {
+                                    continue;
+                                }
+                                let mut d = bound_dep.clone();
+                                d.extend(self.edge_dep(nid, role, y));
+                                self.ctx = d;
+                                if self.add_label(y, either.clone()) {
+                                    changed = true;
+                                }
+                            }
+                        }
+                        // ⊔-rule: handled below (non-deterministic)
+                        Concept::Or(_) => {}
                     }
                 }
             }
@@ -2773,7 +3455,15 @@ impl Tableau {
         }
 
         // ── ≤-rule (MaxCard) with node merging ──────────────────────────
-        // Check for MaxCard violations and merge nodes
+        // Check for MaxCard violations and merge nodes.
+        //
+        // Every bound is checked on every pass, and none is ever marked
+        // processed. A bound that holds now can be broken later in the same
+        // branch: a ⊔ choice can add an existential that creates another
+        // successor, or put the filler on a successor that lacked it. The rule
+        // used to mark a bound processed the first time it held, so `≤1 r`
+        // checked while a node had one `r`-successor was never checked again,
+        // and the branch was returned as a model with two.
         let mut node_ids: Vec<u32> = self.nodes.keys().copied().collect();
         // Sorted: HashMap iteration order is seeded per process, so an unsorted
         // traversal makes expansion order (and therefore which checks finish
@@ -2788,7 +3478,6 @@ impl Tableau {
             let mut max_labels: Vec<(u32, u32, Concept)> = self.nodes[&nid]
                 .labels
                 .iter()
-                .filter(|l| !self.nodes[&nid].processed.contains(l))
                 .filter_map(|l| match l {
                     Concept::MaxCard(r, n, f) => Some((*r, *n, *f.clone())),
                     _ => None,
@@ -2861,11 +3550,14 @@ impl Tableau {
                     // from the top. So blocking is recomputed against the
                     // POST-MERGE graph before this rule looks at the graph again,
                     // and the `blocked` test at the head of this loop sees the
-                    // fresh answer. The condition is pairwise ancestor blocking
-                    // (Horrocks and Sattler, JAR 39), which is the variant that
-                    // stays sound with inverse roles and number restrictions
-                    // together — which is exactly the combination merging puts in
-                    // play, since an inverse-functional bound is a bound on `R⁻`.
+                    // fresh answer. The condition is pairwise anywhere blocking:
+                    // the pairwise test of Horrocks and Sattler (JAR 39), which is
+                    // what stays sound with inverse roles and number restrictions
+                    // together, applied against any earlier node rather than only
+                    // an ancestor (Motik, Shearer and Horrocks, JAIR 36); see
+                    // `update_blocking`. Inverse roles and number restrictions are
+                    // the combination merging puts in play, since an
+                    // inverse-functional bound is a bound on `R⁻`.
                     // Merging changes node labels and edges, which is precisely
                     // what that condition is computed from, so recomputing it after
                     // every merge is not an optimisation, it is required: a node
@@ -2882,9 +3574,6 @@ impl Tableau {
                     // the choice, to the `≤` label and to each candidate's
                     // edge and filler label, on top of what it depended on
                     // before; see `merge_nodes`.
-                    let choice = self.next_choice;
-                    self.next_choice += 1;
-                    let alternatives = matching.len() * (matching.len() - 1) / 2;
                     // Why the rule fired at all: the bound, and each candidate's
                     // edge and its filler label.
                     let max_label = Concept::MaxCard(role, n, Box::new(filler.clone()));
@@ -2895,48 +3584,71 @@ impl Tableau {
                             rule_dep.extend(self.label_dep(m, &filler));
                         }
                     }
-                    let mut failed = rule_dep.clone();
+                    // Only two nodes NOT asserted distinct may be merged. A
+                    // distinct pair is not an alternative, so whatever the
+                    // search concludes from the others depends on the
+                    // inequality that ruled it out as well.
+                    let mut pairs: Vec<(u32, u32)> = Vec::new();
                     for i in 0..matching.len() {
                         for j in (i + 1)..matching.len() {
-                            let mut branch = self.clone();
-                            branch.open.push(choice);
-                            if alternatives > 1 {
-                                branch.nondeterministic = true;
+                            let (a, b) = (matching[i], matching[j]);
+                            if self.are_distinct(a, b) {
+                                rule_dep.extend(self.distinct_dep(a, b));
+                            } else {
+                                pairs.push((a, b));
                             }
-                            let mut d = rule_dep.clone();
-                            d.insert(choice);
-                            branch.ctx = d;
-                            branch.merge_nodes(matching[i], matching[j]);
-                            branch.ctx = branch.all_open();
-                            if branch.expand(depth + 1) {
-                                *self = branch;
-                                return true;
-                            }
-                            // Carry the budget flag back: a branch that ran out
-                            // of room does not license "all merges clash".
-                            self.budget.exhausted |= branch.budget.exhausted;
-                            if self.budget.stopped_by.is_none() {
-                                self.budget.stopped_by = branch.budget.stopped_by;
-                            }
-                            // Backjump, as for a disjunction: a clash that does
-                            // not depend on this merge recurs under every other.
-                            if !branch.fail_dep.contains(&choice) {
-                                self.fail_dep = branch.fail_dep;
-                                return false;
-                            }
-                            failed.extend(branch.fail_dep.iter().copied().filter(|&c| c != choice));
                         }
+                    }
+                    // More than `n` pairwise-distinct neighbours carrying the
+                    // filler is a clash: no merge can bring them under the bound.
+                    // When no pair is mergeable at all, `matching` itself is
+                    // such a set.
+                    if pairs.is_empty() || self.distinct_subset(&matching).len() as u32 > n {
+                        self.trace.record(&format!(
+                            "Clash: node {nid} has more than {n} pairwise-distinct {role}-neighbours \
+                             with the filler"
+                        ));
+                        self.fail_dep = rule_dep;
+                        return false;
+                    }
+                    let choice = self.next_choice;
+                    self.next_choice += 1;
+                    let alternatives = pairs.len();
+                    let mut failed = rule_dep.clone();
+                    for (a, b) in pairs {
+                        let mut branch = self.clone();
+                        branch.open.push(choice);
+                        if alternatives > 1 {
+                            branch.nondeterministic = true;
+                        }
+                        let mut d = rule_dep.clone();
+                        d.insert(choice);
+                        branch.ctx = d;
+                        branch.merge_nodes(a, b);
+                        branch.ctx = branch.all_open();
+                        if branch.expand(depth + 1) {
+                            *self = branch;
+                            return true;
+                        }
+                        // Carry the budget flag back: a branch that ran out
+                        // of room does not license "all merges clash".
+                        self.budget.exhausted |= branch.budget.exhausted;
+                        if self.budget.stopped_by.is_none() {
+                            self.budget.stopped_by = branch.budget.stopped_by;
+                        }
+                        if self.stopped_for_the_run() {
+                            return false;
+                        }
+                        // Backjump, as for a disjunction: a clash that does
+                        // not depend on this merge recurs under every other.
+                        if !branch.fail_dep.contains(&choice) {
+                            self.fail_dep = branch.fail_dep;
+                            return false;
+                        }
+                        failed.extend(branch.fail_dep.iter().copied().filter(|&c| c != choice));
                     }
                     self.fail_dep = failed;
                     return false; // All merges lead to clash
-                } else {
-                    // No violation, mark as processed
-                    let mc_label = Concept::MaxCard(role, n, Box::new(filler));
-                    self.nodes
-                        .get_mut(&nid)
-                        .unwrap()
-                        .processed
-                        .insert(mc_label);
                 }
             }
         }
@@ -3006,9 +3718,12 @@ impl Tableau {
                         }
                         // Same here: an exhausted disjunct is not a refuted one.
                         self.budget.exhausted |= branch.budget.exhausted;
-                            if self.budget.stopped_by.is_none() {
-                                self.budget.stopped_by = branch.budget.stopped_by;
-                            }
+                        if self.budget.stopped_by.is_none() {
+                            self.budget.stopped_by = branch.budget.stopped_by;
+                        }
+                        if self.stopped_for_the_run() {
+                            return false;
+                        }
                         // Backjump: a clash that does not depend on this
                         // choice would recur under every other disjunct.
                         if !branch.fail_dep.contains(&choice) {
@@ -3280,6 +3995,20 @@ pub struct DlReasoner {
     /// that what the checker verifies is the ontology's own axioms rather than
     /// the reasoner's internal encoding of them.
     source: Arc<AxiomSource>,
+    /// How many cardinality restrictions, functional and inverse-functional
+    /// declarations included, are on a role that is not simple. See
+    /// `constructs_not_modelled`.
+    non_simple_cardinalities: u64,
+    /// Whether every satisfiability test runs with the individuals in it,
+    /// which is when an axiom or an individual's type uses a universal role.
+    /// Without one a class satisfiable on its own is satisfiable beside a
+    /// consistent ABox, because two models side by side are a model. With
+    /// one they are not: `∃u.C ⊑ C` and an individual disjoint from `C` make
+    /// `C` empty, which no test of `C` alone can see.
+    abox_in_every_test: bool,
+    /// How many number restrictions on a universal role are read only
+    /// approximately. See `ProcessedTBox::universal_counts`.
+    universal_counts: u64,
 }
 
 /// The parsed axioms, kept whole for the model emitter.
@@ -3346,7 +4075,7 @@ impl DlReasoner {
             inv_functional_roles: result.inv_functional_roles.clone(),
         });
 
-        let tbox = Arc::new(ProcessedTBox::new(
+        let mut tbox = ProcessedTBox::new(
             &result.axioms,
             &result.disjoint_pairs,
             RoleAxioms {
@@ -3359,10 +4088,84 @@ impl DlReasoner {
                 role_ranges: &result.role_ranges,
             },
             &mut result.interner,
-        ));
+        );
+
+        // The parser makes a functional data property a role, so its values
+        // are nodes the functional bound counts, but a sub-property of one
+        // stays a data property and its values were never counted: `s q1 "a"`
+        // and `s q2 "b"` under a functional `p` came back consistent. Their
+        // values are nodes too now. Values on other data properties stay
+        // apart, since nothing in the tableau counts them.
+        let counted: HashSet<u32> = result
+            .functional_roles
+            .iter()
+            .flat_map(|f| tbox.super_to_sub.get(f).into_iter().flatten().copied())
+            .collect();
+        let (counted_values, uncounted): (Vec<_>, Vec<_>) = std::mem::take(&mut result.data_assertions)
+            .into_iter()
+            .partition(|(_, p, _)| counted.contains(p));
+        result.data_assertions = uncounted;
+        result.role_assertions.extend(counted_values);
+        tbox.literals = result
+            .role_assertions
+            .iter()
+            .map(|&(_, _, o)| o)
+            .filter(|&o| result.interner.resolve(o).starts_with('"'))
+            .collect();
+        let tbox = Arc::new(tbox);
+
+        let mut abox_in_every_test = tbox.universal_in_tbox;
+        let mut universal_counts = tbox.universal_counts.clone();
+        for c in result.individual_anon_types.values().flatten() {
+            universal_uses(c, &tbox.universal_roles, &mut abox_in_every_test, &mut universal_counts);
+        }
+
+        // A value asserted on an empty data property is a contradiction on
+        // its subject. Object assertions on an empty role become edges, and
+        // `add_role_edge` puts it there.
+        for &(a, p, _) in &result.data_assertions {
+            if tbox.empty_roles.contains(&p) {
+                result.individual_anon_types.entry(a).or_default().push(Concept::Bottom);
+            }
+        }
+
+        // A value on a data property puts the property's domain on its
+        // subject, as an edge does for a role. A value the functional bound
+        // does not count is no node and makes no edge, so `p rdfs:domain A`
+        // with `s p "x"` and `s` a `B` disjoint from `A` came back consistent.
+        let mut placed: HashSet<(u32, u32)> = HashSet::new();
+        for &(a, p, _) in &result.data_assertions {
+            if let Some(domain) = tbox.role_domain.get(&p)
+                && placed.insert((a, p))
+            {
+                result.individual_anon_types.entry(a).or_default().extend(domain.iter().cloned());
+            }
+        }
+
+        // A role is simple when no transitive role is a sub-role of it or of
+        // its inverse, which is exactly when the ∀+ rule has nothing to read
+        // for it: `trans_sub_roles` is computed over the hierarchy closed under
+        // inverses, with the inverse of a transitive role transitive. An
+        // inverse-functional `r` bounds `r⁻`.
+        let non_simple = |r: &u32| tbox.trans_sub_roles.contains_key(r);
+        let non_simple_cardinalities = result
+            .cardinality_roles
+            .iter()
+            .chain(result.functional_roles.iter())
+            .filter(|r| non_simple(r))
+            .count()
+            + result
+                .inv_functional_roles
+                .iter()
+                .map(|r| tbox.inverse_roles.get(r).unwrap_or(r))
+                .filter(|r| non_simple(r))
+                .count();
 
         Ok(Self {
             interner: result.interner,
+            non_simple_cardinalities: non_simple_cardinalities as u64,
+            abox_in_every_test,
+            universal_counts: universal_counts.len() as u64,
             tbox,
             named_classes: result.named_classes,
             thing_id: result.thing_id,
@@ -3455,6 +4258,12 @@ impl DlReasoner {
             .map(|ms| Instant::now() + std::time::Duration::from_millis(ms))
     }
 
+    /// `tableau` with the individuals in it when `abox_in_every_test` says a
+    /// test needs them, and unchanged otherwise.
+    fn with_individuals(&self, tableau: Tableau) -> Tableau {
+        if self.abox_in_every_test { self.plant_abox(tableau).0 } else { tableau }
+    }
+
     /// Three-valued satisfiability test — each call creates its own Tableau.
     ///
     /// Returns `Unknown` when a resource budget was hit before a decision was
@@ -3470,14 +4279,14 @@ impl DlReasoner {
 
     /// `decide_satisfiable` against a deadline the caller already opened.
     fn decide_satisfiable_within(&self, concept: &Concept, deadline: Option<Instant>) -> Verdict {
-        let mut tableau = Tableau::with_deadline(Arc::clone(&self.tbox), deadline);
+        let mut tableau = self.with_individuals(Tableau::with_deadline(Arc::clone(&self.tbox), deadline));
         tableau.decide(concept)
     }
 
     /// `decide_satisfiable` for a named class, keeping what its model says about
     /// the class's subsumers. See `ClassModel`.
     fn satisfiable_with_model(&self, cls: u32, deadline: Option<Instant>) -> (Verdict, Option<ClassModel>) {
-        let mut tableau = Tableau::with_deadline(Arc::clone(&self.tbox), deadline);
+        let mut tableau = self.with_individuals(Tableau::with_deadline(Arc::clone(&self.tbox), deadline));
         // The graph of the branch that succeeded is the model; without
         // `capture` the ⊔-rule hands back the state before the last choice.
         tableau.capture = true;
@@ -3485,10 +4294,10 @@ impl DlReasoner {
         if !matches!(verdict, Verdict::Satisfiable) {
             return (verdict, None);
         }
-        // Node 0 is the root `decide` created. A merge can in principle remove
+        // `root` is the node `decide` created. A merge can in principle remove
         // it, and then there is no root to read, so the class falls back to
         // pairwise testing rather than being read off the wrong node.
-        let Some(root) = tableau.nodes.get(&0) else {
+        let Some(root) = tableau.nodes.get(&tableau.root) else {
             return (verdict, None);
         };
         let mut root_classes: Vec<u32> = root
@@ -3568,8 +4377,10 @@ impl DlReasoner {
     /// `run` states a headline verdict, and a verdict the search did not reach
     /// must not be printed as one (#355), so it reads this instead.
     fn decide_consistency_within(&self, global: Option<Instant>) -> (Verdict, Option<&'static str>) {
-        let mut tableau =
-            Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline_within(global));
+        let mut tableau = self.with_individuals(Tableau::with_deadline(
+            Arc::clone(&self.tbox),
+            self.phase_deadline_within(global),
+        ));
         let verdict = tableau.decide(&Concept::Top);
         let clock = if verdict.is_unknown() && tableau.budget.stopped_by == Some("time") {
             expired_clock(tableau.budget.deadline, global)
@@ -3601,13 +4412,25 @@ impl DlReasoner {
         class_id: u32,
         deadline: Option<Instant>,
     ) -> Option<Vec<String>> {
-        let concept = Concept::Atom(class_id);
-        let mut tableau = Tableau::new_with_tracing(Arc::clone(&self.tbox));
-        tableau.budget.deadline = deadline;
-        if !tableau.decide(&concept).is_unsat() {
-            return None;
+        match self.decide_class_explained(class_id, deadline) {
+            (Verdict::Unsatisfiable, steps) => Some(steps),
+            _ => None,
         }
-        Some(tableau.trace.steps)
+    }
+
+    /// The traced satisfiability test behind `explain_unsatisfiable_within`,
+    /// with the verdict kept three-valued. `None` from that function means
+    /// satisfiable OR undecided, and a caller that reports an answer has to
+    /// know which.
+    pub fn decide_class_explained(
+        &self,
+        class_id: u32,
+        deadline: Option<Instant>,
+    ) -> (Verdict, Vec<String>) {
+        let mut tableau = self.with_individuals(Tableau::new_with_tracing(Arc::clone(&self.tbox)));
+        tableau.budget.deadline = deadline;
+        let verdict = tableau.decide(&Concept::Atom(class_id));
+        (verdict, tableau.trace.steps)
     }
 
     /// Check subsumption with explanation trace.
@@ -3616,12 +4439,23 @@ impl DlReasoner {
         sub: &Concept,
         sup: &Concept,
     ) -> (bool, Vec<String>) {
+        let (verdict, steps) = self.decide_subsumption_explained(sub, sup);
+        (verdict.is_unsat(), steps)
+    }
+
+    /// `check_subsumption_explained` with the verdict kept three-valued, so a
+    /// subsumption the search refuted can be told from one it gave up on.
+    pub fn decide_subsumption_explained(
+        &self,
+        sub: &Concept,
+        sup: &Concept,
+    ) -> (Verdict, Vec<String>) {
         let mut test = vec![sub.clone(), sup.negate()];
         test.sort();
         let test_concept = Concept::And(test);
-        let mut tableau = Tableau::new_with_tracing(Arc::clone(&self.tbox));
+        let mut tableau = self.with_individuals(Tableau::new_with_tracing(Arc::clone(&self.tbox)));
         let verdict = tableau.decide(&test_concept);
-        (verdict.is_unsat(), tableau.trace.steps)
+        (verdict, tableau.trace.steps)
     }
 
     /// Compute told-subsumer transitive closure (for pruning).
@@ -4156,8 +4990,16 @@ impl DlReasoner {
         // OWN, which is the point of `phase_deadline`: sharing an instant with
         // classification is what had this phase reporting `undecided` on ABoxes
         // it decides in microseconds, because classification had already spent it.
-        let mut tableau =
+        let tableau =
             Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline_within(global));
+        self.plant_abox(tableau)
+    }
+
+    /// `tableau` with one node per named individual added and the asserted
+    /// role assertions as edges: the graph `build_abox_tableau` builds, put
+    /// into a tableau the caller made, so the ABox check and a test that needs
+    /// the individuals (`with_individuals`) run on one construction.
+    fn plant_abox(&self, mut tableau: Tableau) -> (Tableau, HashMap<u32, u32>, usize) {
         let mut ind_to_node: HashMap<u32, u32> = HashMap::new();
 
         // Create nodes for each individual carrying a named-class OR an anonymous
@@ -4376,7 +5218,7 @@ impl DlReasoner {
             Verdict::Unsatisfiable => Some(false),
             Verdict::Unknown => None,
         };
-        let unmodelled = DlReasoner::unmodelled_constructs(graph);
+        let unmodelled = reasoner.constructs_not_modelled(graph);
         // A finished search over a weaker axiom set cannot prove whole-graph
         // consistency: an unmodelled construct may carry the missed clash.
         let consistent: Option<bool> = if tbox_verdict.is_unsat() || !abox_result.consistent {
@@ -4738,8 +5580,20 @@ impl DlReasoner {
         // certificate", not "certified unsatisfiable".
         if let Ok(root) = std::env::var("OO_DL_MODEL_DIR") {
             let root = std::path::PathBuf::from(root);
-            let describe = |r: anyhow::Result<ModelOutcome>| match r {
-                Ok(o) => o.describe(),
+            // A model whose folded completion graph fails an axiom leaves the
+            // answer it stands for unchecked, so the run is not claimed as
+            // complete, and the failed axiom is named. A wrong "satisfiable"
+            // cannot pass this check, since no interpretation satisfies an
+            // unsatisfiable axiom set; nor can an ontology whose models are
+            // all infinite, which SHIQ allows.
+            let mut refused: Vec<serde_json::Value> = Vec::new();
+            let mut describe = |of: String, r: anyhow::Result<ModelOutcome>| match r {
+                Ok(o) => {
+                    if let Some(axiom) = o.unsatisfied_axiom() {
+                        refused.push(serde_json::json!({"model_of": of, "axiom": axiom}));
+                    }
+                    o.describe()
+                }
                 Err(e) => format!("no certificate: {e}"),
             };
             // Per class as well as per ontology. TBox consistency is honestly
@@ -4752,13 +5606,18 @@ impl DlReasoner {
                 let sub = root.join("classes").join(i.to_string());
                 classes.insert(
                     class.clone(),
-                    serde_json::json!(describe(reasoner.certify_class_satisfiable(class, &sub))),
+                    serde_json::json!(describe(
+                        format!("class {class}"),
+                        reasoner.certify_class_satisfiable(class, &sub)
+                    )),
                 );
             }
+            let tbox = describe("tbox".to_string(), reasoner.certify_tbox_consistent(&root.join("tbox")));
+            let abox = describe("abox".to_string(), reasoner.certify_abox_consistent(&root.join("abox")));
             output["model_certificate"] = serde_json::json!({
                 "dir": root.display().to_string(),
-                "tbox": describe(reasoner.certify_tbox_consistent(&root.join("tbox"))),
-                "abox": describe(reasoner.certify_abox_consistent(&root.join("abox"))),
+                "tbox": tbox,
+                "abox": abox,
                 "classes": classes,
                 "checker": "oo-dlmodel",
                 "theorem": "Dl.satisfiable_of_checkModel",
@@ -4773,6 +5632,10 @@ impl DlReasoner {
                     .collect::<Vec<_>>(),
                 "not_covered": "unsatisfiability and inconsistency carry no certificate",
             });
+            if !refused.is_empty() {
+                output["complete"] = serde_json::json!(false);
+            }
+            output["model_certificate_refused"] = serde_json::json!(refused);
         }
 
         if !explanations.is_empty() {
@@ -4798,20 +5661,27 @@ impl DlReasoner {
             .copied()
             .ok_or_else(|| anyhow::anyhow!("Unknown class: {}", class_iri))?;
 
-        match reasoner.explain_unsatisfiable(class_id) {
-            Some(steps) => Ok(serde_json::json!({
+        let (verdict, steps) = reasoner.decide_class_explained(class_id, reasoner.phase_deadline());
+        let mut out = match verdict {
+            Verdict::Unsatisfiable => serde_json::json!({
                 "class": class_iri,
                 "satisfiable": false,
                 "explanation": steps,
-            })
-            .to_string()),
-            None => Ok(serde_json::json!({
+            }),
+            Verdict::Satisfiable => serde_json::json!({
                 "class": class_iri,
                 "satisfiable": true,
-                "explanation": "Class is satisfiable — no clash found.",
-            })
-            .to_string()),
-        }
+                "explanation": "Class is satisfiable: no clash found.",
+            }),
+            Verdict::Unknown => serde_json::json!({
+                "class": class_iri,
+                "satisfiable": null,
+                "explanation": "Undetermined: the search stopped at its budget before it \
+                                finished, so no clash was found and none was ruled out.",
+            }),
+        };
+        reasoner.add_completeness(&mut out, graph, &verdict);
+        Ok(out.to_string())
     }
 
     /// Check if class_a ⊑ class_b. For agent-friendly MCP tools.
@@ -4834,18 +5704,19 @@ impl DlReasoner {
             .copied()
             .ok_or_else(|| anyhow::anyhow!("Unknown class: {}", sup_iri))?;
 
-        let (subsumed, trace) = reasoner.check_subsumption_explained(
+        let (verdict, trace) = reasoner.decide_subsumption_explained(
             &Concept::Atom(sub_id),
             &Concept::Atom(sup_id),
         );
 
-        Ok(serde_json::json!({
+        let mut out = serde_json::json!({
             "sub_class": sub_iri,
             "super_class": sup_iri,
-            "subsumed": subsumed,
+            "subsumed": verdict.is_unsat(),
             "trace": trace,
-        })
-        .to_string())
+        });
+        reasoner.add_completeness(&mut out, graph, &verdict);
+        Ok(out.to_string())
     }
 }
 
@@ -5179,9 +6050,10 @@ pub struct ClassificationResult {
 //     absent from the certificate and the checker never sees it.
 //  2. Nothing is emitted for an answer that is not positive, and nothing is
 //     emitted when the completion graph cannot be turned into a finite
-//     interpretation. `ModelOutcome::Refused` says which, and no file is
-//     written. Emitting something that will not check would be worse than
-//     emitting nothing.
+//     interpretation that satisfies the axioms. `ModelOutcome::Refused`, or
+//     `ModelOutcome::Unsatisfied` with the axiom that fails, says which, and no
+//     file is written. Emitting something that will not check would be worse
+//     than emitting nothing.
 //  3. The self-check below decides whether to emit. It is the same semantics
 //     `lean/Dl/Check.lean` implements, written twice on purpose: the Rust copy
 //     is a gate on the emitter, and the Lean copy is the one with the proof. A
@@ -5243,10 +6115,17 @@ pub enum ModelOutcome {
     Refuted,
     /// A resource budget was hit. Nothing was proven either way.
     Undetermined,
-    /// A positive answer was reached but the completion graph could not be
-    /// turned into a finite interpretation that satisfies the axioms. No file
-    /// was written. The string says why.
+    /// A positive answer was reached but no certificate could be written: a
+    /// name would not survive the format, there is nothing to certify, or the
+    /// completion graph did not fold into a well-formed finite interpretation.
+    /// No file was written. The string says why.
     Refused(String),
+    /// A positive answer was reached, the completion graph folded into a
+    /// finite interpretation, and that interpretation does not satisfy
+    /// `axiom`. No file was written. Either the answer is wrong or the
+    /// ontology has no finite model this folding finds, which SHIQ allows;
+    /// the answer is unchecked either way.
+    Unsatisfied { axiom: String },
 }
 
 impl ModelOutcome {
@@ -5266,6 +6145,18 @@ impl ModelOutcome {
             ModelOutcome::Refuted => "no certificate: the answer was negative".to_string(),
             ModelOutcome::Undetermined => "no certificate: the run was undetermined".to_string(),
             ModelOutcome::Refused(why) => format!("no certificate: {why}"),
+            ModelOutcome::Unsatisfied { axiom } => format!(
+                "no certificate: the folded completion graph does not satisfy the axiom `{axiom}`"
+            ),
+        }
+    }
+
+    /// The axiom the folded completion graph failed, when that is why there is
+    /// no certificate.
+    pub fn unsatisfied_axiom(&self) -> Option<&str> {
+        match self {
+            ModelOutcome::Unsatisfied { axiom } => Some(axiom),
+            _ => None,
         }
     }
 }
@@ -5863,6 +6754,15 @@ impl DlReasoner {
             }
             rext.entry((r, x)).or_default().push(y);
         }
+        // A universal role relates every element to every element, whatever
+        // edges the completion graph happens to hold.
+        let mut everything: Vec<u32> = kept.clone();
+        everything.sort_unstable();
+        for &u in &self.tbox.universal_roles {
+            for &x in &kept {
+                rext.insert((u, x), everything.clone());
+            }
+        }
         for v in rext.values_mut() {
             v.sort_unstable();
             v.dedup();
@@ -5995,10 +6895,9 @@ impl DlReasoner {
             )));
         }
         if let Some(bad) = axioms.iter().find(|a| !model.holds(a)) {
-            return Ok(ModelOutcome::Refused(format!(
-                "the folded completion graph does not satisfy the axiom `{}`",
-                axiom_line(&self.interner, bad, &mut None).replace('\t', " ")
-            )));
+            return Ok(ModelOutcome::Unsatisfied {
+                axiom: axiom_line(&self.interner, bad, &mut None).replace('\t', " "),
+            });
         }
 
         std::fs::create_dir_all(dir)?;
@@ -6029,7 +6928,8 @@ impl DlReasoner {
             anyhow::bail!("no class named {class_iri} in this ontology");
         };
         let concept = Concept::Atom(cid);
-        let mut tableau = Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline());
+        let mut tableau =
+            self.with_individuals(Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline()));
         tableau.capture = true;
         match tableau.decide(&concept) {
             Verdict::Unsatisfiable => return Ok(ModelOutcome::Refuted),
@@ -6064,6 +6964,59 @@ impl DlReasoner {
             .collect();
         v.sort();
         v
+    }
+
+    /// What this reasoner, as built from `graph`, does not model: the
+    /// constructs `unmodelled_constructs` finds in the graph, and any
+    /// cardinality restriction on a role that is not simple. Every entry point
+    /// that states an answer reads this list, so a construct added to it
+    /// reaches all of them.
+    ///
+    /// SHIQ allows a number restriction, `owl:FunctionalProperty` and
+    /// `owl:InverseFunctionalProperty` only on a SIMPLE role, one with no
+    /// transitive sub-role, because with a transitive one the logic is
+    /// undecidable and the calculus this tableau implements is not known to be
+    /// sound or complete. OWL 2 DL has the same global restriction, and HermiT
+    /// refuses such an ontology outright ("Non-simple property ... appears in
+    /// the cardinality restriction ..."). The tableau still runs over it and
+    /// its answers are kept, but they are not claimed as proofs.
+    pub fn constructs_not_modelled(&self, graph: &Arc<GraphStore>) -> Vec<(String, u64)> {
+        let mut found = Self::unmodelled_constructs(graph);
+        if self.non_simple_cardinalities > 0 {
+            found.push((
+                "cardinality restriction on a non-simple role".to_string(),
+                self.non_simple_cardinalities,
+            ));
+        }
+        if self.universal_counts > 0 {
+            found.push((
+                "number restriction on owl:topObjectProperty".to_string(),
+                self.universal_counts,
+            ));
+        }
+        let made_one = self.tbox.literals_made_one.lock().unwrap_or_else(|e| e.into_inner()).len();
+        if made_one > 0 {
+            found.push(("identity of literals with different lexical forms".to_string(), made_one as u64));
+        }
+        found
+    }
+
+    /// The fields an entry point that answers one question puts beside its
+    /// answer, so a caller can tell a finished answer from a partial read:
+    /// `search_finished` (the verdict is not undecided), `complete` (it is,
+    /// and every construct in the graph was modelled) and the constructs that
+    /// were not. The same reading `run` gives a whole classification.
+    fn add_completeness(&self, out: &mut serde_json::Value, graph: &Arc<GraphStore>, verdict: &Verdict) {
+        let unmodelled = self.constructs_not_modelled(graph);
+        let search_finished = !verdict.is_unknown();
+        out["complete"] = serde_json::json!(search_finished && unmodelled.is_empty());
+        out["search_finished"] = serde_json::json!(search_finished);
+        out["constructs_not_modelled"] = serde_json::json!(
+            unmodelled
+                .iter()
+                .map(|(k, n)| serde_json::json!({"construct": k, "occurrences": n}))
+                .collect::<Vec<_>>()
+        );
     }
 
     /// The OWL constructs present in the graph that this certificate layer does
@@ -6129,11 +7082,32 @@ impl DlReasoner {
                 found.push((label.to_string(), n));
             }
         }
+        // A data restriction is known by its property's declaration or by
+        // its filler. Nothing has to declare the property: the OWL API reads
+        // `∃p.xsd:integer` as a data restriction whatever `p` is, and with
+        // `∀p.xsd:string` beside it HermiT finds the class empty, which this
+        // reading never can. The bottom data property is left out, since it
+        // is modelled exactly (`ProcessedTBox::empty_roles`), and the top one,
+        // which is reported on its own below.
         let q = "SELECT (COUNT(DISTINCT ?r) AS ?n) WHERE { \
                  { ?r <http://www.w3.org/2002/07/owl#onDataRange> ?range } \
                  UNION { ?r <http://www.w3.org/2002/07/owl#onProperties> ?properties } \
                  UNION { ?r <http://www.w3.org/2002/07/owl#onProperty> ?p . \
                         ?p a <http://www.w3.org/2002/07/owl#DatatypeProperty> } \
+                 UNION { ?r <http://www.w3.org/2002/07/owl#onProperty> ?p . \
+                        { ?r <http://www.w3.org/2002/07/owl#someValuesFrom> ?d } \
+                        UNION { ?r <http://www.w3.org/2002/07/owl#allValuesFrom> ?d } \
+                        FILTER(?p != <http://www.w3.org/2002/07/owl#bottomDataProperty> \
+                               && ?p != <http://www.w3.org/2002/07/owl#topDataProperty>) \
+                        FILTER(EXISTS { ?d a <http://www.w3.org/2000/01/rdf-schema#Datatype> } \
+                               || (isIRI(?d) \
+                                   && (STRSTARTS(STR(?d), \"http://www.w3.org/2001/XMLSchema#\") \
+                                       || ?d IN (<http://www.w3.org/2000/01/rdf-schema#Literal>, \
+                                                 <http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral>, \
+                                                 <http://www.w3.org/1999/02/22-rdf-syntax-ns#langString>, \
+                                                 <http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral>, \
+                                                 <http://www.w3.org/2002/07/owl#real>, \
+                                                 <http://www.w3.org/2002/07/owl#rational>)))) } \
                  }";
         if let Ok(raw) = graph.sparql_select_union(q)
             && let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw)
@@ -6147,6 +7121,77 @@ impl DlReasoner {
                 // Read as a role to an opaque class: sound, and blind to
                 // values, so no datatype clash or value count is ever found.
                 found.push(("datatype restriction".to_string(), n));
+            }
+        }
+        // A value on a property with a data range, `p rdfs:range xsd:integer`
+        // with `s p "abc"`, say, which HermiT finds inconsistent. The parser
+        // skips a datatype range, since a datatype is no class, so no value
+        // was ever checked against one. A value whose own datatype is the
+        // range is not counted, nor is a range of rdfs:Literal; every other
+        // value on the property or on a sub-property of it is.
+        let q = "SELECT (COUNT(*) AS ?n) WHERE { \
+                 ?p <http://www.w3.org/2000/01/rdf-schema#range> ?d . \
+                 FILTER(?d != <http://www.w3.org/2000/01/rdf-schema#Literal>) \
+                 FILTER(EXISTS { ?p a <http://www.w3.org/2002/07/owl#DatatypeProperty> } \
+                        || EXISTS { ?d a <http://www.w3.org/2000/01/rdf-schema#Datatype> } \
+                        || (isIRI(?d) \
+                            && (STRSTARTS(STR(?d), \"http://www.w3.org/2001/XMLSchema#\") \
+                                || ?d IN (<http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral>, \
+                                          <http://www.w3.org/1999/02/22-rdf-syntax-ns#langString>, \
+                                          <http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral>, \
+                                          <http://www.w3.org/2002/07/owl#real>, \
+                                          <http://www.w3.org/2002/07/owl#rational>)))) \
+                 ?q <http://www.w3.org/2000/01/rdf-schema#subPropertyOf>* ?p . \
+                 ?s ?q ?v . \
+                 FILTER(isLiteral(?v)) \
+                 FILTER(!(isIRI(?d) \
+                          && (DATATYPE(?v) = ?d \
+                              || (?d = <http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral> \
+                                  && DATATYPE(?v) IN (<http://www.w3.org/2001/XMLSchema#string>, \
+                                                      <http://www.w3.org/1999/02/22-rdf-syntax-ns#langString>))))) \
+                 }";
+        if let Ok(raw) = graph.sparql_select_union(q)
+            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            let n = v["results"][0]["n"]
+                .as_str()
+                .and_then(|s| s.trim_matches('"').split('"').next())
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            if n > 0 {
+                found.push(("data value tested against a data range".to_string(), n));
+            }
+        }
+        // `owl:topDataProperty` relates every individual to every literal, and
+        // read as an ordinary role it relates nothing it is not made to, which
+        // is weaker. OWL 2 DL allows it only as the super-property of a
+        // sub-property axiom, where it holds of every property and needs no
+        // rule, and HermiT refuses every other use, so there is nothing to
+        // check a reading of them against. Each is reported: a restriction on
+        // it (through its `owl:onProperty`), a value asserted on it, and any
+        // axiom with it as subject but its declaration and annotations.
+        let q = "SELECT (COUNT(*) AS ?n) WHERE { \
+                 { ?s ?p <http://www.w3.org/2002/07/owl#topDataProperty> . \
+                   FILTER(?p != <http://www.w3.org/2000/01/rdf-schema#subPropertyOf>) } \
+                 UNION { ?s <http://www.w3.org/2002/07/owl#topDataProperty> ?o } \
+                 UNION { <http://www.w3.org/2002/07/owl#topDataProperty> ?p ?o . \
+                   FILTER(?p != <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> \
+                          || ?o != <http://www.w3.org/2002/07/owl#DatatypeProperty>) \
+                   FILTER(?p NOT IN (<http://www.w3.org/2000/01/rdf-schema#label>, \
+                                     <http://www.w3.org/2000/01/rdf-schema#comment>, \
+                                     <http://www.w3.org/2000/01/rdf-schema#seeAlso>, \
+                                     <http://www.w3.org/2000/01/rdf-schema#isDefinedBy>)) } \
+                 }";
+        if let Ok(raw) = graph.sparql_select_union(q)
+            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            let n = v["results"][0]["n"]
+                .as_str()
+                .and_then(|s| s.trim_matches('"').split('"').next())
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            if n > 0 {
+                found.push(("owl:topDataProperty outside the super-property position".to_string(), n));
             }
         }
         found
@@ -6165,7 +7210,8 @@ impl DlReasoner {
     /// names, and this method was documented nowhere. It is back where it
     /// belongs.
     pub fn certify_tbox_consistent(&self, dir: &Path) -> anyhow::Result<ModelOutcome> {
-        let mut tableau = Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline());
+        let mut tableau =
+            self.with_individuals(Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline()));
         tableau.capture = true;
         match tableau.decide(&Concept::Top) {
             Verdict::Unsatisfiable => return Ok(ModelOutcome::Refuted),
@@ -6198,7 +7244,8 @@ impl DlReasoner {
             anyhow::bail!("no class named {class_iri} in this ontology");
         };
         let concept = Concept::Atom(cid);
-        let mut tableau = Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline());
+        let mut tableau =
+            self.with_individuals(Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline()));
         match tableau.decide(&concept) {
             Verdict::Unsatisfiable => {}
             Verdict::Unknown => {
@@ -6230,7 +7277,8 @@ impl DlReasoner {
         &self,
         dir: &Path,
     ) -> anyhow::Result<crate::dl_refute::RefuteOutcome> {
-        let mut tableau = Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline());
+        let mut tableau =
+            self.with_individuals(Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline()));
         match tableau.decide(&Concept::Top) {
             Verdict::Unsatisfiable => {}
             Verdict::Unknown => {
