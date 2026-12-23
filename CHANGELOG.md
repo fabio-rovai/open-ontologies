@@ -107,6 +107,11 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **Studio Undo no longer drops a version when the project file cannot be
+  saved.** The failed save was only logged, so the undone edit came back at
+  the next start. Undo now shows a message, restores the version it was
+  undoing and keeps it on the stack (#536).
+
 - **The `owl-dl` tableau no longer misses entailments HermiT proves.** The
   `owl-dl` tableau could answer satisfiable, consistent or not subsumed where
   HermiT proves the opposite, and it still said `complete: true`. In the W3C

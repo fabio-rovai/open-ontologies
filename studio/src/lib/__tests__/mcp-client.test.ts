@@ -70,6 +70,24 @@ describe('the project file auto-save writes', () => {
   })
 })
 
+// A failed file write must be reported to the caller, so an undo can keep
+// its stack entry instead of dropping a version the file never lost (#536).
+describe('saveGraphToFile', () => {
+  it('reports failure when the server refuses the save', async () => {
+    reply = { error: 'permission denied' }
+    await expect(mcp.saveGraphToFile()).resolves.toBe(false)
+  })
+
+  it('reports failure when the request throws', async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('network down'))
+    await expect(mcp.saveGraphToFile()).resolves.toBe(false)
+  })
+
+  it('reports success when the file is written', async () => {
+    await expect(mcp.saveGraphToFile()).resolves.toBe(true)
+  })
+})
+
 // A panel that calls the engine before any MCP session exists gets HTTP 400
 // "Session ID is required", which Studio used to show in the panel instead of
 // opening a session and trying again.

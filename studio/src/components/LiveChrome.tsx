@@ -199,7 +199,7 @@ export function LiveChrome({ children }: { children: React.ReactNode }) {
       <div className="flex-1 flex overflow-hidden">
         <div className="flex-1 relative">
           {graphMode === '2d'
-            ? <TreeView onNodeSelect={setSelectedNode} />
+            ? <TreeView onNodeSelect={setSelectedNode} onMessage={(msg) => { setSaveMsg(msg); setTimeout(() => setSaveMsg(null), 4000); }} />
             : graphMode === 'graph'
               ? <GraphView onNodeSelect={setSelectedNode} selected={selectedNode} />
               : <Graph3D

@@ -145,12 +145,17 @@ export function currentProjectFile(): string {
   return projectFile;
 }
 
-export async function saveGraphToFile(): Promise<void> {
+export async function saveGraphToFile(): Promise<boolean> {
   try {
     const result = await apiPost('/save', { path: projectFile, format: 'turtle' }) as Record<string, unknown>;
-    if (result.error) console.warn('Failed to save graph to file:', result.error);
+    if (result.error) {
+      console.warn('Failed to save graph to file:', result.error);
+      return false;
+    }
+    return true;
   } catch (e) {
     console.warn('Failed to save graph to file:', e);
+    return false;
   }
 }
 
