@@ -2894,7 +2894,7 @@ impl OpenOntologiesServer {
         }).to_string()
     }
 
-    #[tool(name = "onto_extend", description = "Convenience pipeline: ingest data → validate with SHACL → run OWL reasoning, all in one call. Combines onto_ingest + onto_shacl + onto_reason. It takes no temporal scope arguments and inherits the refusal from the two tools it chains: over a store that describes its named graphs with the temporal vocabulary (https://open-ontologies.org/temporal#), this returns the error rather than a pipeline report, and the snapshot has to be run through onto_shacl and onto_reason directly with valid_at / as_of.")]
+    #[tool(name = "onto_extend", description = "Convenience pipeline: ingest data → validate with SHACL → run OWL reasoning, all in one call. Combines onto_ingest + onto_shacl + onto_reason. It does not run onto_defects, so call that first: it reasons over whatever the ontology declares. It takes no temporal scope arguments and inherits the refusal from the two tools it chains: over a store that describes its named graphs with the temporal vocabulary (https://open-ontologies.org/temporal#), this returns the error rather than a pipeline report, and the snapshot has to be run through onto_shacl and onto_reason directly with valid_at / as_of.")]
     async fn onto_extend(&self, Parameters(input): Parameters<OntoExtendInput>) -> String {
         use crate::ingest::DataIngester;
         use crate::mapping::MappingConfig;
@@ -3633,13 +3633,13 @@ impl OpenOntologiesServer {
         let msg = format!(
             "Ingest data from {} into the currently loaded ontology.\n\n\
             Steps:\n\
-            1. Call onto_map to inspect the data and suggest a mapping\n\
-            2. Review and adjust the mapping\n\
-            3. Call onto_ingest with the mapping to generate RDF triples\n\
-            4. Call onto_stats to verify triple counts\n\
-            5. Call onto_shacl to validate against SHACL shapes\n\
-            6. Call onto_defects, and fix what it reports before reasoning\n\
-            7. Call onto_dlp_boundary to see which axioms onto_reason cannot read\n\
+            1. Call onto_defects, and fix what it reports before mapping any data: a defect fixed later changes the ontology every later step was made against\n\
+            2. Call onto_dlp_boundary to see which axioms onto_reason cannot read\n\
+            3. Call onto_map to inspect the data and suggest a mapping\n\
+            4. Review and adjust the mapping\n\
+            5. Call onto_ingest with the mapping to generate RDF triples\n\
+            6. Call onto_stats to verify triple counts\n\
+            7. Call onto_shacl to validate against SHACL shapes\n\
             8. Call onto_reason to infer additional triples. Pass profile owl-rl-ext to run every rule onto_dlp_boundary reports on; the default profile, rdfs, runs fewer rules\n\
             9. Call onto_query to verify the ingested data",
             input.data_path

@@ -66,7 +66,7 @@ onto_ingest     →  file-based: CSV/JSON/NDJSON/XML/YAML/XLSX/Parquet → RDF
 onto_sql_ingest →  SQL-based: SELECT against Postgres or DuckDB → RDF
 onto_shacl      →  validate ingested data against shapes
 onto_reason     →  materialise inferred triples (rdfs / owl-rl)
-onto_extend     →  file-based shortcut: ingest + SHACL + reason in one call
+onto_extend     →  file-based shortcut: ingest + SHACL + reason in one call; run onto_defects before it
 ```
 
 ### Phase 6: Persist + Govern

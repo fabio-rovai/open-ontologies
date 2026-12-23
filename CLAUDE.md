@@ -163,30 +163,34 @@ When evolving an ontology in production, follow this Terraform-style cycle. Clau
 
 When applying an ontology to external data:
 
+### Check the ontology first
+
+1. Call `onto_defects`, then `onto_dlp_boundary`. Before we map any data, we need to look for any declarations that contradict each other. We also need to understand which axioms the rules cannot see. This is because a defect that is fixed later will change the ontology that the mapping, the ingest and the SHACL result were all made against.
+
 ### Inspect and Map
 
-1. Call `onto_map` with the data file — it returns field names, ontology classes/properties, and a suggested mapping
-2. Review the mapping — adjust predicates, set the class, mark lookup fields
-3. Optionally save the mapping to a file for reuse
+2. Call `onto_map` with the data file — it returns field names, ontology classes/properties, and a suggested mapping
+3. Review the mapping — adjust predicates, set the class, mark lookup fields
+4. Optionally save the mapping to a file for reuse
 
 ### Ingest
 
-4. Call `onto_ingest` with the data file and mapping — it generates RDF triples and loads them into the store
-5. Call `onto_stats` to verify triple counts match expectations
+5. Call `onto_ingest` with the data file and mapping — it generates RDF triples and loads them into the store
+6. Call `onto_stats` to verify triple counts match expectations
 
 ### Validate
 
-6. Call `onto_shacl` with SHACL shapes to validate the data against constraints
-7. Fix any violations (adjust mapping or data), re-ingest if needed
+7. Call `onto_shacl` with SHACL shapes to validate the data against constraints
+8. Fix any violations (adjust mapping or data), re-ingest if needed
 
 ### Reason
 
-8. Call `onto_reason` with profile `rdfs` or `owl-rl` to infer new triples
-9. Call `onto_query` to verify inferred knowledge is correct
+9. Call `onto_reason` with profile `rdfs` or `owl-rl` to infer new triples
+10. Call `onto_query` to verify inferred knowledge is correct
 
 ### Or use the convenience pipeline
 
-10. Call `onto_extend` to run ingest → SHACL → reason in one call
+11. Call `onto_extend` to run ingest → SHACL → reason in one call. It does not check the ontology first, so run `onto_defects` before it
 
 ## Semantic Search & Embedding Workflow
 

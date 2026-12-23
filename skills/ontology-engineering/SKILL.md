@@ -68,14 +68,14 @@ For evolving ontologies in production:
 
 When applying an ontology to external data:
 
-1. `onto_map` — generate mapping config from data schema + loaded ontology
-2. `onto_ingest` — parse a structured *file* (CSV, JSON, NDJSON, XML, YAML, XLSX, Parquet) into RDF
-3. `onto_sql_ingest` — run a SQL query against PostgreSQL or DuckDB (via `postgres://`, `duckdb:///path.duckdb`, `:memory:`, or a `*.duckdb` file path) and ingest result rows. Use this when the source data lives in a database, or when you want to use DuckDB as a federation layer over remote Parquet/CSV/JSON via the `httpfs`, `postgres_scanner`, `iceberg`, etc. extensions.
-4. `onto_import_schema` — introspect a PostgreSQL or DuckDB schema and generate OWL classes/properties/cardinality from tables/columns/PKs/FKs.
-5. `onto_shacl` — validate against SHACL shapes
-6. `onto_defects`, then `onto_dlp_boundary` — look for declarations that contradict each other, and learn which axioms the rules cannot see
+1. `onto_defects`, then `onto_dlp_boundary` — Before we map any data, we need to look for any declarations that contradict each other. We also need to understand which axioms the rules cannot see. This is because a defect that is fixed later will change the ontology that the mapping, the ingest and the SHACL result were all made against.
+2. `onto_map` — generate mapping config from data schema + loaded ontology
+3. `onto_ingest` — parse a structured *file* (CSV, JSON, NDJSON, XML, YAML, XLSX, Parquet) into RDF
+4. `onto_sql_ingest` — run a SQL query against PostgreSQL or DuckDB (via `postgres://`, `duckdb:///path.duckdb`, `:memory:`, or a `*.duckdb` file path) and ingest result rows. Use this when the source data lives in a database, or when you want to use DuckDB as a federation layer over remote Parquet/CSV/JSON via the `httpfs`, `postgres_scanner`, `iceberg`, etc. extensions.
+5. `onto_import_schema` — introspect a PostgreSQL or DuckDB schema and generate OWL classes/properties/cardinality from tables/columns/PKs/FKs.
+6. `onto_shacl` — validate against SHACL shapes
 7. `onto_reason` — run RDFS or OWL-RL inference
-8. Or use `onto_extend` to run the full file-based pipeline (ingest + SHACL + reason) in one call
+8. Or use `onto_extend` to ingest, validate with SHACL and reason in one call. It does not check the ontology first, so run `onto_defects` before it
 
 ## Reasoning and DL Explanation
 
