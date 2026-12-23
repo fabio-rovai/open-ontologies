@@ -144,7 +144,7 @@ path to make strict. `module_extract_test.rs` reads
 | `test_vocab_check.py` | `pyoxigraph` (a base dependency) | always present | **strict** |
 | `test_dataframe.py` | `fenic` | **nothing** — `fenic` is in no extra and no dependency list | **skips** |
 
-The other seven files under `python/tests/` have no skip path.
+The other fifteen files under `python/tests/` have no skip path (measured at `6a2d3695`).
 
 ## What is still open, and why
 
