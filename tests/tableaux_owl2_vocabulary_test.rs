@@ -557,3 +557,67 @@ fn a_model_certificate_makes_the_universal_property_total() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ── the top data property ───────────────────────────────────────────────
+
+/// The run is not complete and names `owl:topDataProperty` once per use.
+fn assert_top_data_reported(body: &str, uses: u64) {
+    let v = owl_dl(body);
+    assert_eq!(v["complete"], false, "{v}");
+    let entry = v["constructs_not_modelled"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["construct"] == "owl:topDataProperty outside the super-property position")
+        .cloned();
+    assert_eq!(entry.map(|c| c["occurrences"].clone()), Some(serde_json::json!(uses)), "{v}");
+}
+
+/// `A ⊑ ¬∃t.xsd:string` on `owl:topDataProperty`. The property relates every
+/// individual to every literal, and read as an ordinary role this was a
+/// satisfiable class with `complete: true`. HermiT refuses the ontology: OWL
+/// 2 DL allows `owl:topDataProperty` only as the super-property of a
+/// sub-property axiom. There is no answer to check, so the use is reported.
+#[test]
+fn a_restriction_on_the_top_data_property_is_reported() {
+    assert_top_data_reported(
+        r#"
+        ex:A a owl:Class ; rdfs:subClassOf [ a owl:Class ; owl:complementOf [ a owl:Restriction ;
+            owl:onProperty owl:topDataProperty ; owl:someValuesFrom xsd:string ] ] .
+        "#,
+        1,
+    );
+}
+
+/// `ex:x owl:topDataProperty "v"`. HermiT refuses it for the same reason.
+#[test]
+fn a_value_on_the_top_data_property_is_reported() {
+    assert_top_data_reported(r#"ex:x a owl:NamedIndividual ; owl:topDataProperty "v" ."#, 1);
+}
+
+/// `owl:topDataProperty rdfs:domain ex:C`. HermiT refuses it for the same
+/// reason.
+#[test]
+fn the_domain_of_the_top_data_property_is_reported() {
+    assert_top_data_reported(
+        r#"
+        owl:topDataProperty rdfs:domain ex:C . ex:C a owl:Class .
+        ex:B a owl:Class ; rdfs:subClassOf [ a owl:Class ; owl:complementOf ex:C ] .
+        "#,
+        1,
+    );
+}
+
+/// Control: `ex:d ⊑ owl:topDataProperty`, the one use OWL 2 DL allows, with
+/// a declaration and a label on the property. HermiT: consistent.
+#[test]
+fn control_a_sub_property_of_the_top_data_property() {
+    assert_consistent(
+        r#"
+        ex:d a owl:DatatypeProperty ; rdfs:subPropertyOf owl:topDataProperty .
+        owl:topDataProperty a owl:DatatypeProperty ; rdfs:label "top" .
+        ex:x a owl:NamedIndividual ; ex:d "v" .
+        "#,
+        true,
+    );
+}

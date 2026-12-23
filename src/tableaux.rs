@@ -6962,6 +6962,38 @@ impl DlReasoner {
                 found.push(("datatype restriction".to_string(), n));
             }
         }
+        // `owl:topDataProperty` relates every individual to every literal, and
+        // read as an ordinary role it relates nothing it is not made to, which
+        // is weaker. OWL 2 DL allows it only as the super-property of a
+        // sub-property axiom, where it holds of every property and needs no
+        // rule, and HermiT refuses every other use, so there is nothing to
+        // check a reading of them against. Each is reported: a restriction on
+        // it (through its `owl:onProperty`), a value asserted on it, and any
+        // axiom with it as subject but its declaration and annotations.
+        let q = "SELECT (COUNT(*) AS ?n) WHERE { \
+                 { ?s ?p <http://www.w3.org/2002/07/owl#topDataProperty> . \
+                   FILTER(?p != <http://www.w3.org/2000/01/rdf-schema#subPropertyOf>) } \
+                 UNION { ?s <http://www.w3.org/2002/07/owl#topDataProperty> ?o } \
+                 UNION { <http://www.w3.org/2002/07/owl#topDataProperty> ?p ?o . \
+                   FILTER(?p != <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> \
+                          || ?o != <http://www.w3.org/2002/07/owl#DatatypeProperty>) \
+                   FILTER(?p NOT IN (<http://www.w3.org/2000/01/rdf-schema#label>, \
+                                     <http://www.w3.org/2000/01/rdf-schema#comment>, \
+                                     <http://www.w3.org/2000/01/rdf-schema#seeAlso>, \
+                                     <http://www.w3.org/2000/01/rdf-schema#isDefinedBy>)) } \
+                 }";
+        if let Ok(raw) = graph.sparql_select_union(q)
+            && let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            let n = v["results"][0]["n"]
+                .as_str()
+                .and_then(|s| s.trim_matches('"').split('"').next())
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            if n > 0 {
+                found.push(("owl:topDataProperty outside the super-property position".to_string(), n));
+            }
+        }
         found
     }
 
