@@ -1607,10 +1607,13 @@ struct ProcessedTBox {
     binary_defs: HashMap<u32, Vec<(u32, Concept)>>,
     /// Disjointness pairs.
     disjoint_pairs: Vec<(Concept, Concept)>,
-    /// Transitive roles.
-    transitive_roles: HashSet<u32>,
     /// Role hierarchy: super-role → every sub-role, transitively.
     super_to_sub: HashMap<u32, HashSet<u32>>,
+    /// `r` → every transitive role `t` with `t ⊑* r`, `r` itself included
+    /// when it is transitive, sorted. This is what the ∀+ rule reads: a
+    /// `∀r.C` on a node puts `∀t.C` on each of its `t`-neighbours, because a
+    /// chain of `t` edges is a `t` edge and so an `r` edge.
+    trans_sub_roles: HashMap<u32, Vec<u32>>,
     /// Inverse role mapping (bidirectional): R → R⁻ and R⁻ → R.
     inverse_roles: HashMap<u32, u32>,
     /// Transitive closure of asserted Atom ⊑ Atom subsumption, used to decide
@@ -1802,6 +1805,17 @@ impl ProcessedTBox {
                 super_to_sub_map.entry(sup).or_default().insert(sub);
             }
         }
+        let mut trans_sub_roles: HashMap<u32, Vec<u32>> = HashMap::new();
+        for &t in &transitive_roles {
+            trans_sub_roles.entry(t).or_default().push(t);
+            for &sup in super_of.get(&t).into_iter().flatten() {
+                trans_sub_roles.entry(sup).or_default().push(t);
+            }
+        }
+        for v in trans_sub_roles.values_mut() {
+            v.sort_unstable();
+            v.dedup();
+        }
 
         // Transitive closure of asserted Atom ⊑ Atom subsumption. Needed because a
         // cardinality bound stated on a superclass constrains its subclasses too,
@@ -1869,8 +1883,8 @@ impl ProcessedTBox {
             gcis,
             binary_defs,
             disjoint_pairs: disjoint_pairs.to_vec(),
-            transitive_roles,
             super_to_sub: super_to_sub_map,
+            trans_sub_roles,
             inverse_roles,
             class_closure,
             role_domain,
@@ -2462,46 +2476,43 @@ impl Tableau {
 
         // Propagate ∀ labels from parent to new successor. What lands depends
         // on the `∀` label as well as on the edge.
+        //
+        // The new edge is a `role` edge, so it is an `S` edge for `role` and
+        // for every super-role `S` of it: a `∀S.C` on the parent puts `C` on
+        // the successor (the ∀-rule). And for every transitive `T` with
+        // `role ⊑* T ⊑* S`, the successor is a `T`-neighbour, so it also gets
+        // `∀T.C` (the ∀+ rule of SHIQ). Only `T = S = role` used to be handled,
+        // so a `∀r.C` did not follow a chain of a transitive sub-role `s ⊑ r`.
         let edge_ctx = self.ctx.clone();
         let mut parent_labels: Vec<Concept> = self.nodes[&parent_id].labels.iter().cloned().collect();
         parent_labels.sort_unstable();
-        for label in &parent_labels {
-            match label {
-                Concept::ForAll(r, f) if *r == role => {
-                    let mut d = edge_ctx.clone();
-                    d.extend(self.label_dep(parent_id, label));
-                    self.ctx = d;
-                    self.add_label(succ, *f.clone());
-                    if self.tbox.transitive_roles.contains(r) {
-                        self.add_label(succ, Concept::ForAll(*r, f.clone()));
-                    }
-                    self.ctx = edge_ctx.clone();
-                }
-                _ => {}
-            }
-        }
-
-        // Also propagate ∀S.C where S is a super-role of 'role'
-        // (if role ⊑ S, then an R-edge counts as an S-edge for ∀S propagation)
-        // Build super-roles of 'role'
-        let super_roles: Vec<u32> = self
+        let mut covering: Vec<u32> = self
             .tbox
             .super_to_sub
             .iter()
             .filter(|(_, subs)| subs.contains(&role))
             .map(|(&sup, _)| sup)
             .collect();
-        for sup_role in super_roles {
-            for label in &parent_labels {
-                if let Concept::ForAll(r, f) = label
-                    && *r == sup_role {
-                        let mut d = edge_ctx.clone();
-                        d.extend(self.label_dep(parent_id, label));
-                        self.ctx = d;
-                        self.add_label(succ, *f.clone());
-                        self.ctx = edge_ctx.clone();
-                    }
+        covering.push(role);
+        covering.sort_unstable();
+        covering.dedup();
+        for label in &parent_labels {
+            let Concept::ForAll(r, f) = label else {
+                continue;
+            };
+            if covering.binary_search(r).is_err() {
+                continue;
             }
+            let mut d = edge_ctx.clone();
+            d.extend(self.label_dep(parent_id, label));
+            self.ctx = d;
+            self.add_label(succ, *f.clone());
+            for t in self.tbox.trans_sub_roles.get(r).cloned().unwrap_or_default() {
+                if covering.binary_search(&t).is_ok() {
+                    self.add_label(succ, Concept::ForAll(t, f.clone()));
+                }
+            }
+            self.ctx = edge_ctx.clone();
         }
 
         // The forward edge was added by `add_role_edge` above, together with the
@@ -2725,8 +2736,8 @@ impl Tableau {
                         Concept::ForAll(role, filler) => {
                             let role = *role;
                             let filler = *filler.clone();
-                            let is_transitive = self.tbox.transitive_roles.contains(&role);
-                            let succs = self.successors(nid, role);
+                            let mut succs: Vec<u32> = self.successors(nid, role).into_iter().collect();
+                            succs.sort_unstable();
                             let forall_dep = self.ctx.clone();
                             for s in succs {
                                 if !self.nodes.contains_key(&s) {
@@ -2738,8 +2749,26 @@ impl Tableau {
                                 if self.add_label(s, filler.clone()) {
                                     changed = true;
                                 }
-                                if is_transitive {
-                                    let forall = Concept::ForAll(role, Box::new(filler.clone()));
+                            }
+                            // ∀+-rule: for every transitive `t ⊑* role`, each
+                            // `t`-neighbour gets `∀t.C`, so the constraint
+                            // follows a chain of `t` edges, each of which is
+                            // an edge of `role`. `t = role` is the case this
+                            // rule always handled; a transitive SUB-role was
+                            // missed, so `∀r.C` with `Trans(s)` and `s ⊑ r`
+                            // stopped after one `s` step.
+                            let trans = self.tbox.trans_sub_roles.get(&role).cloned().unwrap_or_default();
+                            for t in trans {
+                                let mut ts: Vec<u32> = self.successors(nid, t).into_iter().collect();
+                                ts.sort_unstable();
+                                for s in ts {
+                                    if !self.nodes.contains_key(&s) {
+                                        continue;
+                                    }
+                                    let mut d = forall_dep.clone();
+                                    d.extend(self.edge_dep(nid, t, s));
+                                    self.ctx = d;
+                                    let forall = Concept::ForAll(t, Box::new(filler.clone()));
                                     if self.add_label(s, forall) {
                                         changed = true;
                                     }
