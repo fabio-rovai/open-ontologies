@@ -150,8 +150,12 @@ fn datatype_properties(graph: &Arc<GraphStore>, class_iri: &str) -> Vec<String> 
 }
 
 /// Pull every owl:Class IRI in the graph.
+///
+/// The query used to end in `LIMIT 5000` with no order, so on a larger
+/// ontology the alignment compared an arbitrary 5,000 classes and reported
+/// 5,000 as the class count.
 pub fn list_classes(graph: &Arc<GraphStore>) -> Vec<String> {
-    let q = "SELECT DISTINCT ?c WHERE { ?c a <http://www.w3.org/2002/07/owl#Class> } LIMIT 5000";
+    let q = "SELECT DISTINCT ?c WHERE { ?c a <http://www.w3.org/2002/07/owl#Class> }";
     sparql_iri_list(graph, q, "c")
 }
 
