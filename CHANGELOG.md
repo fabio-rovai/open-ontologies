@@ -139,6 +139,21 @@ All notable changes to Open Ontologies are documented here.
   true for `reason --profile owl-dl`. However, the library can write a closed
   tableau that Lean checks, and only the tests call it. Both docs say this now.
   `docs/assurance-architecture.md` no longer says there is no Aeneas.
+- **The support tools read every claim (#526).** `onto_support_check` and
+  `onto_support_report` now read every claim and every source link, so the
+  totals and the unsourced rate cover the whole graph. Before, they stopped at
+  5,000 without saying so, and could list a claim as unsourced while it cited a
+  source.
+- **`onto_version` counts what it stores (#530).** A saved version reads its
+  content and its count from the same moment. In the history, the count of the
+  version will always match what is restored with `onto_rollback`. In the past,
+  a write that was done during the save could result in a version being listed
+  with 2,000 triples that restored none.
+- **`onto_align_flora` compares every class (#551).** The alignment now
+  compares every class of both ontologies. In the old version of the
+  alignment, it would read up to 5,000 classes per ontology. It would not put
+  the classes in any order and would report 5,000 as the class count. It would
+  not say that the remaining classes were left out of the alignment.
 
 - **The `owl-dl` tableau no longer misses entailments HermiT proves.** The
   `owl-dl` tableau could answer satisfiable, consistent or not subsumed where
