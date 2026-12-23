@@ -1,0 +1,94 @@
+// SPDX-FileCopyrightText: 2026 Fabio Rovai
+// SPDX-License-Identifier: MIT
+
+//! `owl:sameAs`, `owl:differentFrom` and `owl:AllDifferent` on named
+//! individuals.
+//!
+//! Every named individual is a nominal node, so `a = b` is `{b}` on `a`'s
+//! node, which the o-rule then merges with `b`'s, and `a ≠ b` is `¬{b}` on
+//! `a`'s node, which clashes with any merge of the two. `owl:AllDifferent`
+//! is `a ≠ b` for every pair of its members. All three used to be reported
+//! as not modelled and their effect on the answer left out.
+//!
+//! Every expected answer was produced by HermiT 1.4.3.456 (OWL API 4.5.29),
+//! run on 2026-12-23 over the same Turtle through
+//! `benchmark/reasoner/JavaReasoner.java`.
+
+use open_ontologies::graph::GraphStore;
+use open_ontologies::reason::Reasoner;
+use std::sync::Arc;
+
+const PREFIXES: &str = r#"
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+"#;
+
+fn owl_dl(body: &str) -> serde_json::Value {
+    let store = Arc::new(GraphStore::new());
+    store.load_turtle(&format!("{PREFIXES}{body}"), None).unwrap();
+    serde_json::from_str(&Reasoner::run(&store, "owl-dl", false).unwrap()).unwrap()
+}
+
+fn decided_and_complete(v: &serde_json::Value) {
+    assert_eq!(v["search_finished"], true, "{}", v["budget_exhausted_in"]);
+    assert_eq!(v["complete"], true, "{}", v["constructs_not_modelled"]);
+}
+
+/// HermiT: inconsistent. `a` is a `B`, `b` is not, and they are one
+/// individual.
+#[test]
+fn same_as_makes_two_individuals_one() {
+    let v = owl_dl(":B a owl:Class . :a a owl:NamedIndividual , :B . :b a owl:NamedIndividual , [ owl:complementOf :B ] . :a owl:sameAs :b .");
+    decided_and_complete(&v);
+    assert_eq!(v["consistent"], false, "{v}");
+}
+
+/// HermiT: inconsistent. `f` is functional, so `c`'s two `f`-values are one
+/// individual, and they are asserted different.
+#[test]
+fn different_from_forbids_the_merge_a_functional_role_needs() {
+    let v = owl_dl(
+        ":f a owl:ObjectProperty , owl:FunctionalProperty . :a a owl:NamedIndividual . :b a owl:NamedIndividual .\n\
+         :c a owl:NamedIndividual ; :f :a , :b . :a owl:differentFrom :b .",
+    );
+    decided_and_complete(&v);
+    assert_eq!(v["consistent"], false, "{v}");
+}
+
+/// HermiT: inconsistent. The same, with three values made pairwise
+/// different by one `owl:AllDifferent`.
+#[test]
+fn all_different_makes_every_pair_of_its_members_different() {
+    let v = owl_dl(
+        ":f a owl:ObjectProperty , owl:FunctionalProperty . :c a owl:NamedIndividual ; :f :a , :b , :d .\n\
+         :a a owl:NamedIndividual . :b a owl:NamedIndividual . :d a owl:NamedIndividual .\n\
+         [ a owl:AllDifferent ; owl:distinctMembers ( :a :b :d ) ] .",
+    );
+    decided_and_complete(&v);
+    assert_eq!(v["consistent"], false, "{v}");
+}
+
+/// HermiT: inconsistent. The OWL 2 spelling, `owl:members`, says the same.
+#[test]
+fn all_different_with_owl_members_says_the_same() {
+    let v = owl_dl(
+        ":f a owl:ObjectProperty , owl:FunctionalProperty . :c a owl:NamedIndividual ; :f :a , :b , :d .\n\
+         :a a owl:NamedIndividual . :b a owl:NamedIndividual . :d a owl:NamedIndividual .\n\
+         [ a owl:AllDifferent ; owl:members ( :a :b :d ) ] .",
+    );
+    decided_and_complete(&v);
+    assert_eq!(v["consistent"], false, "{v}");
+}
+
+/// HermiT: consistent. Without `owl:differentFrom` the two values of the
+/// functional role are simply the same individual.
+#[test]
+fn without_an_inequality_the_functional_role_merges_its_values() {
+    let v = owl_dl(
+        ":f a owl:ObjectProperty , owl:FunctionalProperty . :a a owl:NamedIndividual . :b a owl:NamedIndividual .\n\
+         :c a owl:NamedIndividual ; :f :a , :b .",
+    );
+    decided_and_complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
+}

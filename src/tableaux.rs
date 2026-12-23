@@ -31,6 +31,8 @@
 //! | InvFun | InverseFunctionalProperty  | ✅     |
 //! | ABox   | NamedIndividual            | ✅     |
 //! | {a}    | oneOf, object hasValue     | ✅     |
+//! | a = b  | sameAs                     | ✅     |
+//! | a ≠ b  | differentFrom, AllDifferent | ✅    |
 //! |        | AsymmetricProperty         | ❌     |
 //! |        | ReflexiveProperty          | ❌     |
 //! |        | IrreflexiveProperty        | ❌     |
@@ -115,6 +117,10 @@ const OWL_BOTTOM_OBJECT: &str = "<http://www.w3.org/2002/07/owl#bottomObjectProp
 const OWL_BOTTOM_DATA: &str = "<http://www.w3.org/2002/07/owl#bottomDataProperty>";
 const OWL_TOP_OBJECT: &str = "<http://www.w3.org/2002/07/owl#topObjectProperty>";
 const OWL_ONE_OF: &str = "<http://www.w3.org/2002/07/owl#oneOf>";
+const OWL_SAME_AS: &str = "<http://www.w3.org/2002/07/owl#sameAs>";
+const OWL_DIFFERENT_FROM: &str = "<http://www.w3.org/2002/07/owl#differentFrom>";
+const OWL_ALL_DIFFERENT: &str = "<http://www.w3.org/2002/07/owl#AllDifferent>";
+const OWL_DISTINCT_MEMBERS: &str = "<http://www.w3.org/2002/07/owl#distinctMembers>";
 
 /// The name of the atom that stands for the nominal `{a}`.
 ///
@@ -1158,7 +1164,62 @@ impl OwlParser {
         }
         individual_subjects.extend(untyped_role_subjects);
 
-        // An individual a nominal names is an individual too,
+        // `owl:sameAs`, `owl:differentFrom` and `owl:AllDifferent` over
+        // individuals. Each side is an individual, read as the nominal it
+        // names: `a = b` puts `{b}` on `a`, which the o-rule merges, and `a ≠
+        // b` puts `¬{b}` on `a`. A literal on either side is not an
+        // individual and the statement is left alone.
+        let mut same_individuals: Vec<(u32, u32)> = Vec::new();
+        let mut different_individuals: Vec<(u32, u32)> = Vec::new();
+        let mut equality_subjects: Vec<String> = Vec::new();
+        let pairs_of = |p: &str| -> Vec<(String, String)> {
+            self.index
+                .by_subject
+                .iter()
+                .flat_map(|(s, pairs)| {
+                    pairs.iter().filter(|(q, _)| q == p).map(move |(_, o)| (s.clone(), o.clone()))
+                })
+                .filter(|(s, o)| !s.starts_with('"') && !o.starts_with('"'))
+                .collect()
+        };
+        let same_raw = pairs_of(OWL_SAME_AS);
+        let mut different_raw = pairs_of(OWL_DIFFERENT_FROM);
+        let mut all_different: Vec<String> = subject_types
+            .iter()
+            .filter(|(_, types)| types.iter().any(|t| t == OWL_ALL_DIFFERENT))
+            .map(|(s, _)| s.clone())
+            .collect();
+        all_different.sort();
+        for node in all_different {
+            let Some(head) = self
+                .index
+                .object(&node, OWL_DISTINCT_MEMBERS)
+                .or_else(|| self.index.object(&node, OWL_MEMBERS))
+            else {
+                continue;
+            };
+            let members: Vec<String> =
+                self.index.walk_list(&head).into_iter().filter(|m| !m.starts_with('"')).collect();
+            for i in 0..members.len() {
+                for j in (i + 1)..members.len() {
+                    different_raw.push((members[i].clone(), members[j].clone()));
+                }
+            }
+        }
+        for (a, b) in &same_raw {
+            self.nominal(b);
+            same_individuals.push((self.interner.intern(a), self.interner.intern(b)));
+            equality_subjects.push(a.clone());
+            equality_subjects.push(b.clone());
+        }
+        for (a, b) in &different_raw {
+            self.nominal(b);
+            different_individuals.push((self.interner.intern(a), self.interner.intern(b)));
+            equality_subjects.push(a.clone());
+            equality_subjects.push(b.clone());
+        }
+
+        // An individual a nominal or an equality names is an individual too,
         // and what the graph says about it has to be read: `{a} ⊑ C` with `a`
         // typed `¬C` is a contradiction on `a`'s own triples. A schema subject
         // is not read as one, as above; its nominal still denotes an element.
@@ -1169,6 +1230,7 @@ impl OwlParser {
             .nominals
             .keys()
             .map(|&i| self.interner.resolve(i).to_string())
+            .chain(equality_subjects)
             .filter(|s| self.index.by_subject.contains_key(s) && !schema_subject(s))
             .collect();
         individual_subjects.append(&mut named_by_nominal);
@@ -1236,7 +1298,7 @@ impl OwlParser {
         }
 
         // Every individual is a nominal: `{a}` on its node, merged by the
-        // o-rule with any node a nominal puts it on. Literals
+        // o-rule with any node a nominal or an equality puts it on. Literals
         // that are nodes keep their own atom, since a data value is not one.
         let mut endpoints: Vec<String> = read.into_iter().collect();
         for &(a, _, b) in &role_assertions {
@@ -1249,6 +1311,14 @@ impl OwlParser {
             if !e.starts_with('"') {
                 self.nominal(&e);
             }
+        }
+        for &(a, _) in &same_individuals {
+            let s = self.interner.resolve(a).to_string();
+            self.nominal(&s);
+        }
+        for &(a, _) in &different_individuals {
+            let s = self.interner.resolve(a).to_string();
+            self.nominal(&s);
         }
 
         // Anonymous inverse expressions met while parsing class expressions,
@@ -1280,6 +1350,8 @@ impl OwlParser {
 
         ParseResult {
             nominals: self.nominals,
+            same_individuals,
+            different_individuals,
             interner: self.interner,
             cardinality_roles: self.cardinalities.into_values().collect(),
             axioms,
@@ -1522,8 +1594,13 @@ pub(crate) struct ParseResult {
     pub(crate) definitions: HashMap<u32, Concept>,
     /// Every individual, with the atom that stands for its nominal `{a}`:
     /// the members of an `owl:oneOf`, the values of an object `owl:hasValue`,
-    /// and every individual of the ABox.
+    /// the sides of an `owl:sameAs` or `owl:differentFrom`, and every
+    /// individual of the ABox.
     pub(crate) nominals: std::collections::BTreeMap<u32, u32>,
+    /// `owl:sameAs` between individuals, as pairs of individual ids.
+    pub(crate) same_individuals: Vec<(u32, u32)>,
+    /// `owl:differentFrom`, and each pair of an `owl:AllDifferent`.
+    pub(crate) different_individuals: Vec<(u32, u32)>,
 }
 
 /// The OWL parser's reading of a triple set, before `ProcessedTBox` absorbs it.
@@ -1866,7 +1943,7 @@ struct ProcessedTBox {
     /// `nominal_name`.
     nominals: HashSet<u32>,
     /// Whether a nominal can be on a node other than its individual's: a
-    /// concept uses one. Then the
+    /// concept or an equality between individuals uses one. Then the
     /// tableau is the SHOIQ one of Horrocks and Sattler (JAR 39, 2007): the
     /// o-rule merges two nodes carrying one nominal, the NN-rule fixes the
     /// number of blockable predecessors of a nominal node a `≤` bound
@@ -4575,6 +4652,18 @@ impl DlReasoner {
             .filter(|&o| result.interner.resolve(o).starts_with('"'))
             .collect();
 
+        // Equality and inequality between individuals, through their
+        // nominals: `a = b` is `{b}` on `a` and `a ≠ b` is `¬{b}` on `a`.
+        for &(a, b) in &result.same_individuals {
+            if a != b {
+                let nb = result.nominals[&b];
+                result.individual_anon_types.entry(a).or_default().push(Concept::Atom(nb));
+            }
+        }
+        for &(a, b) in &result.different_individuals {
+            let nb = result.nominals[&b];
+            result.individual_anon_types.entry(a).or_default().push(Concept::NegAtom(nb));
+        }
         tbox.nominals = result.nominals.values().copied().collect();
         let uses_nominal = |c: &Concept| concept_mentions_any(c, &tbox.nominals);
         let tbox_nominals = result.axioms.iter().any(|(a, b)| uses_nominal(a) || uses_nominal(b))
@@ -7253,8 +7342,9 @@ impl DlReasoner {
         // written.
         if axioms.iter().any(|a| a.mentions_any(&self.tbox.nominals)) {
             return Ok(ModelOutcome::Refused(
-                "the axioms use a nominal (owl:oneOf or an object owl:hasValue), which the \
-                 lean/Dl fragment cannot state, so no model is written for oo-dlmodel to check"
+                "the axioms use a nominal (owl:oneOf, an object owl:hasValue, owl:sameAs or \
+                 owl:differentFrom), which the lean/Dl fragment cannot state, so no model is \
+                 written for oo-dlmodel to check"
                     .to_string(),
             ));
         }
@@ -7567,13 +7657,15 @@ impl DlReasoner {
 
     /// `unmodelled_constructs`, for a reader that models nominals or not.
     ///
-    /// The tableau reads `owl:oneOf` over individuals and an object
-    /// `owl:hasValue` through nominals, so for it they are modelled. A data
-    /// value is no nominal: an `owl:hasValue` on one and an `owl:oneOf` over
-    /// them stay listed. The EL classifier reads a nominal as an ordinary
-    /// atom, so for it every one of them is still listed.
+    /// The tableau reads `owl:oneOf` over individuals, an object `owl:hasValue`,
+    /// `owl:sameAs`, `owl:differentFrom` and `owl:AllDifferent` through
+    /// nominals, so for it they are modelled. A data value is no nominal: an
+    /// `owl:hasValue` on one and an `owl:oneOf` over them stay listed. The EL
+    /// classifier reads a nominal as an ordinary atom, so for it every one of
+    /// them is still listed.
     fn unmodelled_by(graph: &Arc<GraphStore>, nominals_modelled: bool) -> Vec<(String, u64)> {
-        const BY_NOMINALS: [&str; 2] = ["owl:oneOf", "owl:hasValue"];
+        const BY_NOMINALS: [&str; 5] =
+            ["owl:sameAs", "owl:differentFrom", "owl:oneOf", "owl:hasValue", "owl:AllDifferent"];
         let count = |q: &str| -> u64 {
             let Ok(raw) = graph.sparql_select_union(q) else { return 0 };
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else { return 0 };
