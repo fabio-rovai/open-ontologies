@@ -1831,6 +1831,26 @@ fn concept_mentions_any(c: &Concept, atoms: &HashSet<u32>) -> bool {
     }
 }
 
+/// The atoms of `among` that `c` mentions, added to `out`.
+fn collect_atoms_among(c: &Concept, among: &HashSet<u32>, out: &mut HashSet<u32>) {
+    match c {
+        Concept::Top | Concept::Bottom => {}
+        Concept::Atom(a) | Concept::NegAtom(a) => {
+            if among.contains(a) {
+                out.insert(*a);
+            }
+        }
+        Concept::And(cs) | Concept::Or(cs) => {
+            for x in cs {
+                collect_atoms_among(x, among, out);
+            }
+        }
+        Concept::Exists(_, f) | Concept::ForAll(_, f) | Concept::MinCard(_, _, f) | Concept::MaxCard(_, _, f) => {
+            collect_atoms_among(f, among, out)
+        }
+    }
+}
+
 /// Every role a concept mentions.
 fn collect_roles(c: &Concept, out: &mut BTreeSet<u32>) {
     match c {
@@ -4548,6 +4568,8 @@ pub struct DlReasoner {
     nominals: std::collections::BTreeMap<u32, u32>,
     /// The other way round: a nominal's atom, with its individual.
     nominal_individual: HashMap<u32, u32>,
+    /// The atoms of the nominals some axiom or individual's type mentions.
+    mentioned_nominals: HashSet<u32>,
 }
 
 /// The parsed axioms, kept whole for the model emitter.
@@ -4671,6 +4693,19 @@ impl DlReasoner {
             || result.role_domains.iter().chain(&result.role_ranges).any(|(_, c)| uses_nominal(c));
         tbox.nominals_in_play =
             tbox_nominals || result.individual_anon_types.values().flatten().any(uses_nominal);
+        // The nominals an axiom or a type mentions. Only an individual among
+        // them needs a node when nothing else gives it one.
+        let mut mentioned_nominals: HashSet<u32> = HashSet::new();
+        for c in result
+            .axioms
+            .iter()
+            .chain(&result.disjoint_pairs)
+            .flat_map(|(a, b)| [a, b])
+            .chain(result.role_domains.iter().chain(&result.role_ranges).map(|(_, c)| c))
+            .chain(result.individual_anon_types.values().flatten())
+        {
+            collect_atoms_among(c, &tbox.nominals, &mut mentioned_nominals);
+        }
         let tbox = Arc::new(tbox);
 
         // With a nominal in the TBox a class is satisfiable only together with
@@ -4728,6 +4763,7 @@ impl DlReasoner {
         Ok(Self {
             nominals: result.nominals,
             nominal_individual,
+            mentioned_nominals,
             interner: result.interner,
             non_simple_cardinalities: non_simple_cardinalities as u64,
             abox_in_every_test,
@@ -5655,8 +5691,17 @@ impl DlReasoner {
 
         // An individual named only by a nominal denotes an element as well:
         // `{a} ⊑ ⊥` is a contradiction with no assertion about `a` at all.
-        let named_only: Vec<u32> =
-            self.nominals.keys().copied().filter(|i| !ind_to_node.contains_key(i)).collect();
+        // One that nothing mentions, say only declared, constrains nothing:
+        // any element of any model can be it. It gets no node, as before
+        // nominals, since a node with only the GCIs on it is one more element
+        // the search has to build a tree for, and that took a 3-individual
+        // ABox from 0.1 s to past its budget.
+        let named_only: Vec<u32> = self
+            .nominals
+            .iter()
+            .filter(|(i, atom)| !ind_to_node.contains_key(i) && self.mentioned_nominals.contains(atom))
+            .map(|(&i, _)| i)
+            .collect();
         for ind in named_only {
             let node_id = tableau.fresh_node(None, None);
             ind_to_node.insert(ind, node_id);

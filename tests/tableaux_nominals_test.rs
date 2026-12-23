@@ -282,6 +282,42 @@ fn a_successor_of_an_individual_is_never_blocked() {
     assert_eq!(v["consistent"], false, "{v}");
 }
 
+/// HermiT: consistent, `C2` unsatisfiable, no subsumption. No nominal is
+/// used, and `a0` is only declared. Every individual has a nominal, and a
+/// node was made for each one nothing else gave a node, `a0` here, with
+/// only the GCIs on it. Building that element's tree next to the other two
+/// individuals took the ABox check past 20,000 steps. Without the node (and
+/// before nominals there was none either) the whole run fits in 800 steps
+/// a tableau. The case was generated for the HermiT differential
+/// (`owl2-1-1523`, its `owl:differentFrom` dropped).
+#[test]
+fn an_individual_nothing_mentions_adds_no_node() {
+    let v = owl_dl_within(
+        r#"
+        :C0 a owl:Class . :C1 a owl:Class . :C2 a owl:Class .
+        :r0 a owl:ObjectProperty , owl:FunctionalProperty . :r1 a owl:ObjectProperty , owl:SymmetricProperty .
+        :a0 a owl:NamedIndividual . :a1 a owl:NamedIndividual . :a2 a owl:NamedIndividual .
+        :C2 rdfs:subClassOf [ a owl:Class ; owl:intersectionOf (
+            [ a owl:Restriction ; owl:onProperty :r1 ; owl:maxCardinality "2"^^xsd:nonNegativeInteger ]
+            [ a owl:Class ; owl:intersectionOf ( :C2 :C0 ) ] ) ] .
+        :C0 owl:equivalentClass [ a owl:Restriction ; owl:onProperty :r0 ;
+            owl:maxQualifiedCardinality "0"^^xsd:nonNegativeInteger ;
+            owl:onClass [ a owl:Restriction ; owl:onProperty :r1 ; owl:allValuesFrom :C1 ] ] .
+        :C2 owl:disjointWith [ a owl:Restriction ; owl:onProperty :r0 ;
+            owl:maxQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onClass :C1 ] .
+        :C0 owl:equivalentClass [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :r0 ] ;
+            owl:cardinality "2"^^xsd:nonNegativeInteger ] .
+        :a1 a [ a owl:Class ; owl:unionOf ( :C0 :C1 ) ] .
+        :a2 a :C0 .
+        "#,
+        20_000,
+    );
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
+    assert_eq!(unsat(&v), set(&["C2"]));
+    assert_eq!(pairs(&v), pair_set(&[]));
+}
+
 const PUNNING: &str = r#"
 :X a owl:Class , owl:NamedIndividual ; rdfs:subClassOf owl:Nothing .
 :Y a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:oneOf ( :X ) ] .

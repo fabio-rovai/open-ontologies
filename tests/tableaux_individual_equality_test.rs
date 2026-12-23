@@ -92,3 +92,16 @@ fn without_an_inequality_the_functional_role_merges_its_values() {
     decided_and_complete(&v);
     assert_eq!(v["consistent"], true, "{v}");
 }
+
+/// HermiT: inconsistent. `⊤ ⊑ {a}` leaves one element, and `b`, which is
+/// only declared, has to be a second one. `b` is named by nothing but the
+/// inequality, and that still gives it a node.
+#[test]
+fn an_individual_named_only_by_an_inequality_is_still_an_element() {
+    let v = owl_dl(
+        ":a a owl:NamedIndividual . :b a owl:NamedIndividual . :a owl:differentFrom :b .\n\
+         owl:Thing rdfs:subClassOf [ a owl:Class ; owl:oneOf ( :a ) ] .",
+    );
+    decided_and_complete(&v);
+    assert_eq!(v["consistent"], false, "{v}");
+}
