@@ -7,14 +7,16 @@ import { useEngine } from '../../hooks/useEngine'
 import { TreeView } from '../TreeView'
 
 // The engine is replaced. Every call the tree view and `connect` make is
-// written to `engine.log` in the order it happens, and the test can hold the
-// project-file load, or the snapshot with a given label, open until it says so.
+// written to `engine.log` in the order it happens. The test can hold the
+// project-file load, or the snapshot with a given label, open until it says
+// so, and can make the snapshot with a given label fail.
 const engine = vi.hoisted(() => ({
   log: [] as string[],
   holdLoad: false,
   finishLoad: (_loaded: boolean) => {},
   holdSnapshots: new Set<string>(),
   heldSnapshots: new Map<string, () => void>(),
+  failSnapshots: new Set<string>(),
 }))
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }))
@@ -35,8 +37,9 @@ vi.mock('../../lib/mcp-client', () => ({
   sparqlQuery: vi.fn(async () => JSON.stringify({ results: [] })),
   saveVersion: vi.fn((label: string) => {
     engine.log.push(`snapshot ${label}`)
-    return new Promise<void>(resolve => {
-      if (engine.holdSnapshots.has(label)) engine.heldSnapshots.set(label, resolve)
+    return new Promise<void>((resolve, reject) => {
+      if (engine.failSnapshots.has(label)) reject(new Error(`onto_version failed: ${label}`))
+      else if (engine.holdSnapshots.has(label)) engine.heldSnapshots.set(label, resolve)
       else resolve()
     })
   }),
@@ -69,6 +72,7 @@ beforeEach(() => {
   engine.holdLoad = false
   engine.holdSnapshots.clear()
   engine.heldSnapshots.clear()
+  engine.failSnapshots.clear()
   useEngine.setState({ status: 'disconnected', stats: null, error: null })
   // jsdom has no ResizeObserver, and the tree measures its viewport with one.
   vi.stubGlobal('ResizeObserver', class {
@@ -81,6 +85,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -136,5 +141,35 @@ describe('TreeView', () => {
 
     // Let the notification `connect` sends land while this view is mounted.
     await settle(() => notified)
+  })
+
+  // #537: the tree reloads when the engine connects and again at the
+  // notification `connect` sends, and each reload saved a snapshot. With
+  // nothing edited, Undo offered to go back to an identical copy.
+  it('starts with one snapshot and Undo disabled when nothing was edited', async () => {
+    render(<TreeView onNodeSelect={() => {}} />)
+    const notified = nextGraphChange()
+    await settle(() => useEngine.getState().connect())
+    await settle(() => notified)
+
+    expect(snapshots()).toEqual(['snapshot studio_auto_v0'])
+    expect(undo().disabled).toBe(true)
+    expect(undo().title).toBe('No versions to undo')
+  })
+
+  // The other half of #537: when the first snapshot fails, the reload at the
+  // notification takes it instead, so the first edit can still be undone.
+  it('takes the first snapshot at the start-up notification when the first try failed', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    engine.failSnapshots.add('studio_auto_v0')
+    render(<TreeView onNodeSelect={() => {}} />)
+    const notified = nextGraphChange()
+    await settle(() => useEngine.getState().connect())
+    await settle(() => notified)
+    expect(snapshots()).toEqual(['snapshot studio_auto_v0', 'snapshot studio_auto_v1'])
+
+    await settle(() => notifyGraphChanged())
+    expect(undo().disabled).toBe(false)
+    expect(undo().title).toBe('Undo to studio_auto_v1')
   })
 })

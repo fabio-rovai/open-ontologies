@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import * as mcp from '../lib/mcp-client';
-import { onGraphChanged, notifyGraphChanged } from '../lib/graph-refresh';
+import { onGraphChanged, notifyGraphChanged, type GraphChange } from '../lib/graph-refresh';
 import { useEngine } from '../hooks/useEngine';
 
 interface TreeViewProps {
@@ -221,17 +221,27 @@ export function TreeView({ onNodeSelect, onMessage }: TreeViewProps) {
   // Set by Undo so the reload it triggers keeps the restored version on top of
   // the stack instead of saving a copy of it under a new label.
   const skipSnapshotRef = useRef(false);
+  // True while the newest snapshot this view asked for holds the store as it
+  // is. Reading the project file when the engine connects changes nothing, so
+  // a reload for that reason ('load') saves a snapshot only while this is
+  // false: before the first one, or after one failed. Each connect brings two
+  // such reloads, on the connected status and at the notification `connect`
+  // sends, and when each saved a snapshot of the same store, Undo was enabled
+  // at start-up with nothing to undo (#537).
+  const stackIsCurrentRef = useRef(false);
 
   // Node lookup for connections
   const nodeMapRef = useRef<Map<string, { label: string; uri: string; nodeType: NodeType }>>(new Map());
   const labelMapRef = useRef<LabelMap>(new Map());
 
-  const loadTree = useCallback(async () => {
+  const loadTree = useCallback(async (change: GraphChange = 'edit') => {
     // Read and clear the flag up front, so a reload that fails cannot leave it
     // set and swallow the snapshot of a later edit.
-    const skipSnapshot = skipSnapshotRef.current;
+    const skipSnapshot = skipSnapshotRef.current || (change === 'load' && stackIsCurrentRef.current);
     skipSnapshotRef.current = false;
+    let snapshotSaved = false;
     if (!skipSnapshot) {
+      stackIsCurrentRef.current = true;
       pendingSnapshotsRef.current++;
       setSnapshotPending(true);
     }
@@ -398,6 +408,7 @@ export function TreeView({ onNodeSelect, onMessage }: TreeViewProps) {
           const vName = `studio_auto_v${versionCounterRef.current++}`;
           await mcp.saveVersion(vName);
           setVersionStack(prev => [...prev, vName]);
+          snapshotSaved = true;
         } catch (e) {
           console.warn('Auto-version snapshot failed:', e);
         }
@@ -405,7 +416,11 @@ export function TreeView({ onNodeSelect, onMessage }: TreeViewProps) {
     } catch (e) {
       console.error('Failed to load tree:', e);
     } finally {
-      if (!skipSnapshot && --pendingSnapshotsRef.current === 0) setSnapshotPending(false);
+      if (!skipSnapshot) {
+        // Asked for and not saved: the next read of the project file takes it.
+        if (!snapshotSaved) stackIsCurrentRef.current = false;
+        if (--pendingSnapshotsRef.current === 0) setSnapshotPending(false);
+      }
     }
   }, [refreshStats]);
 
@@ -444,8 +459,10 @@ SELECT ?prop ?propLabel ?target ?targetLabel ?dir WHERE {
     }).catch(() => setConnections([]));
   }, [selectedId]);
 
-  useEffect(() => { if (status === 'connected') loadTree(); }, [status, loadTree]);
-  // Its own registration, removed on unmount without touching LiveChrome's (#421).
+  // 'load': `connect` reports connected only once the project file is read.
+  useEffect(() => { if (status === 'connected') loadTree('load'); }, [status, loadTree]);
+  // Its own registration, removed on unmount without touching LiveChrome's
+  // (#421). The notification says whether the graph was edited or only loaded.
   useEffect(() => onGraphChanged(loadTree), [loadTree]);
 
   // Relabel tree when language filter changes, no re-query needed
