@@ -391,6 +391,9 @@ struct OwlParser {
     /// Every role's inverse, both directions, from `owl:inverseOf` between two
     /// IRIs and from the anonymous inverse expressions `role_of` reads.
     inverse: HashMap<u32, u32>,
+    /// Each object cardinality restriction read, by its node, with the role it
+    /// counts. Keyed by node so a restriction referred to twice counts once.
+    cardinalities: std::collections::BTreeMap<String, u32>,
 }
 
 /// The name minted for the inverse of a role that has no named inverse.
@@ -407,6 +410,7 @@ impl OwlParser {
             index: TripleIndex::new(&triples),
             interner: Interner::new(),
             inverse: HashMap::new(),
+            cardinalities: std::collections::BTreeMap::new(),
         }
     }
 
@@ -1130,6 +1134,7 @@ impl OwlParser {
 
         ParseResult {
             interner: self.interner,
+            cardinality_roles: self.cardinalities.into_values().collect(),
             axioms,
             role_domains,
             role_ranges,
@@ -1266,6 +1271,7 @@ impl OwlParser {
             .object(node, OWL_MIN_QCARD)
             .or_else(|| self.index.object(node, OWL_MIN_CARD))
             && let Some(n) = parse_card_value(&val) {
+                self.cardinalities.insert(node.to_string(), prop);
                 return RawConcept::MinCard(prop, n, Box::new(filler));
             }
         // maxQualifiedCardinality / maxCardinality → ≤n R.C
@@ -1274,6 +1280,7 @@ impl OwlParser {
             .object(node, OWL_MAX_QCARD)
             .or_else(|| self.index.object(node, OWL_MAX_CARD))
             && let Some(n) = parse_card_value(&val) {
+                self.cardinalities.insert(node.to_string(), prop);
                 return RawConcept::MaxCard(prop, n, Box::new(filler));
             }
         // qualifiedCardinality / cardinality → ≥n R.C ⊓ ≤n R.C
@@ -1289,6 +1296,7 @@ impl OwlParser {
             .object(node, OWL_EXACT_QCARD)
             .or_else(|| self.index.object(node, OWL_EXACT_CARD))
             && let Some(n) = parse_card_value(&val) {
+                self.cardinalities.insert(node.to_string(), prop);
                 return RawConcept::And(vec![
                     RawConcept::MinCard(prop, n, Box::new(filler.clone())),
                     RawConcept::MaxCard(prop, n, Box::new(filler)),
@@ -1313,6 +1321,10 @@ fn parse_card_value(literal: &str) -> Option<u32> {
 
 pub(crate) struct ParseResult {
     pub(crate) interner: Interner,
+    /// The role of each object cardinality restriction read, one entry per
+    /// restriction. `owl:FunctionalProperty` and `owl:InverseFunctionalProperty`
+    /// are in `functional_roles` and `inv_functional_roles` instead.
+    pub(crate) cardinality_roles: Vec<u32>,
     pub(crate) axioms: Vec<(Concept, Concept)>,
     pub(crate) named_classes: HashSet<u32>,
     pub(crate) thing_id: u32,
@@ -3605,6 +3617,10 @@ pub struct DlReasoner {
     /// that what the checker verifies is the ontology's own axioms rather than
     /// the reasoner's internal encoding of them.
     source: Arc<AxiomSource>,
+    /// How many cardinality restrictions, functional and inverse-functional
+    /// declarations included, are on a role that is not simple. See
+    /// `constructs_not_modelled`.
+    non_simple_cardinalities: u64,
 }
 
 /// The parsed axioms, kept whole for the model emitter.
@@ -3686,8 +3702,28 @@ impl DlReasoner {
             &mut result.interner,
         ));
 
+        // A role is simple when no transitive role is a sub-role of it or of
+        // its inverse, which is exactly when the ∀+ rule has nothing to read
+        // for it: `trans_sub_roles` is computed over the hierarchy closed under
+        // inverses, with the inverse of a transitive role transitive. An
+        // inverse-functional `r` bounds `r⁻`.
+        let non_simple = |r: &u32| tbox.trans_sub_roles.contains_key(r);
+        let non_simple_cardinalities = result
+            .cardinality_roles
+            .iter()
+            .chain(result.functional_roles.iter())
+            .filter(|r| non_simple(r))
+            .count()
+            + result
+                .inv_functional_roles
+                .iter()
+                .map(|r| tbox.inverse_roles.get(r).unwrap_or(r))
+                .filter(|r| non_simple(r))
+                .count();
+
         Ok(Self {
             interner: result.interner,
+            non_simple_cardinalities: non_simple_cardinalities as u64,
             tbox,
             named_classes: result.named_classes,
             thing_id: result.thing_id,
@@ -6423,11 +6459,28 @@ impl DlReasoner {
     }
 
     /// What this reasoner, as built from `graph`, does not model: the
-    /// constructs `unmodelled_constructs` finds in the graph. Every entry point
+    /// constructs `unmodelled_constructs` finds in the graph, and any
+    /// cardinality restriction on a role that is not simple. Every entry point
     /// that states an answer reads this list, so a construct added to it
     /// reaches all of them.
+    ///
+    /// SHIQ allows a number restriction, `owl:FunctionalProperty` and
+    /// `owl:InverseFunctionalProperty` only on a SIMPLE role, one with no
+    /// transitive sub-role, because with a transitive one the logic is
+    /// undecidable and the calculus this tableau implements is not known to be
+    /// sound or complete. OWL 2 DL has the same global restriction, and HermiT
+    /// refuses such an ontology outright ("Non-simple property ... appears in
+    /// the cardinality restriction ..."). The tableau still runs over it and
+    /// its answers are kept, but they are not claimed as proofs.
     pub fn constructs_not_modelled(&self, graph: &Arc<GraphStore>) -> Vec<(String, u64)> {
-        Self::unmodelled_constructs(graph)
+        let mut found = Self::unmodelled_constructs(graph);
+        if self.non_simple_cardinalities > 0 {
+            found.push((
+                "cardinality restriction on a non-simple role".to_string(),
+                self.non_simple_cardinalities,
+            ));
+        }
+        found
     }
 
     /// The fields an entry point that answers one question puts beside its

@@ -10,10 +10,15 @@
 //!
 //! - `onto_dl_check` and `onto_dl_explain` gave an answer with no completeness
 //!   field at all, so a subsumption the search gave up on read as refuted and
-//!   an undecided class read as satisfiable.
+//!   an undecided class read as satisfiable;
+//! - a cardinality restriction on a non-simple role is outside SHIQ, where the
+//!   calculus is not known to be sound or complete, and every entry point
+//!   reported it as an ordinary input.
 //!
 //! Every expected answer is HermiT 1.4.3.456's (OWL API 4.5.29), run on
 //! 2026-12-23 over the same Turtle through `benchmark/reasoner/JavaReasoner.java`.
+//! For a non-simple role HermiT gives no answer: it refuses the ontology, and
+//! each test quotes the refusal.
 //!
 //! Every test takes `LOCK`, because some of them set the process-wide step
 //! budget, and that would change what the others see.
@@ -179,4 +184,309 @@ fn dl_explain_withholds_complete_over_a_construct_not_modelled() {
     assert_eq!(v["satisfiable"], false, "{v}");
     assert_eq!(v["complete"], false, "{v}");
     assert_eq!(not_modelled(&v), vec![("owl:hasKey".to_string(), 1)], "{v}");
+}
+
+// ── a cardinality restriction on a non-simple role ──────────────────────
+
+fn owl_dl(body: &str) -> serde_json::Value {
+    let report = open_ontologies::reason::Reasoner::run(&store(body), "owl-dl", false).unwrap();
+    serde_json::from_str(&report).unwrap()
+}
+
+/// The `logic` block of a plan that proposes `body` over an empty store.
+fn plan_logic(body: &str) -> serde_json::Value {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = open_ontologies::state::StateDb::open(&tmp.path().join("state.db")).unwrap();
+    let planner = open_ontologies::plan::Planner::new(db, Arc::new(GraphStore::new()));
+    let plan: serde_json::Value =
+        serde_json::from_str(&planner.plan(&format!("{PREFIXES}{body}")).unwrap()).unwrap();
+    plan["logic"].clone()
+}
+
+const NON_SIMPLE: &str = "cardinality restriction on a non-simple role";
+
+/// The owl-dl report names the restriction, with its count, and withholds
+/// `complete: true`. HermiT refuses every one of these ontologies.
+fn assert_non_simple_reported(body: &str, occurrences: u64) {
+    let v = owl_dl(body);
+    assert!(
+        not_modelled(&v).contains(&(NON_SIMPLE.to_string(), occurrences)),
+        "HermiT refuses this ontology; the engine should report {occurrences} {NON_SIMPLE}, \
+         and reports constructs_not_modelled {:?} with complete: {}",
+        not_modelled(&v),
+        v["complete"]
+    );
+    assert_eq!(v["complete"], false, "{v}");
+    assert!(v["consistent"].is_null(), "{v}");
+}
+
+/// HermiT: "Non-simple property '<http://example.org/r>' or its inverse
+/// appears in the cardinality restriction 'ObjectMaxCardinality(1
+/// <http://example.org/r> owl:Thing)'" (IllegalArgumentException).
+const TRANSITIVE_MAX: &str = r#"
+    ex:r a owl:ObjectProperty, owl:TransitiveProperty .
+    ex:X a owl:Class ; rdfs:subClassOf
+      [ a owl:Restriction ; owl:onProperty ex:r ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+"#;
+
+#[test]
+fn an_unqualified_max_on_a_transitive_role_is_not_modelled() {
+    let _g = lock();
+    assert_non_simple_reported(TRANSITIVE_MAX, 1);
+}
+
+/// HermiT: "Non-simple property '<http://example.org/r>' ... in the
+/// cardinality restriction 'ObjectMinCardinality(2 <http://example.org/r>
+/// owl:Thing)'".
+#[test]
+fn an_unqualified_min_on_a_transitive_role_is_not_modelled() {
+    let _g = lock();
+    assert_non_simple_reported(
+        r#"
+        ex:r a owl:ObjectProperty, owl:TransitiveProperty .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:minCardinality "2"^^xsd:nonNegativeInteger ] .
+        "#,
+        1,
+    );
+}
+
+/// HermiT: "Non-simple property '<http://example.org/r>' ... in the
+/// cardinality restriction 'ObjectMaxCardinality(1 <http://example.org/r>
+/// owl:Thing)'". An exact cardinality is one restriction, counted once.
+#[test]
+fn an_unqualified_exact_cardinality_on_a_transitive_role_is_not_modelled() {
+    let _g = lock();
+    assert_non_simple_reported(
+        r#"
+        ex:r a owl:ObjectProperty, owl:TransitiveProperty .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:cardinality "1"^^xsd:nonNegativeInteger ] .
+        "#,
+        1,
+    );
+}
+
+/// HermiT: "Non-simple property '<http://example.org/r>' ... in the
+/// cardinality restriction 'ObjectMaxCardinality(1 <http://example.org/r>
+/// <http://example.org/A>)'".
+#[test]
+fn a_qualified_max_on_a_transitive_role_is_not_modelled() {
+    let _g = lock();
+    assert_non_simple_reported(
+        r#"
+        ex:r a owl:ObjectProperty, owl:TransitiveProperty .
+        ex:A a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass ex:A ] .
+        "#,
+        1,
+    );
+}
+
+/// HermiT: "Non-simple property '<http://example.org/r>' ... in the
+/// cardinality restriction 'ObjectMinCardinality(2 <http://example.org/r>
+/// <http://example.org/A>)'".
+#[test]
+fn a_qualified_min_on_a_transitive_role_is_not_modelled() {
+    let _g = lock();
+    assert_non_simple_reported(
+        r#"
+        ex:r a owl:ObjectProperty, owl:TransitiveProperty .
+        ex:A a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onClass ex:A ] .
+        "#,
+        1,
+    );
+}
+
+/// HermiT: "Non-simple property '<http://example.org/r>' ... in the
+/// cardinality restriction 'ObjectMaxCardinality(2 <http://example.org/r>
+/// <http://example.org/A>)'".
+#[test]
+fn a_qualified_exact_cardinality_on_a_transitive_role_is_not_modelled() {
+    let _g = lock();
+    assert_non_simple_reported(
+        r#"
+        ex:r a owl:ObjectProperty, owl:TransitiveProperty .
+        ex:A a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:qualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onClass ex:A ] .
+        "#,
+        1,
+    );
+}
+
+/// HermiT: "Non-simple property '<http://example.org/r>' ... in the
+/// cardinality restriction 'ObjectMaxCardinality(1 <http://example.org/r>
+/// owl:Thing)'", the restriction a functional property stands for.
+#[test]
+fn a_functional_transitive_role_is_not_modelled() {
+    let _g = lock();
+    assert_non_simple_reported(
+        r#"
+        ex:r a owl:ObjectProperty, owl:TransitiveProperty, owl:FunctionalProperty .
+        ex:X a owl:Class .
+        "#,
+        1,
+    );
+}
+
+/// HermiT: "Non-simple property 'ObjectInverseOf(<http://example.org/r>)' ...
+/// in the cardinality restriction 'ObjectMaxCardinality(1
+/// ObjectInverseOf(<http://example.org/r>) owl:Thing)'".
+#[test]
+fn an_inverse_functional_transitive_role_is_not_modelled() {
+    let _g = lock();
+    assert_non_simple_reported(
+        r#"
+        ex:r a owl:ObjectProperty, owl:TransitiveProperty, owl:InverseFunctionalProperty .
+        ex:X a owl:Class .
+        "#,
+        1,
+    );
+}
+
+/// `Trans(s)`, `s ⊑ r`: `r` is not simple because a sub-role is transitive.
+/// HermiT: "Non-simple property '<http://example.org/r>' ... in the
+/// cardinality restriction 'ObjectMaxCardinality(1 <http://example.org/r>
+/// owl:Thing)'".
+#[test]
+fn a_role_with_a_transitive_sub_role_is_not_simple() {
+    let _g = lock();
+    assert_non_simple_reported(
+        r#"
+        ex:s a owl:ObjectProperty, owl:TransitiveProperty ; rdfs:subPropertyOf ex:r .
+        ex:r a owl:ObjectProperty .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+        "#,
+        1,
+    );
+}
+
+/// `t` is the named inverse of a transitive `s`. HermiT: "Non-simple property
+/// '<http://example.org/t>' ... in the cardinality restriction
+/// 'ObjectMaxCardinality(1 <http://example.org/t> owl:Thing)'".
+#[test]
+fn the_named_inverse_of_a_transitive_role_is_not_simple() {
+    let _g = lock();
+    assert_non_simple_reported(
+        r#"
+        ex:s a owl:ObjectProperty, owl:TransitiveProperty .
+        ex:t a owl:ObjectProperty ; owl:inverseOf ex:s .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:t ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+        "#,
+        1,
+    );
+}
+
+/// The restriction is on `[ owl:inverseOf s ]` with `s` transitive. HermiT:
+/// "Non-simple property 'ObjectInverseOf(<http://example.org/s>)' ... in the
+/// cardinality restriction 'ObjectMaxCardinality(1
+/// ObjectInverseOf(<http://example.org/s>) owl:Thing)'".
+#[test]
+fn an_anonymous_inverse_of_a_transitive_role_is_not_simple() {
+    let _g = lock();
+    assert_non_simple_reported(
+        r#"
+        ex:s a owl:ObjectProperty, owl:TransitiveProperty .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty [ owl:inverseOf ex:s ] ;
+            owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+        "#,
+        1,
+    );
+}
+
+/// `q ⊑ r` and `t ≡ q⁻` transitive, so `q` is transitive and `r` is not
+/// simple, through an inverse and a sub-role at once. HermiT: "Non-simple
+/// property '<http://example.org/r>' ... in the cardinality restriction
+/// 'ObjectMaxCardinality(1 <http://example.org/r> owl:Thing)'".
+#[test]
+fn a_role_whose_sub_role_has_a_transitive_inverse_is_not_simple() {
+    let _g = lock();
+    assert_non_simple_reported(
+        r#"
+        ex:q a owl:ObjectProperty ; rdfs:subPropertyOf ex:r .
+        ex:r a owl:ObjectProperty .
+        ex:t a owl:ObjectProperty, owl:TransitiveProperty ; owl:inverseOf ex:q .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+        "#,
+        1,
+    );
+}
+
+/// Control: `r ⊑ s` with `s` transitive leaves `r` simple, since only a
+/// transitive SUB-role makes a role non-simple. HermiT accepts it, and every
+/// class is satisfiable.
+#[test]
+fn control_a_transitive_super_role_leaves_a_role_simple() {
+    let _g = lock();
+    let v = owl_dl(
+        r#"
+        ex:s a owl:ObjectProperty, owl:TransitiveProperty .
+        ex:r a owl:ObjectProperty ; rdfs:subPropertyOf ex:s .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+        "#,
+    );
+    assert_eq!(not_modelled(&v), vec![], "{v}");
+    assert_eq!(v["complete"], true, "{v}");
+}
+
+/// Control: a transitive role used only in `∃`, beside a functional simple
+/// role. HermiT accepts it, and every class is satisfiable.
+#[test]
+fn control_a_transitive_role_outside_any_cardinality() {
+    let _g = lock();
+    let v = owl_dl(
+        r#"
+        ex:r a owl:ObjectProperty, owl:TransitiveProperty .
+        ex:p a owl:ObjectProperty, owl:FunctionalProperty .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:X ] ,
+          [ a owl:Restriction ; owl:onProperty ex:p ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+        "#,
+    );
+    assert_eq!(not_modelled(&v), vec![], "{v}");
+    assert_eq!(v["complete"], true, "{v}");
+}
+
+/// The other entry points read the same list. HermiT refuses the ontology
+/// (see `TRANSITIVE_MAX`).
+#[test]
+fn every_entry_point_withholds_complete_over_a_non_simple_role() {
+    let _g = lock();
+    let check = dl_check(TRANSITIVE_MAX, "X", "X");
+    assert_eq!(check["complete"], false, "onto_dl_check: {check}");
+    assert!(
+        not_modelled(&check).contains(&(NON_SIMPLE.to_string(), 1)),
+        "{check}"
+    );
+
+    let explain = dl_explain(TRANSITIVE_MAX, "X");
+    assert_eq!(explain["complete"], false, "onto_dl_explain: {explain}");
+    assert!(
+        not_modelled(&explain).contains(&(NON_SIMPLE.to_string(), 1)),
+        "{explain}"
+    );
+
+    let logic = plan_logic(&format!("{TRANSITIVE_MAX}\n    ex:x a ex:X .\n"));
+    assert!(
+        logic["abox_consistent"].is_null(),
+        "plan: abox_consistent should be null, not a verdict: {logic}"
+    );
+    assert!(
+        logic["reason"]
+            .as_str()
+            .is_some_and(|r| r.contains(NON_SIMPLE)),
+        "plan: the reason should name the construct: {logic}"
+    );
 }
