@@ -11,7 +11,7 @@ edition = "2024"
 # cargo refuses this crate by name, and `cargo update` prefers dependency
 # versions that still build on it.
 rust-version = "1.89"
-description = "AI-native ontology engine: an MCP server and CLI for building, validating, querying and reasoning over RDF and OWL, with a native SHIQ tableaux reasoner, SHACL validation and SPARQL. Single binary, no JVM."
+description = "AI-native ontology engine: an MCP server and CLI for building, validating, querying and reasoning over RDF and OWL, with a native SHOIQ tableaux reasoner, SHACL validation and SPARQL. Single binary, no JVM."
 license = "MIT"
 repository = "https://github.com/fabio-rovai/open-ontologies"
 documentation = "https://docs.rs/open-ontologies"

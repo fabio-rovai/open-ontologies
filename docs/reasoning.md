@@ -1,15 +1,16 @@
-# SHIQ Reasoning
+# SHOIQ Reasoning
 
-Native Rust SHIQ tableaux reasoner. No JVM is required.
+Native Rust SHOIQ tableaux reasoner. No JVM is required.
 
-The implemented logic is SHIQ: ALC with transitive roles, role hierarchies,
-inverse roles and qualified number restrictions. Nominals are not implemented.
-The `Concept` enum has no nominal constructor, `owl:oneOf` is never parsed and
-falls through to an opaque atomic class, `owl:hasValue` is approximated as an
-existential restriction whose filler is an atomic concept named after the
-individual, and datatype ranges are skipped. An ontology that uses
-`owl:hasValue` returns undetermined classes rather than a classification. The
-measurements are in
+The logic is SHOIQ: ALC with transitive roles, role hierarchies, inverse roles,
+nominals and qualified number restrictions. A `owl:oneOf` over individuals and
+an object `owl:hasValue` are read as nominals, and so are `owl:sameAs`,
+`owl:differentFrom` and `owl:AllDifferent` on named individuals. A data
+`owl:hasValue` or a data `owl:oneOf` is still flagged, and datatype ranges are
+skipped. No model certificate is written when an axiom uses a nominal, because
+the Lean model has no nominal. A refutation still is. Reading a nominal as a
+plain class is weaker, so a clash found under that reading still holds. The
+measurements of the engine before nominals are in
 [benchmark/reasoner/regressions/README.md](../benchmark/reasoner/regressions/README.md).
 
 An `owl-dl` report lists constructs it does not model in
@@ -51,8 +52,8 @@ settle its kind, nothing is inferred and the answer is withheld as before.
 | Empty roles | ⊥ | bottomObjectProperty, bottomDataProperty |
 | Functional | Fun(R) | FunctionalProperty |
 | ABox reasoning | a:C | NamedIndividual |
-| Nominals | {a} | oneOf: not implemented |
-| Nominal in a restriction | exists R.{a} | hasValue: approximated as an atomic concept |
+| Nominals | {a} | oneOf over individuals |
+| Nominal in a restriction | exists R.{a} | object hasValue |
 | Datatypes | d | Datatype ranges are skipped |
 
 ## Agent-Based Parallel Classification
@@ -64,7 +65,7 @@ settle its kind, nothing is inferred and the answer is withheld as before.
 
 | Reasoner | Language | JVM | Parallel | Logic |
 | -------- | -------- | --- | -------- | ----- |
-| **Open Ontologies** | Rust | No | Yes (rayon) | SHIQ |
+| **Open Ontologies** | Rust | No | Yes (rayon) | SHOIQ |
 | HermiT | Java | Yes | No | SROIQ(D) |
 | Pellet | Java | Yes | No | SROIQ(D) |
 
@@ -75,7 +76,7 @@ settle its kind, nothing is inferred and the answer is withheld as before.
 | `rdfs` | Subclass closure, domain/range inference. 6 of the 37 rules |
 | `owl-rl` | + transitive/symmetric/inverse, property chains, sameAs, functional properties, keys, equivalentClass. 24 of the 37 |
 | `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf, a qualified maximum cardinality of one. All 37 |
-| `owl-dl` | SHIQ tableaux: satisfiability, classification, ABox reasoning. The graph is checked against OWL 2 DL first. Nominals are not implemented and datatype ranges are skipped |
+| `owl-dl` | SHOIQ tableaux: satisfiability, classification, ABox reasoning, nominals. The graph is checked against OWL 2 DL first. A data hasValue or data oneOf is flagged and datatype ranges are skipped |
 
 ## Durable derivation tracking
 

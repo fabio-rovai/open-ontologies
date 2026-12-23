@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Fabio Rovai
 // SPDX-License-Identifier: MIT
 
-//! Refutation certificates for the SHIQ tableaux reasoner, end to end.
+//! Refutation certificates for the SHOIQ tableaux reasoner, end to end.
 //!
 //! `tests/dl_model_certificate_test.rs` closes the loop for the POSITIVE
 //! answers: a class the reasoner calls satisfiable comes with a model, and
