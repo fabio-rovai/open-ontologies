@@ -36,8 +36,10 @@ export const useEngine = create<EngineStore>((set, get) => ({
           // store, and an Undo back to it is then saved over the project file.
           set({ status: 'connected' });
           await get().refreshStats();
-          // Tell every mounted graph view to re-read the store
-          setTimeout(notifyGraphChanged, 300);
+          // Tell every mounted graph view to re-read the store. 'load', because
+          // the store holds what the file holds and nothing was edited, so the
+          // tree view does not save a second snapshot of it (#537).
+          setTimeout(() => notifyGraphChanged('load'), 300);
           return;
         }
       } catch {
