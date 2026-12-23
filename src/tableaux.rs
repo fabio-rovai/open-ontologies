@@ -3926,13 +3926,25 @@ impl DlReasoner {
         class_id: u32,
         deadline: Option<Instant>,
     ) -> Option<Vec<String>> {
-        let concept = Concept::Atom(class_id);
+        match self.decide_class_explained(class_id, deadline) {
+            (Verdict::Unsatisfiable, steps) => Some(steps),
+            _ => None,
+        }
+    }
+
+    /// The traced satisfiability test behind `explain_unsatisfiable_within`,
+    /// with the verdict kept three-valued. `None` from that function means
+    /// satisfiable OR undecided, and a caller that reports an answer has to
+    /// know which.
+    pub fn decide_class_explained(
+        &self,
+        class_id: u32,
+        deadline: Option<Instant>,
+    ) -> (Verdict, Vec<String>) {
         let mut tableau = Tableau::new_with_tracing(Arc::clone(&self.tbox));
         tableau.budget.deadline = deadline;
-        if !tableau.decide(&concept).is_unsat() {
-            return None;
-        }
-        Some(tableau.trace.steps)
+        let verdict = tableau.decide(&Concept::Atom(class_id));
+        (verdict, tableau.trace.steps)
     }
 
     /// Check subsumption with explanation trace.
@@ -3941,12 +3953,23 @@ impl DlReasoner {
         sub: &Concept,
         sup: &Concept,
     ) -> (bool, Vec<String>) {
+        let (verdict, steps) = self.decide_subsumption_explained(sub, sup);
+        (verdict.is_unsat(), steps)
+    }
+
+    /// `check_subsumption_explained` with the verdict kept three-valued, so a
+    /// subsumption the search refuted can be told from one it gave up on.
+    pub fn decide_subsumption_explained(
+        &self,
+        sub: &Concept,
+        sup: &Concept,
+    ) -> (Verdict, Vec<String>) {
         let mut test = vec![sub.clone(), sup.negate()];
         test.sort();
         let test_concept = Concept::And(test);
         let mut tableau = Tableau::new_with_tracing(Arc::clone(&self.tbox));
         let verdict = tableau.decide(&test_concept);
-        (verdict.is_unsat(), tableau.trace.steps)
+        (verdict, tableau.trace.steps)
     }
 
     /// Compute told-subsumer transitive closure (for pruning).
@@ -4701,7 +4724,7 @@ impl DlReasoner {
             Verdict::Unsatisfiable => Some(false),
             Verdict::Unknown => None,
         };
-        let unmodelled = DlReasoner::unmodelled_constructs(graph);
+        let unmodelled = reasoner.constructs_not_modelled(graph);
         // A finished search over a weaker axiom set cannot prove whole-graph
         // consistency: an unmodelled construct may carry the missed clash.
         let consistent: Option<bool> = if tbox_verdict.is_unsat() || !abox_result.consistent {
@@ -5123,20 +5146,27 @@ impl DlReasoner {
             .copied()
             .ok_or_else(|| anyhow::anyhow!("Unknown class: {}", class_iri))?;
 
-        match reasoner.explain_unsatisfiable(class_id) {
-            Some(steps) => Ok(serde_json::json!({
+        let (verdict, steps) = reasoner.decide_class_explained(class_id, reasoner.phase_deadline());
+        let mut out = match verdict {
+            Verdict::Unsatisfiable => serde_json::json!({
                 "class": class_iri,
                 "satisfiable": false,
                 "explanation": steps,
-            })
-            .to_string()),
-            None => Ok(serde_json::json!({
+            }),
+            Verdict::Satisfiable => serde_json::json!({
                 "class": class_iri,
                 "satisfiable": true,
-                "explanation": "Class is satisfiable — no clash found.",
-            })
-            .to_string()),
-        }
+                "explanation": "Class is satisfiable: no clash found.",
+            }),
+            Verdict::Unknown => serde_json::json!({
+                "class": class_iri,
+                "satisfiable": null,
+                "explanation": "Undetermined: the search stopped at its budget before it \
+                                finished, so no clash was found and none was ruled out.",
+            }),
+        };
+        reasoner.add_completeness(&mut out, graph, &verdict);
+        Ok(out.to_string())
     }
 
     /// Check if class_a ⊑ class_b. For agent-friendly MCP tools.
@@ -5159,18 +5189,19 @@ impl DlReasoner {
             .copied()
             .ok_or_else(|| anyhow::anyhow!("Unknown class: {}", sup_iri))?;
 
-        let (subsumed, trace) = reasoner.check_subsumption_explained(
+        let (verdict, trace) = reasoner.decide_subsumption_explained(
             &Concept::Atom(sub_id),
             &Concept::Atom(sup_id),
         );
 
-        Ok(serde_json::json!({
+        let mut out = serde_json::json!({
             "sub_class": sub_iri,
             "super_class": sup_iri,
-            "subsumed": subsumed,
+            "subsumed": verdict.is_unsat(),
             "trace": trace,
-        })
-        .to_string())
+        });
+        reasoner.add_completeness(&mut out, graph, &verdict);
+        Ok(out.to_string())
     }
 }
 
@@ -6389,6 +6420,32 @@ impl DlReasoner {
             .collect();
         v.sort();
         v
+    }
+
+    /// What this reasoner, as built from `graph`, does not model: the
+    /// constructs `unmodelled_constructs` finds in the graph. Every entry point
+    /// that states an answer reads this list, so a construct added to it
+    /// reaches all of them.
+    pub fn constructs_not_modelled(&self, graph: &Arc<GraphStore>) -> Vec<(String, u64)> {
+        Self::unmodelled_constructs(graph)
+    }
+
+    /// The fields an entry point that answers one question puts beside its
+    /// answer, so a caller can tell a finished answer from a partial read:
+    /// `search_finished` (the verdict is not undecided), `complete` (it is,
+    /// and every construct in the graph was modelled) and the constructs that
+    /// were not. The same reading `run` gives a whole classification.
+    fn add_completeness(&self, out: &mut serde_json::Value, graph: &Arc<GraphStore>, verdict: &Verdict) {
+        let unmodelled = self.constructs_not_modelled(graph);
+        let search_finished = !verdict.is_unknown();
+        out["complete"] = serde_json::json!(search_finished && unmodelled.is_empty());
+        out["search_finished"] = serde_json::json!(search_finished);
+        out["constructs_not_modelled"] = serde_json::json!(
+            unmodelled
+                .iter()
+                .map(|(k, n)| serde_json::json!({"construct": k, "occurrences": n}))
+                .collect::<Vec<_>>()
+        );
     }
 
     /// The OWL constructs present in the graph that this certificate layer does
