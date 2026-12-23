@@ -79,7 +79,7 @@ When applying an ontology to external data:
 
 ## Reasoning and DL Explanation
 
-- `onto_reason` — RDFS / OWL-RL forward-chaining materialisation
+- `onto_defects` first, then `onto_reason` — RDFS / OWL-RL forward-chaining materialisation
 - `onto_dl_check` — check `subClass ⊑ superClass` using DL tableaux
 - `onto_dl_explain` — return the clash trace explaining why a class is unsatisfiable
 
