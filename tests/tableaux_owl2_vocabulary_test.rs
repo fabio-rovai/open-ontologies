@@ -621,3 +621,51 @@ fn control_a_sub_property_of_the_top_data_property() {
         true,
     );
 }
+
+// ── a data restriction on an undeclared property ────────────────────────
+
+/// The count of `datatype restriction` under `constructs_not_modelled`.
+fn datatype_restrictions(body: &str) -> serde_json::Value {
+    let v = owl_dl(body);
+    assert_eq!(v["complete"], false, "{v}");
+    v["constructs_not_modelled"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["construct"] == "datatype restriction")
+        .map(|c| c["occurrences"].clone())
+        .unwrap_or(serde_json::Value::Null)
+}
+
+/// `A ⊑ ∃p.xsd:integer ⊓ ∀p.xsd:string` with `ex:p` declared nowhere. The
+/// OWL API reads both as data restrictions, from their fillers, and HermiT
+/// finds `A` unsatisfiable, since no value is an integer and a string. The
+/// fillers were read as opaque classes, `A` came back satisfiable with
+/// `complete: true`, and the report counted only restrictions on a declared
+/// `owl:DatatypeProperty`. Both are now counted.
+#[test]
+fn a_data_restriction_on_an_undeclared_property_is_reported() {
+    let n = datatype_restrictions(
+        r#"
+        ex:A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom xsd:integer ] ,
+            [ a owl:Restriction ; owl:onProperty ex:p ; owl:allValuesFrom xsd:string ] .
+        "#,
+    );
+    assert_eq!(n, 2);
+}
+
+/// The same with a datatype the ontology declares, `ex:dt a rdfs:Datatype`.
+/// HermiT: consistent, `A` satisfiable, which this reading cannot confirm,
+/// so it is reported.
+#[test]
+fn a_data_restriction_to_a_declared_datatype_is_reported() {
+    let n = datatype_restrictions(
+        r#"
+        ex:dt a rdfs:Datatype .
+        ex:A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:dt ] .
+        "#,
+    );
+    assert_eq!(n, 1);
+}

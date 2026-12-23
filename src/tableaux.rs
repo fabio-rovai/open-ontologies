@@ -6942,11 +6942,32 @@ impl DlReasoner {
                 found.push((label.to_string(), n));
             }
         }
+        // A data restriction is known by its property's declaration or by
+        // its filler. Nothing has to declare the property: the OWL API reads
+        // `∃p.xsd:integer` as a data restriction whatever `p` is, and with
+        // `∀p.xsd:string` beside it HermiT finds the class empty, which this
+        // reading never can. The bottom data property is left out, since it
+        // is modelled exactly (`ProcessedTBox::empty_roles`), and the top one,
+        // which is reported on its own below.
         let q = "SELECT (COUNT(DISTINCT ?r) AS ?n) WHERE { \
                  { ?r <http://www.w3.org/2002/07/owl#onDataRange> ?range } \
                  UNION { ?r <http://www.w3.org/2002/07/owl#onProperties> ?properties } \
                  UNION { ?r <http://www.w3.org/2002/07/owl#onProperty> ?p . \
                         ?p a <http://www.w3.org/2002/07/owl#DatatypeProperty> } \
+                 UNION { ?r <http://www.w3.org/2002/07/owl#onProperty> ?p . \
+                        { ?r <http://www.w3.org/2002/07/owl#someValuesFrom> ?d } \
+                        UNION { ?r <http://www.w3.org/2002/07/owl#allValuesFrom> ?d } \
+                        FILTER(?p != <http://www.w3.org/2002/07/owl#bottomDataProperty> \
+                               && ?p != <http://www.w3.org/2002/07/owl#topDataProperty>) \
+                        FILTER(EXISTS { ?d a <http://www.w3.org/2000/01/rdf-schema#Datatype> } \
+                               || (isIRI(?d) \
+                                   && (STRSTARTS(STR(?d), \"http://www.w3.org/2001/XMLSchema#\") \
+                                       || ?d IN (<http://www.w3.org/2000/01/rdf-schema#Literal>, \
+                                                 <http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral>, \
+                                                 <http://www.w3.org/1999/02/22-rdf-syntax-ns#langString>, \
+                                                 <http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral>, \
+                                                 <http://www.w3.org/2002/07/owl#real>, \
+                                                 <http://www.w3.org/2002/07/owl#rational>)))) } \
                  }";
         if let Ok(raw) = graph.sparql_select_union(q)
             && let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw)
