@@ -62,7 +62,10 @@ All notable changes to Open Ontologies are documented here.
   of one, two fillers of one member are now the same. Two members of a class
   that share a value for every property of its key are now the same.
 
-  No rule writes `x owl:sameAs x`. `cls-maxqc3` fires only on the literal
+  No profile writes `x owl:sameAs x`. A run over the built-in rule table does,
+  because a row of the table cannot say that two values differ. So `prp-fp`
+  and `cls-maxqc3` there also conclude that a term is the same as itself.
+  `cls-maxqc3` fires only on the literal
   `"1"^^xsd:nonNegativeInteger`. A key is read from the asserted triples, and
   an empty key does not conclude anything. A conclusion with a literal subject
   is not written and is counted in `skipped_unserialisable`.

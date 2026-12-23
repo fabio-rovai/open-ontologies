@@ -678,6 +678,11 @@ thirty-three is the count `the_built_in_rules_are_emitted_as_data` pins. Six are
 the LIST is a premise and the premise count is data rather than fixed by the rule. They remain
 hardcoded arms. A user rule language stops at the same boundary.
 
+The rows of the table are plain Horn rules. A row can't say two values differ. A run over the
+table can also conclude `x owl:sameAs x` when `prp-fp` or `cls-maxqc3` binds both of its values to
+one term. The profiles skip that pair, so they never write it. The extra triple is true in every
+model. The checkers accept it.
+
 ### What a binding must look like
 
 A step's binding is a list of `var TAB term` pairs and **it is data before it is a substitution**.
