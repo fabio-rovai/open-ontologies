@@ -3,8 +3,12 @@
 
 //! OWL 2 vocabulary the SHIQ tableau read wrongly, found by the HermiT
 //! differential (`tools/dl_differential.py`) on the W3C OWL 2 tests and the
-//! repository's own fixtures. Each test not named `control_` gave a wrong
-//! "consistent", "satisfiable" or "not subsumed" with `complete: true`.
+//! repository's own fixtures, and by probes of the same constructs written
+//! beside them. Each test not named `control_` came back with
+//! `complete: true`, most of them with a wrong "consistent", "satisfiable"
+//! or "not subsumed". The tests with `reported` in their names are cases the
+//! engine does not settle, or that HermiT refuses as outside OWL 2 DL, and
+//! they check that the answer is withheld; each says what HermiT does.
 //!
 //! Every expected answer was produced by HermiT 1.4.3.456 (OWL API 4.5.29),
 //! run on 2026-12-23 over the same Turtle through
