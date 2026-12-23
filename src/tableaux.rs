@@ -58,7 +58,7 @@
 //! - **ABox Agent**: Individual consistency checking and type inference
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -1734,6 +1734,19 @@ struct ProcessedTBox {
     /// are applied only in part and are reported as not modelled. `≤0 u.C` is
     /// `∀u.¬C`.
     universal_counts: BTreeSet<Concept>,
+    /// The data values that are nodes: the literal objects of assertions on
+    /// a functional data property or one of its sub-properties, which the
+    /// functional bound has to count. Each carries its own atom, like an
+    /// individual. See `literals_made_one`.
+    literals: HashSet<u32>,
+    /// Each pair of those values a ≤-merge has made one element, on any
+    /// branch of any test. Whether two literals with different lexical forms
+    /// are one value is a question about their datatypes (`"-0.0"^^xsd:float`
+    /// is not `"0.0"^^xsd:float`, while `"01"^^xsd:integer` is
+    /// `"1"^^xsd:integer`), which the tableau does not answer, so it merges
+    /// them, records the pair and is reported as not having modelled it.
+    /// Shared, since every tableau of a reasoner reads one `ProcessedTBox`.
+    literals_made_one: Arc<Mutex<BTreeSet<(u32, u32)>>>,
 }
 
 /// Role-level axioms, grouped so `ProcessedTBox::new` keeps a workable
@@ -2072,6 +2085,8 @@ impl ProcessedTBox {
             universal_roles,
             universal_in_tbox,
             universal_counts,
+            literals: HashSet::new(),
+            literals_made_one: Arc::new(Mutex::new(BTreeSet::new())),
         }
     }
 }
@@ -2904,6 +2919,25 @@ impl Tableau {
         // filler labels that made the two nodes candidates), and on whatever
         // the moved thing depended on where it was.
         let merge_ctx = self.ctx.clone();
+
+        // Two data values made one element. See `literals_made_one`.
+        if !self.tbox.literals.is_empty() {
+            let value = |id: u32| {
+                self.nodes[&id].labels.iter().find_map(|l| match l {
+                    Concept::Atom(a) if self.tbox.literals.contains(a) => Some(*a),
+                    _ => None,
+                })
+            };
+            if let (Some(x), Some(y)) = (value(keep_id), value(remove_id))
+                && x != y
+            {
+                self.tbox
+                    .literals_made_one
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert((x.min(y), x.max(y)));
+            }
+        }
 
         // 1. Merge labels
         let mut remove_labels: Vec<Concept> = self.nodes[&remove_id].labels.iter().cloned().collect();
@@ -3976,7 +4010,7 @@ impl DlReasoner {
             inv_functional_roles: result.inv_functional_roles.clone(),
         });
 
-        let tbox = Arc::new(ProcessedTBox::new(
+        let mut tbox = ProcessedTBox::new(
             &result.axioms,
             &result.disjoint_pairs,
             RoleAxioms {
@@ -3989,7 +4023,31 @@ impl DlReasoner {
                 role_ranges: &result.role_ranges,
             },
             &mut result.interner,
-        ));
+        );
+
+        // The parser makes a functional data property a role, so its values
+        // are nodes the functional bound counts, but a sub-property of one
+        // stays a data property and its values were never counted: `s q1 "a"`
+        // and `s q2 "b"` under a functional `p` came back consistent. Their
+        // values are nodes too now. Values on other data properties stay
+        // apart, since nothing in the tableau counts them.
+        let counted: HashSet<u32> = result
+            .functional_roles
+            .iter()
+            .flat_map(|f| tbox.super_to_sub.get(f).into_iter().flatten().copied())
+            .collect();
+        let (counted_values, uncounted): (Vec<_>, Vec<_>) = std::mem::take(&mut result.data_assertions)
+            .into_iter()
+            .partition(|(_, p, _)| counted.contains(p));
+        result.data_assertions = uncounted;
+        result.role_assertions.extend(counted_values);
+        tbox.literals = result
+            .role_assertions
+            .iter()
+            .map(|&(_, _, o)| o)
+            .filter(|&o| result.interner.resolve(o).starts_with('"'))
+            .collect();
+        let tbox = Arc::new(tbox);
 
         let mut abox_in_every_test = tbox.universal_in_tbox;
         let mut universal_counts = tbox.universal_counts.clone();
@@ -6857,6 +6915,10 @@ impl DlReasoner {
                 "number restriction on owl:topObjectProperty".to_string(),
                 self.universal_counts,
             ));
+        }
+        let made_one = self.tbox.literals_made_one.lock().unwrap_or_else(|e| e.into_inner()).len();
+        if made_one > 0 {
+            found.push(("identity of literals with different lexical forms".to_string(), made_one as u64));
         }
         found
     }

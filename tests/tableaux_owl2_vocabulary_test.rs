@@ -669,3 +669,91 @@ fn a_data_restriction_to_a_declared_datatype_is_reported() {
     );
     assert_eq!(n, 1);
 }
+
+// ── two literals as one value ───────────────────────────────────────────
+
+/// Whether two literals with different lexical forms are one value is a
+/// question about their datatypes, which the tableau does not answer: the
+/// functional bound merges them and the merge is reported. Before, the merge
+/// was made and the answer given as complete.
+fn assert_identity_reported(body: &str) {
+    let v = owl_dl(body);
+    assert_eq!(v["consistent"], serde_json::Value::Null, "{v}");
+    assert_eq!(v["complete"], false, "{v}");
+    let entry = v["constructs_not_modelled"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["construct"] == "identity of literals with different lexical forms")
+        .cloned();
+    assert_eq!(entry.map(|c| c["occurrences"].clone()), Some(serde_json::json!(1)), "{v}");
+}
+
+/// The W3C test "Plus and Minus Zero are Distinct": a functional data
+/// property with `"-0.0"^^xsd:float` and `"0.0"^^xsd:float` on one
+/// individual. They are equal numbers but two values, so HermiT: inconsistent.
+#[test]
+fn plus_and_minus_zero_on_a_functional_data_property_are_reported() {
+    assert_identity_reported(
+        r#"
+        ex:numberOfChildren a owl:DatatypeProperty , owl:FunctionalProperty .
+        ex:Meg a owl:NamedIndividual ;
+            ex:numberOfChildren "-0.0"^^xsd:float , "0.0"^^xsd:float .
+        "#,
+    );
+}
+
+/// Two individuals made one by a functional object property, each with its
+/// own value of a functional data property. HermiT: inconsistent.
+#[test]
+fn values_brought_together_by_a_merge_of_individuals_are_reported() {
+    assert_identity_reported(
+        r#"
+        ex:age a owl:DatatypeProperty , owl:FunctionalProperty .
+        ex:f a owl:ObjectProperty , owl:FunctionalProperty .
+        ex:c a owl:NamedIndividual ; ex:f ex:a , ex:b .
+        ex:a a owl:NamedIndividual ; ex:age "1"^^xsd:integer .
+        ex:b a owl:NamedIndividual ; ex:age "2"^^xsd:integer .
+        "#,
+    );
+}
+
+/// Values on a sub-property, two levels down, and on a functional data
+/// property itself. The sub-property's values were kept apart from the
+/// tableau, so the bound never saw them. HermiT: inconsistent.
+#[test]
+fn values_on_a_sub_property_of_a_functional_data_property_are_reported() {
+    assert_identity_reported(
+        r#"
+        ex:p a owl:DatatypeProperty , owl:FunctionalProperty .
+        ex:q1 a owl:DatatypeProperty ; rdfs:subPropertyOf ex:q2 .
+        ex:q2 a owl:DatatypeProperty ; rdfs:subPropertyOf ex:p .
+        ex:s a owl:NamedIndividual ; ex:q1 "a" ; ex:p "b" .
+        "#,
+    );
+}
+
+/// `"1"^^xsd:integer` and `"01"^^xsd:integer` are one value. HermiT:
+/// consistent. The engine cannot tell this from the case above, so it reports
+/// the merge rather than refusing it, which would answer "inconsistent".
+#[test]
+fn one_value_in_two_lexical_forms_is_reported_not_refused() {
+    assert_identity_reported(
+        r#"
+        ex:n a owl:DatatypeProperty , owl:FunctionalProperty .
+        ex:Meg a owl:NamedIndividual ; ex:n "1"^^xsd:integer , "01"^^xsd:integer .
+        "#,
+    );
+}
+
+/// Control: one value on a functional data property. HermiT: consistent.
+#[test]
+fn control_one_value_on_a_functional_data_property() {
+    assert_consistent(
+        r#"
+        ex:n a owl:DatatypeProperty , owl:FunctionalProperty .
+        ex:Meg a owl:NamedIndividual ; ex:n "0.0"^^xsd:float .
+        "#,
+        true,
+    );
+}
