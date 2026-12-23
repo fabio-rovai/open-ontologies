@@ -691,3 +691,39 @@ fn owl2_1_1343() {
         "C0",
     );
 }
+
+/// `owl2-1-1455` as generated: the case above came from it, minimised
+/// against an engine that read `owl:topObjectProperty` as an ordinary role,
+/// and the whole ontology stayed wrong after that case was fixed. Minimised
+/// again, its bound on `r0⁻` sits under the universal property:
+///
+/// ```text
+/// InverseFunctionalObjectProperty(g:r0)
+/// SubClassOf(g:C1 ObjectSomeValuesFrom(ObjectInverseOf(g:r0) ObjectUnionOf(g:C4 g:C3)))
+/// DisjointClasses(g:C2 ObjectMaxCardinality(0 g:r0 g:C1))
+/// SubClassOf(g:C1 ObjectAllValuesFrom(owl:topObjectProperty ObjectMaxCardinality(0 ObjectInverseOf(g:r0) g:C4)))
+/// ```
+///
+/// HermiT: `g:C2 ⊑ g:C3`, for the reason above, once `≤0 r0⁻.C4` holds of the
+/// `r0` successor in `C1`, which `∀U` puts on every element. The rule that was
+/// missing: a universal restriction on the universal property reaches every
+/// element.
+#[test]
+fn owl2_1_1455_as_generated() {
+    assert_subsumed(
+        r#"
+        <http://oo-dl-differential.invalid/gen/ontology> a owl:Ontology .
+        g:C1 a owl:Class .
+        g:C2 a owl:Class .
+        g:C3 a owl:Class .
+        g:C4 a owl:Class .
+        g:r0 a owl:ObjectProperty .
+        g:r0 a owl:InverseFunctionalProperty .
+        g:C1 rdfs:subClassOf [ a owl:Restriction ; owl:onProperty [ owl:inverseOf g:r0 ] ; owl:someValuesFrom [ a owl:Class ; owl:unionOf ( g:C4 g:C3 ) ] ] .
+        g:C2 owl:disjointWith [ a owl:Restriction ; owl:onProperty g:r0 ; owl:maxQualifiedCardinality "0"^^xsd:nonNegativeInteger ; owl:onClass g:C1 ] .
+        g:C1 rdfs:subClassOf [ a owl:Restriction ; owl:onProperty owl:topObjectProperty ; owl:allValuesFrom [ a owl:Restriction ; owl:onProperty [ owl:inverseOf g:r0 ] ; owl:maxQualifiedCardinality "0"^^xsd:nonNegativeInteger ; owl:onClass g:C4 ] ] .
+        "#,
+        "C2",
+        "C3",
+    );
+}
