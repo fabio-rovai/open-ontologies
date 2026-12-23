@@ -93,7 +93,11 @@ fn control_nothing_as_a_superclass() {
         "#,
     );
     assert_eq!(v["consistent"], true, "{v}");
-    assert_eq!(v["unsatisfiable_classes"], serde_json::json!(["<http://example.org/A>"]), "{v}");
+    assert_eq!(
+        v["unsatisfiable_classes"],
+        serde_json::json!(["<http://example.org/A>"]),
+        "{v}"
+    );
     assert_eq!(v["complete"], true, "{v}");
 }
 
@@ -156,9 +160,57 @@ fn assert_unsatisfiable(body: &str, hermit: &[&str]) {
         .map(|c| c.as_str().unwrap().to_string())
         .collect();
     got.sort();
-    let want: Vec<String> = hermit.iter().map(|c| format!("<http://example.org/{c}>")).collect();
+    let want: Vec<String> = hermit
+        .iter()
+        .map(|c| format!("<http://example.org/{c}>"))
+        .collect();
     assert_eq!(got, want, "HermiT: unsatisfiable {hermit:?}; engine: {v}");
     assert_eq!(v["complete"], true, "{v}");
+}
+
+/// For a number restriction on `owl:topObjectProperty` or
+/// `owl:bottomObjectProperty`. Section 11.1 of the OWL 2 Structural
+/// Specification makes both properties composite, so such a restriction is
+/// outside OWL 2 DL (the OWL API's OWL2DLProfile reports
+/// UseOfNonSimplePropertyInCardinalityRestriction), and the `owl-dl` report
+/// withholds its answer. The tableau's own reading is still pinned: run on
+/// its own, it gives HermiT's unsatisfiable classes with `complete: true`.
+fn assert_unsatisfiable_outside_owl2_dl(body: &str, hermit: &[&str]) {
+    open_ontologies::runtime::set_tableaux_test_timeout_ms(0);
+    open_ontologies::runtime::set_classify_timeout_ms(0);
+    let store = Arc::new(GraphStore::new());
+    store
+        .load_turtle(&format!("{PREFIXES}{body}"), None)
+        .unwrap();
+    let raw = open_ontologies::tableaux::DlReasoner::run(&store, false).unwrap();
+    let t: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(t["consistent"], true, "HermiT: consistent; tableau: {t}");
+    let mut got: Vec<String> = t["unsatisfiable_classes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_str().unwrap().to_string())
+        .collect();
+    got.sort();
+    let want: Vec<String> = hermit
+        .iter()
+        .map(|c| format!("<http://example.org/{c}>"))
+        .collect();
+    assert_eq!(got, want, "HermiT: unsatisfiable {hermit:?}; tableau: {t}");
+    assert_eq!(t["complete"], true, "{t}");
+
+    let v = owl_dl(body);
+    assert_eq!(v["owl2_dl"]["in_owl2_dl"], false, "{v}");
+    assert!(
+        v["owl2_dl"]["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| x["kind"] == "restriction_on_simple_roles"),
+        "{v}"
+    );
+    assert_eq!(v["consistent"], serde_json::Value::Null, "{v}");
+    assert_eq!(v["complete"], false, "{v}");
 }
 
 /// `ClassAssertion(ObjectSomeValuesFrom(owl:bottomObjectProperty owl:Thing)
@@ -233,9 +285,10 @@ fn a_value_on_a_sub_property_of_the_bottom_data_property_is_a_contradiction() {
 
 /// `A ⊑ ∃⊥.B` and `D ⊑ ≥1 ⊥` make `A` and `D` empty, while `C ⊑ ∀⊥.⊥`
 /// and `E ⊑ ≤0 ⊥` hold of everything. HermiT: `A` and `D` unsatisfiable.
+/// The two number restrictions put the ontology outside OWL 2 DL.
 #[test]
 fn restrictions_on_the_bottom_object_property() {
-    assert_unsatisfiable(
+    assert_unsatisfiable_outside_owl2_dl(
         r#"
         ex:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ;
             owl:onProperty owl:bottomObjectProperty ; owl:someValuesFrom ex:B ] .
@@ -254,10 +307,11 @@ fn restrictions_on_the_bottom_object_property() {
 }
 
 /// `A ⊑ ≥20000 ⊥` is `A ⊑ ⊥` whatever the number, which is more successors
-/// than the tableau's node bound. HermiT: `A` unsatisfiable.
+/// than the tableau's node bound. HermiT: `A` unsatisfiable. The number
+/// restriction puts the ontology outside OWL 2 DL.
 #[test]
 fn a_large_minimum_on_the_bottom_object_property_is_empty() {
-    assert_unsatisfiable(
+    assert_unsatisfiable_outside_owl2_dl(
         r#"
         ex:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ;
             owl:onProperty owl:bottomObjectProperty ;
@@ -308,7 +362,11 @@ fn assert_subsumptions(body: &str, hermit: &[&str]) {
     let v = owl_dl(body);
     assert_eq!(v["consistent"], true, "HermiT: consistent; engine: {v}");
     let name = |c: &serde_json::Value| {
-        c.as_str().unwrap().trim_start_matches("<http://example.org/").trim_end_matches('>').to_string()
+        c.as_str()
+            .unwrap()
+            .trim_start_matches("<http://example.org/")
+            .trim_end_matches('>')
+            .to_string()
     };
     let mut got: Vec<String> = Vec::new();
     for entry in v["classification"].as_array().unwrap() {
@@ -439,10 +497,10 @@ fn an_individual_outside_a_universal_restriction_empties_the_class() {
 }
 
 /// `A ⊑ ≤0 u.B` and an individual in `A`: nothing is a `B`. HermiT: `B`
-/// unsatisfiable.
+/// unsatisfiable. The number restriction puts the ontology outside OWL 2 DL.
 #[test]
 fn a_zero_maximum_on_the_universal_property_empties_the_filler() {
-    assert_unsatisfiable(
+    assert_unsatisfiable_outside_owl2_dl(
         r#"
         ex:A a owl:Class . ex:B a owl:Class .
         ex:A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty owl:topObjectProperty ;
@@ -546,17 +604,24 @@ fn a_model_certificate_makes_the_universal_property_total() {
     let dir = std::env::temp_dir().join(format!("oo-universal-model-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let outcome = reasoner.certify_class_satisfiable("<http://example.org/A>", &dir).unwrap();
+    let outcome = reasoner
+        .certify_class_satisfiable("<http://example.org/A>", &dir)
+        .unwrap();
     assert!(outcome.is_certified(), "{}", outcome.describe());
     let model = std::fs::read_to_string(dir.join("model.tsv")).unwrap();
-    let domain: Vec<&str> =
-        model.lines().filter_map(|l| l.strip_prefix("domain\t")).collect();
+    let domain: Vec<&str> = model
+        .lines()
+        .filter_map(|l| l.strip_prefix("domain\t"))
+        .collect();
     assert!(domain.len() >= 2, "{model}");
     let universal = "<http://www.w3.org/2002/07/owl#topObjectProperty>";
     for x in &domain {
         for y in &domain {
             let edge = format!("edge\t{x}\t{universal}\t{y}");
-            assert!(model.lines().any(|l| l == edge), "missing {edge} in\n{model}");
+            assert!(
+                model.lines().any(|l| l == edge),
+                "missing {edge} in\n{model}"
+            );
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -574,7 +639,11 @@ fn assert_top_data_reported(body: &str, uses: u64) {
         .iter()
         .find(|c| c["construct"] == "owl:topDataProperty outside the super-property position")
         .cloned();
-    assert_eq!(entry.map(|c| c["occurrences"].clone()), Some(serde_json::json!(uses)), "{v}");
+    assert_eq!(
+        entry.map(|c| c["occurrences"].clone()),
+        Some(serde_json::json!(uses)),
+        "{v}"
+    );
 }
 
 /// `A ⊑ ¬∃t.xsd:string` on `owl:topDataProperty`. The property relates every
@@ -596,7 +665,10 @@ fn a_restriction_on_the_top_data_property_is_reported() {
 /// `ex:x owl:topDataProperty "v"`. HermiT refuses it for the same reason.
 #[test]
 fn a_value_on_the_top_data_property_is_reported() {
-    assert_top_data_reported(r#"ex:x a owl:NamedIndividual ; owl:topDataProperty "v" ."#, 1);
+    assert_top_data_reported(
+        r#"ex:x a owl:NamedIndividual ; owl:topDataProperty "v" ."#,
+        1,
+    );
 }
 
 /// `owl:topDataProperty rdfs:domain ex:C`. HermiT refuses it for the same
@@ -690,7 +762,11 @@ fn assert_identity_reported(body: &str) {
         .iter()
         .find(|c| c["construct"] == "identity of literals with different lexical forms")
         .cloned();
-    assert_eq!(entry.map(|c| c["occurrences"].clone()), Some(serde_json::json!(1)), "{v}");
+    assert_eq!(
+        entry.map(|c| c["occurrences"].clone()),
+        Some(serde_json::json!(1)),
+        "{v}"
+    );
 }
 
 /// The W3C test "Plus and Minus Zero are Distinct": a functional data
