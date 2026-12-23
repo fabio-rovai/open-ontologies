@@ -1418,22 +1418,33 @@ def minimise_generated(env, axioms, q, target, max_evals):
             "the whole ontology does not show the difference under the minimisation budget "
             "(--minimise-phase-timeout-ms); kept unminimised")
     items = ddmin(list(axioms), keeps, budget)
-    changed = True
-    while changed and budget["left"] > 0:
-        changed = False
-        for i, A in enumerate(items):
-            for B in shrink_axiom(A):
-                if budget["left"] <= 0:
+    # Shrinking can leave an axiom that no longer matters (a filler shrunk to
+    # owl:Thing, say), so axiom-level ddmin runs again after each round of
+    # shrinking until neither removes or shrinks anything.
+    while budget["left"] > 0:
+        shrunk = False
+        changed = True
+        while changed and budget["left"] > 0:
+            changed = False
+            for i, A in enumerate(items):
+                for B in shrink_axiom(A):
+                    if budget["left"] <= 0:
+                        break
+                    if degenerate(B):
+                        continue
+                    cand = items[:i] + [B] + items[i + 1:]
+                    if keeps(cand):
+                        items = cand
+                        changed = shrunk = True
+                        break
+                if changed:
                     break
-                if degenerate(B):
-                    continue
-                cand = items[:i] + [B] + items[i + 1:]
-                if keeps(cand):
-                    items = cand
-                    changed = True
-                    break
-            if changed:
-                break
+        if not shrunk or budget["left"] <= 0:
+            break
+        fewer = ddmin(items, keeps, budget)
+        if len(fewer) == len(items):
+            break
+        items = fewer
     return items, max_evals - budget["left"], None
 
 
