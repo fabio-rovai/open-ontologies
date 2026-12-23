@@ -18,7 +18,9 @@
 //!   only the first time it is checked;
 //! - the ≥-rule has to create successors that are pairwise distinct (`≠`), and
 //!   the ≤-rule may only merge two nodes that are not distinct, and clashes when
-//!   more than `n` distinct neighbours carry the filler.
+//!   more than `n` distinct neighbours carry the filler;
+//! - the choose rule has to put `C` or `¬C` on every `r`-neighbour of a node
+//!   carrying `≤n r.C`, or a neighbour that carries neither is never counted.
 //!
 //! The pairwise blocking case pins the blocking condition SHIQ needs once inverse
 //! roles and number restrictions occur together. The answer was right before
@@ -473,6 +475,108 @@ fn control_existing_successors_can_meet_a_min_bound() {
           [ a owl:Restriction ; owl:onProperty ex:s ; owl:someValuesFrom ex:B ] ,
           [ a owl:Restriction ; owl:onProperty ex:s ; owl:minCardinality "2"^^xsd:nonNegativeInteger ] ,
           [ a owl:Restriction ; owl:onProperty ex:r ; owl:maxCardinality "2"^^xsd:nonNegativeInteger ] .
+        "#,
+    );
+}
+
+// ── choose rule ─────────────────────────────────────────────────────────
+
+/// `X ⊑ ≥3 r ⊓ ≤1 r.A ⊓ ≤1 r.¬A`. Every `r`-successor is in `A` or in `¬A`, so
+/// three of them break one bound or the other. None of the three carried
+/// either label, so neither bound counted any. HermiT: X unsatisfiable.
+#[test]
+fn choose_puts_every_neighbour_on_one_side_of_a_qualified_bound() {
+    assert_only_x_unsatisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:A a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:minCardinality "3"^^xsd:nonNegativeInteger ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass ex:A ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass [ a owl:Class ; owl:complementOf ex:A ] ] .
+        "#,
+    );
+}
+
+/// Control: `≥2 r ⊓ ≤1 r.A ⊓ ≤1 r.¬A`: one of each. HermiT: all satisfiable.
+#[test]
+fn control_choose_leaves_room_for_one_on_each_side() {
+    assert_all_satisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:A a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:minCardinality "2"^^xsd:nonNegativeInteger ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass ex:A ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass [ a owl:Class ; owl:complementOf ex:A ] ] .
+        "#,
+    );
+}
+
+/// Control: `≥3 r ⊓ ≤2 r.A ⊓ ≤1 r.¬A`: two and one. HermiT: all satisfiable.
+#[test]
+fn control_choose_with_a_split_that_fits() {
+    assert_all_satisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:A a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf
+          [ a owl:Restriction ; owl:onProperty ex:r ; owl:minCardinality "3"^^xsd:nonNegativeInteger ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:maxQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onClass ex:A ] ,
+          [ a owl:Restriction ; owl:onProperty ex:r ;
+            owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+            owl:onClass [ a owl:Class ; owl:complementOf ex:A ] ] .
+        "#,
+    );
+}
+
+/// The neighbour a bound has to choose for can be the node's parent. `t` is the
+/// inverse of `s`, and `X ⊑ ∃s.(≥3 t ⊓ ≤1 t.A ⊓ ≤1 t.¬A)`: the `s`-successor's
+/// three `t`-neighbours are the `X` node and two successors of its own. HermiT:
+/// X unsatisfiable.
+#[test]
+fn choose_reaches_the_parent_through_an_inverse_role() {
+    assert_only_x_unsatisfiable(
+        r#"
+        ex:s a owl:ObjectProperty .
+        ex:t a owl:ObjectProperty ; owl:inverseOf ex:s .
+        ex:A a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:s ;
+          owl:someValuesFrom [ a owl:Class ; owl:intersectionOf (
+            [ a owl:Restriction ; owl:onProperty ex:t ; owl:minCardinality "3"^^xsd:nonNegativeInteger ]
+            [ a owl:Restriction ; owl:onProperty ex:t ;
+              owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass ex:A ]
+            [ a owl:Restriction ; owl:onProperty ex:t ;
+              owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+              owl:onClass [ a owl:Class ; owl:complementOf ex:A ] ] ) ] ] .
+        "#,
+    );
+}
+
+/// Control: the same with `≥2 t`, so the parent and one successor can take one
+/// side each. HermiT: all satisfiable.
+#[test]
+fn control_choose_through_an_inverse_role_within_the_bound() {
+    assert_all_satisfiable(
+        r#"
+        ex:s a owl:ObjectProperty .
+        ex:t a owl:ObjectProperty ; owl:inverseOf ex:s .
+        ex:A a owl:Class .
+        ex:X a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:s ;
+          owl:someValuesFrom [ a owl:Class ; owl:intersectionOf (
+            [ a owl:Restriction ; owl:onProperty ex:t ; owl:minCardinality "2"^^xsd:nonNegativeInteger ]
+            [ a owl:Restriction ; owl:onProperty ex:t ;
+              owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass ex:A ]
+            [ a owl:Restriction ; owl:onProperty ex:t ;
+              owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ;
+              owl:onClass [ a owl:Class ; owl:complementOf ex:A ] ] ) ] ] .
         "#,
     );
 }

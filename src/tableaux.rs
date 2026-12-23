@@ -2999,8 +2999,55 @@ impl Tableau {
                         | Concept::Bottom => {
                             self.nodes.get_mut(&nid).unwrap().processed.insert(label);
                         }
-                        // ⊔-rule and ≤-rule: handled below (non-deterministic)
-                        Concept::Or(_) | Concept::MaxCard(..) => {}
+                        // choose-rule: every `r`-neighbour of a node carrying
+                        // `≤n r.C` has to be on one side of `C`, so each one
+                        // that carries neither `C` nor `¬C` gets `C ⊔ ¬C`, and
+                        // the ⊔-rule below makes the choice. Without it the
+                        // ≤-rule counts only neighbours that happen to carry
+                        // `C`, and a neighbour with neither label is in no
+                        // count: `≥3 r ⊓ ≤1 r.A ⊓ ≤1 r.¬A` had three such
+                        // successors and was returned as a model.
+                        //
+                        // The rule waits until more than `n` neighbours do not
+                        // carry `¬C`. Until then no choice can break the bound,
+                        // and since the bound is never marked processed the rule
+                        // looks again on every pass, so a later neighbour is
+                        // not missed. The merging part of the ≤-rule runs below.
+                        Concept::MaxCard(role, n, filler) => {
+                            let role = *role;
+                            let n = *n as usize;
+                            let filler = *filler.clone();
+                            if matches!(filler, Concept::Top | Concept::Bottom) {
+                                continue;
+                            }
+                            let negated = filler.negate();
+                            let mut open: Vec<u32> = self
+                                .successors(nid, role)
+                                .into_iter()
+                                .filter(|s| self.nodes.get(s).is_some_and(|y| !y.labels.contains(&negated)))
+                                .collect();
+                            if open.len() <= n {
+                                continue;
+                            }
+                            open.sort_unstable();
+                            let mut sides = vec![filler.clone(), negated];
+                            sides.sort_unstable();
+                            let either = Concept::Or(sides);
+                            let bound_dep = self.ctx.clone();
+                            for y in open {
+                                if self.nodes[&y].labels.contains(&filler) {
+                                    continue;
+                                }
+                                let mut d = bound_dep.clone();
+                                d.extend(self.edge_dep(nid, role, y));
+                                self.ctx = d;
+                                if self.add_label(y, either.clone()) {
+                                    changed = true;
+                                }
+                            }
+                        }
+                        // ⊔-rule: handled below (non-deterministic)
+                        Concept::Or(_) => {}
                     }
                 }
             }
