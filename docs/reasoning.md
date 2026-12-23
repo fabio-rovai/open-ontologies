@@ -20,6 +20,20 @@ proved clash still returns `false`. Check `complete` and
 `constructs_not_modelled` alongside `consistent` before treating a positive
 result as a statement about the whole ontology.
 
+Every `owl-dl` report has a section named `owl2_dl`. This section says if the
+graph is inside OWL 2 DL. If there are violations, it says what restriction is
+broken, the section of the OWL 2 Structural Specification, and the entities.
+When the graph is outside OWL 2 DL, `complete` is false, and instead of a
+`consistent` value of `true` the report returns `null`. If a clash is proved,
+it still returns `false`.
+
+If the only problems are missing declarations, or a blank-node restriction
+without its `rdf:type owl:Restriction` triple, the reasoner reads the missing
+typing from how each entity is used. Each added triple is listed in
+`inferred_declarations`, the tableau runs on that reading in memory, and the
+added triples are never written to the store. If an entity's use does not
+settle its kind, nothing is inferred and the answer is withheld as before.
+
 | DL Feature | Symbol | OWL Construct |
 | ---------- | ------ | ------------- |
 | Atomic negation | not A | complementOf |
@@ -33,6 +47,8 @@ result as a statement about the whole ontology.
 | Transitive roles | Trans(R) | TransitiveProperty |
 | Inverse roles | R inverse | inverseOf |
 | Symmetric roles | Sym(R) | SymmetricProperty |
+| Universal role | U | topObjectProperty |
+| Empty roles | ⊥ | bottomObjectProperty, bottomDataProperty |
 | Functional | Fun(R) | FunctionalProperty |
 | ABox reasoning | a:C | NamedIndividual |
 | Nominals | {a} | oneOf: not implemented |
@@ -59,7 +75,7 @@ result as a statement about the whole ontology.
 | `rdfs` | Subclass closure, domain/range inference. 6 of the 37 rules |
 | `owl-rl` | + transitive/symmetric/inverse, property chains, sameAs, functional properties, keys, equivalentClass. 24 of the 37 |
 | `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf, a qualified maximum cardinality of one. All 37 |
-| `owl-dl` | SHIQ tableaux: satisfiability, classification, ABox reasoning. Nominals are not implemented and datatype ranges are skipped |
+| `owl-dl` | SHIQ tableaux: satisfiability, classification, ABox reasoning. The graph is checked against OWL 2 DL first. Nominals are not implemented and datatype ranges are skipped |
 
 ## Durable derivation tracking
 

@@ -2346,7 +2346,7 @@ Desktop only. On first run the plugin downloads the pinned engine release for yo
 - Validate-on-save for .ttl, .owl, .rdf and .jsonld files
 - Vault to RDF mapping: notes become individuals, `type:` frontmatter becomes `rdf:type`, `property:: [[Target]]` inline fields become object properties, tags become SKOS concepts
 - Inferred connections: see the links your notes entail but never stated
-- Every engine tool is reachable; reasoning profiles from RDFS to full OWL 2 DL tableaux
+- Every engine tool is reachable; reasoning profiles from RDFS to a SHIQ tableau that checks its input against OWL 2 DL
 
 ## Give your AI agent a reasoned second brain
 
