@@ -295,3 +295,265 @@ fn control_a_role_beside_the_bottom_object_property_is_not_empty() {
         &[],
     );
 }
+
+// ── the universal property ──────────────────────────────────────────────
+
+/// HermiT's subsumptions between satisfiable named classes, in a consistent
+/// ontology, given with `complete: true`.
+fn assert_subsumptions(body: &str, hermit: &[&str]) {
+    let v = owl_dl(body);
+    assert_eq!(v["consistent"], true, "HermiT: consistent; engine: {v}");
+    let name = |c: &serde_json::Value| {
+        c.as_str().unwrap().trim_start_matches("<http://example.org/").trim_end_matches('>').to_string()
+    };
+    let mut got: Vec<String> = Vec::new();
+    for entry in v["classification"].as_array().unwrap() {
+        for sup in entry["superclasses"].as_array().unwrap() {
+            let sup = name(sup);
+            if !sup.ends_with("owl#Thing") {
+                got.push(format!("{} -> {sup}", name(&entry["class"])));
+            }
+        }
+    }
+    got.sort();
+    let want: Vec<String> = hermit.iter().map(|s| s.to_string()).collect();
+    assert_eq!(got, want, "HermiT: {hermit:?}; engine: {v}");
+    assert_eq!(v["complete"], true, "{v}");
+}
+
+/// `ClassAssertion(ObjectComplementOf(ObjectSomeValuesFrom(owl:topObjectProperty
+/// owl:Thing)) ex:i)`, the W3C test `New-Feature-TopObjectProperty-001`.
+/// `owl:topObjectProperty` relates every element to every element, `ex:i`
+/// included, so `ex:i` has a successor whatever else is true. It was read as
+/// an ordinary role, and `∀u.⊥` held of an individual with no edges. HermiT:
+/// inconsistent.
+#[test]
+fn every_individual_has_a_successor_on_the_universal_property() {
+    assert_consistent(
+        r#"
+        ex:i a owl:NamedIndividual , [ a owl:Class ; owl:complementOf [ a owl:Restriction ;
+            owl:onProperty owl:topObjectProperty ; owl:someValuesFrom owl:Thing ] ] .
+        "#,
+        false,
+    );
+}
+
+/// `∃u.C0 ⊑ C1`, the generated case `owl2-1-1035`: once anything is a `C0`,
+/// every element is a `C1`, a `C0` among them. HermiT: `C0 ⊑ C1`.
+#[test]
+fn an_existential_on_the_universal_property_reaches_every_element() {
+    assert_subsumptions(
+        r#"
+        ex:C0 a owl:Class . ex:C1 a owl:Class .
+        [ a owl:Restriction ; owl:onProperty owl:topObjectProperty ; owl:someValuesFrom ex:C0 ]
+            rdfs:subClassOf ex:C1 .
+        "#,
+        &["C0 -> C1"],
+    );
+}
+
+/// `C1 ⊑ C2` and `C2 ⊑ ∀u.C0`, the generated case `owl2-1-13`: a `C2` puts
+/// every element in `C0`, itself included. HermiT: `C1 ⊑ C0`, `C1 ⊑ C2`,
+/// `C2 ⊑ C0`.
+#[test]
+fn a_universal_on_the_universal_property_reaches_every_element() {
+    assert_subsumptions(
+        r#"
+        ex:C0 a owl:Class . ex:C1 a owl:Class . ex:C2 a owl:Class .
+        ex:C1 rdfs:subClassOf ex:C2 .
+        ex:C2 rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty owl:topObjectProperty ; owl:allValuesFrom ex:C0 ] .
+        "#,
+        &["C1 -> C0", "C1 -> C2", "C2 -> C0"],
+    );
+}
+
+/// `∀u.D` on an `A` reaches the `r`-successor of the `r`-successor `A`
+/// must have, which is an `E`, and `E` is disjoint with `D`. That node is
+/// made after the `∀` has been met, so it is the rule for later nodes that
+/// puts `D` there. HermiT: `A` unsatisfiable.
+#[test]
+fn a_universal_on_the_universal_property_reaches_a_later_successor() {
+    assert_unsatisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:A a owl:Class . ex:C a owl:Class . ex:D a owl:Class . ex:E a owl:Class ;
+            owl:disjointWith ex:D .
+        ex:A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:C ] ,
+            [ a owl:Restriction ; owl:onProperty owl:topObjectProperty ; owl:allValuesFrom ex:D ] .
+        ex:C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:E ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// `∃u.C0 ⊑ C1` with `C0` disjoint with `C1`, the generated case
+/// `owl2-1-97`: a `C0` would make itself a `C1`. HermiT: `C0`
+/// unsatisfiable.
+#[test]
+fn a_class_that_puts_every_element_in_a_disjoint_class_is_empty() {
+    assert_unsatisfiable(
+        r#"
+        ex:C0 a owl:Class ; owl:disjointWith ex:C1 . ex:C1 a owl:Class .
+        [ a owl:Restriction ; owl:onProperty owl:topObjectProperty ; owl:someValuesFrom ex:C0 ]
+            rdfs:subClassOf ex:C1 .
+        "#,
+        &["C0"],
+    );
+}
+
+/// `∃u.C1 ⊑ C1`, `C3` disjoint with `C1` and an individual in `C3`, the
+/// generated case `owl2-1-1651`. A `C1` would make every element a `C1`, the
+/// individual included, so `C1` is empty. The class is satisfiable on its
+/// own, so this needs the individuals in its test. HermiT: `C1`
+/// unsatisfiable.
+#[test]
+fn the_universal_property_reaches_the_individuals() {
+    assert_unsatisfiable(
+        r#"
+        ex:C1 a owl:Class . ex:C3 a owl:Class ; owl:disjointWith ex:C1 .
+        ex:a2 a owl:NamedIndividual , ex:C3 .
+        [ a owl:Restriction ; owl:onProperty owl:topObjectProperty ; owl:someValuesFrom ex:C1 ]
+            rdfs:subClassOf ex:C1 .
+        "#,
+        &["C1"],
+    );
+}
+
+/// `A ⊑ ∀u.B` and an individual outside `B`. HermiT: `A` unsatisfiable.
+#[test]
+fn an_individual_outside_a_universal_restriction_empties_the_class() {
+    assert_unsatisfiable(
+        r#"
+        ex:A a owl:Class . ex:B a owl:Class .
+        ex:A rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty owl:topObjectProperty ; owl:allValuesFrom ex:B ] .
+        ex:x a owl:NamedIndividual , [ a owl:Class ; owl:complementOf ex:B ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// `A ⊑ ≤0 u.B` and an individual in `A`: nothing is a `B`. HermiT: `B`
+/// unsatisfiable.
+#[test]
+fn a_zero_maximum_on_the_universal_property_empties_the_filler() {
+    assert_unsatisfiable(
+        r#"
+        ex:A a owl:Class . ex:B a owl:Class .
+        ex:A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty owl:topObjectProperty ;
+            owl:maxQualifiedCardinality "0"^^xsd:nonNegativeInteger ; owl:onClass ex:B ] .
+        ex:a a owl:NamedIndividual , ex:A .
+        "#,
+        &["B"],
+    );
+}
+
+/// `owl:topObjectProperty rdfs:domain A` puts every element in `A`, so `B ⊑
+/// ¬A` is empty. No edge carries the universal property, so the domain was
+/// never applied. HermiT: `B` unsatisfiable.
+#[test]
+fn the_domain_of_the_universal_property_holds_everywhere() {
+    assert_unsatisfiable(
+        r#"
+        ex:A a owl:Class . ex:B a owl:Class .
+        owl:topObjectProperty rdfs:domain ex:A .
+        ex:B rdfs:subClassOf [ a owl:Class ; owl:complementOf ex:A ] .
+        "#,
+        &["B"],
+    );
+}
+
+/// A super-property of `owl:topObjectProperty` is universal too: with
+/// `u ⊑ r`, `∃r.A ⊑ B` gives `A ⊑ B`. HermiT: `A ⊑ B`.
+#[test]
+fn a_super_property_of_the_universal_property_is_universal() {
+    assert_subsumptions(
+        r#"
+        ex:r a owl:ObjectProperty . owl:topObjectProperty rdfs:subPropertyOf ex:r .
+        ex:A a owl:Class . ex:B a owl:Class .
+        [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:A ] rdfs:subClassOf ex:B .
+        "#,
+        &["A -> B"],
+    );
+}
+
+/// Control: `A ⊑ ∃u.B` asks for a `B` somewhere, not for `A` to be one, so
+/// `B ⊑ C` gives no `A ⊑ C`. With `D ⊑ ⊥`, `E ⊑ ∃u.D` is empty. HermiT:
+/// `D` and `E` unsatisfiable, `B ⊑ C`.
+#[test]
+fn control_an_existential_on_the_universal_property_asks_for_an_element_elsewhere() {
+    let body = r#"
+        ex:A a owl:Class . ex:B a owl:Class . ex:C a owl:Class .
+        ex:D a owl:Class ; rdfs:subClassOf owl:Nothing .
+        ex:A rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty owl:topObjectProperty ; owl:someValuesFrom ex:B ] .
+        ex:B rdfs:subClassOf ex:C .
+        ex:E a owl:Class ; rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty owl:topObjectProperty ; owl:someValuesFrom ex:D ] .
+        "#;
+    assert_unsatisfiable(body, &["D", "E"]);
+    assert_subsumptions(body, &["B -> C"]);
+}
+
+/// `A ⊑ ≤1 u.B` counts the `B`s in the whole domain, which this engine
+/// does not do, so the run says so. HermiT refuses the ontology:
+/// `owl:topObjectProperty` is not simple, so a number restriction on it is
+/// outside OWL 2 DL.
+#[test]
+fn a_number_restriction_on_the_universal_property_is_reported() {
+    let v = owl_dl(
+        r#"
+        ex:A a owl:Class . ex:B a owl:Class .
+        ex:A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty owl:topObjectProperty ;
+            owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass ex:B ] .
+        "#,
+    );
+    assert_eq!(v["complete"], false, "{v}");
+    assert_eq!(
+        v["constructs_not_modelled"],
+        serde_json::json!([{"construct": "number restriction on owl:topObjectProperty", "occurrences": 1}]),
+        "{v}"
+    );
+}
+
+/// A model certificate interprets `owl:topObjectProperty` as every pair of
+/// elements, whatever edges the completion graph holds. Otherwise it would
+/// certify a model in which the universal property is an ordinary relation.
+/// `A ⊑ ∃r.B` and `A ⊑ ∀u.C`: HermiT finds `A` satisfiable.
+#[test]
+fn a_model_certificate_makes_the_universal_property_total() {
+    let store = Arc::new(GraphStore::new());
+    store
+        .load_turtle(
+            &format!(
+                "{PREFIXES}{}",
+                r#"
+                ex:r a owl:ObjectProperty .
+                ex:A a owl:Class . ex:B a owl:Class . ex:C a owl:Class .
+                ex:A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:B ] ,
+                    [ a owl:Restriction ; owl:onProperty owl:topObjectProperty ; owl:allValuesFrom ex:C ] .
+                "#
+            ),
+            None,
+        )
+        .unwrap();
+    let reasoner = open_ontologies::tableaux::DlReasoner::from_graph(&store).unwrap();
+    let dir = std::env::temp_dir().join(format!("oo-universal-model-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let outcome = reasoner.certify_class_satisfiable("<http://example.org/A>", &dir).unwrap();
+    assert!(outcome.is_certified(), "{}", outcome.describe());
+    let model = std::fs::read_to_string(dir.join("model.tsv")).unwrap();
+    let domain: Vec<&str> =
+        model.lines().filter_map(|l| l.strip_prefix("domain\t")).collect();
+    assert!(domain.len() >= 2, "{model}");
+    let universal = "<http://www.w3.org/2002/07/owl#topObjectProperty>";
+    for x in &domain {
+        for y in &domain {
+            let edge = format!("edge\t{x}\t{universal}\t{y}");
+            assert!(model.lines().any(|l| l == edge), "missing {edge} in\n{model}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

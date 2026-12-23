@@ -110,6 +110,12 @@ const OWL_ON_CLASS: &str = "<http://www.w3.org/2002/07/owl#onClass>";
 const OWL_ON_DATA_RANGE: &str = "<http://www.w3.org/2002/07/owl#onDataRange>";
 const OWL_BOTTOM_OBJECT: &str = "<http://www.w3.org/2002/07/owl#bottomObjectProperty>";
 const OWL_BOTTOM_DATA: &str = "<http://www.w3.org/2002/07/owl#bottomDataProperty>";
+const OWL_TOP_OBJECT: &str = "<http://www.w3.org/2002/07/owl#topObjectProperty>";
+
+/// The universal role and the empty roles are each their own inverse.
+fn own_inverse(iri: &str) -> bool {
+    matches!(iri, OWL_TOP_OBJECT | OWL_BOTTOM_OBJECT | OWL_BOTTOM_DATA)
+}
 
 // Tableaux safety limits live in `crate::runtime` (initialised from
 // `[reasoner] tableaux_max_depth` / `tableaux_max_nodes` in config.toml).
@@ -441,8 +447,7 @@ impl OwlParser {
         if let Some(&inv) = self.inverse.get(&r) {
             return inv;
         }
-        // The empty role is its own inverse.
-        if matches!(self.interner.resolve(r), OWL_BOTTOM_OBJECT | OWL_BOTTOM_DATA) {
+        if own_inverse(self.interner.resolve(r)) {
             self.inverse.insert(r, r);
             return r;
         }
@@ -1497,7 +1502,7 @@ impl<'a> Absorber<'a> {
         if let Some(&inv) = self.inverse.get(&r) {
             return inv;
         }
-        if matches!(self.interner.resolve(r), OWL_BOTTOM_OBJECT | OWL_BOTTOM_DATA) {
+        if own_inverse(self.interner.resolve(r)) {
             self.inverse.insert(r, r);
             return r;
         }
@@ -1714,6 +1719,21 @@ struct ProcessedTBox {
     /// An edge on one is a contradiction, so `∃e.C` and `≥n e.C` with `n ≥ 1`
     /// are `⊥`, and `∀e.C` and `≤n e.C` hold of everything.
     empty_roles: HashSet<u32>,
+    /// The roles every pair of elements is in: `owl:topObjectProperty`, every
+    /// super-role of it and their inverses. `∀u.C` puts `C` on every element,
+    /// not only on the successors (see `Tableau::universals`). `∃u.C` and
+    /// `≥n u.C` are met by successors like any role's, since a successor is an
+    /// element and every element is a `u`-successor.
+    universal_roles: HashSet<u32>,
+    /// Whether an axiom uses a universal role. Then a class is satisfiable
+    /// only together with the individuals: `∃u.C ⊑ D` makes every individual a
+    /// `D` once anything is a `C`. See `DlReasoner::abox_in_every_test`.
+    universal_in_tbox: bool,
+    /// The `≤n u.C` with `n ≥ 1` on a universal role. They bound the `C`s in
+    /// the whole domain, and the ≤-rule counts a node's neighbours, so they
+    /// are applied only in part and are reported as not modelled. `≤0 u.C` is
+    /// `∀u.¬C`.
+    universal_counts: BTreeSet<Concept>,
 }
 
 /// Role-level axioms, grouped so `ProcessedTBox::new` keeps a workable
@@ -1787,6 +1807,7 @@ impl ProcessedTBox {
             .iter()
             .filter_map(|iri| interner.to_id.get(*iri).copied())
             .collect();
+        let top_role: Option<u32> = interner.to_id.get(OWL_TOP_OBJECT).copied();
 
         let mut absorber = Absorber {
             interner,
@@ -1855,7 +1876,7 @@ impl ProcessedTBox {
             absorber.gcis.push(Concept::MaxCard(inv, 1, Box::new(Concept::Top)));
         }
 
-        let Absorber { inverse: inverse_roles, concept_defs, binary_defs, gcis, domains, .. } =
+        let Absorber { inverse: inverse_roles, concept_defs, binary_defs, mut gcis, domains, .. } =
             absorber;
 
         // `a ⊓ b ⊑ ⊥` is absorbed as a binary rule `(a, b) → t` with `t ⊑ ⊥`,
@@ -1925,6 +1946,14 @@ impl ProcessedTBox {
         let inverses: Vec<u32> =
             empty_roles.iter().filter_map(|r| inverse_roles.get(r).copied()).collect();
         empty_roles.extend(inverses);
+        let mut universal_roles: HashSet<u32> = HashSet::new();
+        if let Some(u) = top_role {
+            universal_roles.insert(u);
+            universal_roles.extend(super_of.get(&u).into_iter().flatten().copied());
+        }
+        let inverses: Vec<u32> =
+            universal_roles.iter().filter_map(|r| inverse_roles.get(r).copied()).collect();
+        universal_roles.extend(inverses);
         let mut trans_sub_roles: HashMap<u32, Vec<u32>> = HashMap::new();
         for &t in &transitive_roles {
             trans_sub_roles.entry(t).or_default().push(t);
@@ -1998,6 +2027,35 @@ impl ProcessedTBox {
         let role_domain = fold(&all_domains);
         let role_range = fold(role_ranges);
 
+        // Every element is a source and a target of a universal role, itself
+        // included, so its domain and range hold everywhere. No edge carries
+        // one, so as role metadata they were never applied.
+        let mut universal_sorted: Vec<u32> = universal_roles.iter().copied().collect();
+        universal_sorted.sort_unstable();
+        for u in &universal_sorted {
+            for c in role_domain.get(u).into_iter().chain(role_range.get(u)).flatten() {
+                if !gcis.contains(c) {
+                    gcis.push(c.clone());
+                }
+            }
+        }
+        // A role both universal and empty, `owl:topObjectProperty ⊑
+        // owl:bottomObjectProperty` say, has no model: the domain is never empty.
+        if universal_roles.iter().any(|r| empty_roles.contains(r)) {
+            gcis.push(Concept::Bottom);
+        }
+        let mut universal_in_tbox = false;
+        let mut universal_counts: BTreeSet<Concept> = BTreeSet::new();
+        let absorbed_concepts = gcis
+            .iter()
+            .chain(concept_defs.values().flatten())
+            .chain(binary_defs.values().flatten().map(|(_, d)| d))
+            .chain(role_domain.values().flatten())
+            .chain(role_range.values().flatten());
+        for c in absorbed_concepts {
+            universal_uses(c, &universal_roles, &mut universal_in_tbox, &mut universal_counts);
+        }
+
         Self {
             concept_defs,
             gcis,
@@ -2011,6 +2069,44 @@ impl ProcessedTBox {
             role_domain,
             role_range,
             empty_roles,
+            universal_roles,
+            universal_in_tbox,
+            universal_counts,
+        }
+    }
+}
+
+/// Whether `c` uses one of the `universal` roles, setting `uses`, and every
+/// number restriction on one that `ProcessedTBox::universal_counts` describes.
+fn universal_uses(
+    c: &Concept,
+    universal: &HashSet<u32>,
+    uses: &mut bool,
+    counts: &mut BTreeSet<Concept>,
+) {
+    match c {
+        Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) => {}
+        Concept::And(cs) | Concept::Or(cs) => {
+            for x in cs {
+                universal_uses(x, universal, uses, counts);
+            }
+        }
+        Concept::Exists(r, f) | Concept::ForAll(r, f) => {
+            *uses |= universal.contains(r);
+            universal_uses(f, universal, uses, counts);
+        }
+        Concept::MinCard(r, _, f) => {
+            *uses |= universal.contains(r);
+            universal_uses(f, universal, uses, counts);
+        }
+        Concept::MaxCard(r, n, f) => {
+            if universal.contains(r) {
+                *uses = true;
+                if *n >= 1 {
+                    counts.insert(c.clone());
+                }
+            }
+            universal_uses(f, universal, uses, counts);
         }
     }
 }
@@ -2320,6 +2416,13 @@ struct Tableau {
     /// points of its membership beyond the group's own: empty for a node the
     /// ≥-rule put there, the merge's for a node that inherited the place.
     member_of: HashMap<u32, Vec<(u32, Dep)>>,
+    /// Each `∀u.C` on a universal role met on this branch, with the choice
+    /// points it depends on. `u` relates every element to every element, so
+    /// the label holds of each node there is and each node made later, and
+    /// each node then puts `C` on itself.
+    universals: Vec<(Concept, Dep)>,
+    /// The node `decide` created for the concept under test.
+    root: u32,
 }
 
 impl Tableau {
@@ -2338,6 +2441,8 @@ impl Tableau {
             nondeterministic: false,
             distinct_groups: Vec::new(),
             member_of: HashMap::new(),
+            universals: Vec::new(),
+            root: 0,
         }
     }
 
@@ -2467,11 +2572,14 @@ impl Tableau {
             nondeterministic: false,
             distinct_groups: Vec::new(),
             member_of: HashMap::new(),
+            universals: Vec::new(),
+            root: 0,
         }
     }
 
     fn decide(&mut self, concept: &Concept) -> Verdict {
         let root = self.fresh_node(None, None);
+        self.root = root;
         self.add_label(root, concept.clone());
         // Add GCIs to root
         for gci in self.tbox.gcis.clone() {
@@ -2491,6 +2599,12 @@ impl Tableau {
         let id = self.next_id;
         self.next_id += 1;
         self.nodes.insert(id, TNode::new(parent, parent_role));
+        let saved = self.ctx.clone();
+        for (forall, dep) in self.universals.clone() {
+            self.ctx = dep;
+            self.add_label(id, forall);
+        }
+        self.ctx = saved;
         id
     }
 
@@ -3093,6 +3207,27 @@ impl Tableau {
                             }
                             self.nodes.get_mut(&nid).unwrap().processed.insert(label);
                         }
+                        // ∀-rule on a universal role: `C` on this node, and
+                        // the label on every node, now and later.
+                        Concept::ForAll(role, filler) if self.tbox.universal_roles.contains(role) => {
+                            let filler = *filler.clone();
+                            let dep = self.ctx.clone();
+                            if self.add_label(nid, filler) {
+                                changed = true;
+                            }
+                            if !self.universals.iter().any(|(c, _)| *c == label) {
+                                self.universals.push((label.clone(), dep.clone()));
+                                let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
+                                ids.sort_unstable();
+                                for id in ids {
+                                    self.ctx = dep.clone();
+                                    if self.add_label(id, label.clone()) {
+                                        changed = true;
+                                    }
+                                }
+                            }
+                            self.nodes.get_mut(&nid).unwrap().processed.insert(label);
+                        }
                         // ∀-rule: apply filler to all successors + inverse propagation
                         Concept::ForAll(role, filler) => {
                             let role = *role;
@@ -3142,6 +3277,17 @@ impl Tableau {
                         | Concept::NegAtom(_)
                         | Concept::Top
                         | Concept::Bottom => {
+                            self.nodes.get_mut(&nid).unwrap().processed.insert(label);
+                        }
+                        // `≤0 u.C` on a universal role is `∀u.¬C`. A larger
+                        // bound counts the whole domain, which the rules below
+                        // apply only among this node's neighbours, and is
+                        // reported (`universal_counts`).
+                        Concept::MaxCard(role, 0, filler) if self.tbox.universal_roles.contains(role) => {
+                            let forall = Concept::ForAll(*role, Box::new(filler.negate()));
+                            if self.add_label(nid, forall) {
+                                changed = true;
+                            }
                             self.nodes.get_mut(&nid).unwrap().processed.insert(label);
                         }
                         // choose-rule: every `r`-neighbour of a node carrying
@@ -3754,6 +3900,16 @@ pub struct DlReasoner {
     /// declarations included, are on a role that is not simple. See
     /// `constructs_not_modelled`.
     non_simple_cardinalities: u64,
+    /// Whether every satisfiability test runs with the individuals in it,
+    /// which is when an axiom or an individual's type uses a universal role.
+    /// Without one a class satisfiable on its own is satisfiable beside a
+    /// consistent ABox, because two models side by side are a model. With
+    /// one they are not: `∃u.C ⊑ C` and an individual disjoint from `C` make
+    /// `C` empty, which no test of `C` alone can see.
+    abox_in_every_test: bool,
+    /// How many number restrictions on a universal role are read only
+    /// approximately. See `ProcessedTBox::universal_counts`.
+    universal_counts: u64,
 }
 
 /// The parsed axioms, kept whole for the model emitter.
@@ -3835,6 +3991,12 @@ impl DlReasoner {
             &mut result.interner,
         ));
 
+        let mut abox_in_every_test = tbox.universal_in_tbox;
+        let mut universal_counts = tbox.universal_counts.clone();
+        for c in result.individual_anon_types.values().flatten() {
+            universal_uses(c, &tbox.universal_roles, &mut abox_in_every_test, &mut universal_counts);
+        }
+
         // A value asserted on an empty data property is a contradiction on
         // its subject. Object assertions on an empty role become edges, and
         // `add_role_edge` puts it there.
@@ -3866,6 +4028,8 @@ impl DlReasoner {
         Ok(Self {
             interner: result.interner,
             non_simple_cardinalities: non_simple_cardinalities as u64,
+            abox_in_every_test,
+            universal_counts: universal_counts.len() as u64,
             tbox,
             named_classes: result.named_classes,
             thing_id: result.thing_id,
@@ -3958,6 +4122,12 @@ impl DlReasoner {
             .map(|ms| Instant::now() + std::time::Duration::from_millis(ms))
     }
 
+    /// `tableau` with the individuals in it when `abox_in_every_test` says a
+    /// test needs them, and unchanged otherwise.
+    fn with_individuals(&self, tableau: Tableau) -> Tableau {
+        if self.abox_in_every_test { self.plant_abox(tableau).0 } else { tableau }
+    }
+
     /// Three-valued satisfiability test — each call creates its own Tableau.
     ///
     /// Returns `Unknown` when a resource budget was hit before a decision was
@@ -3973,14 +4143,14 @@ impl DlReasoner {
 
     /// `decide_satisfiable` against a deadline the caller already opened.
     fn decide_satisfiable_within(&self, concept: &Concept, deadline: Option<Instant>) -> Verdict {
-        let mut tableau = Tableau::with_deadline(Arc::clone(&self.tbox), deadline);
+        let mut tableau = self.with_individuals(Tableau::with_deadline(Arc::clone(&self.tbox), deadline));
         tableau.decide(concept)
     }
 
     /// `decide_satisfiable` for a named class, keeping what its model says about
     /// the class's subsumers. See `ClassModel`.
     fn satisfiable_with_model(&self, cls: u32, deadline: Option<Instant>) -> (Verdict, Option<ClassModel>) {
-        let mut tableau = Tableau::with_deadline(Arc::clone(&self.tbox), deadline);
+        let mut tableau = self.with_individuals(Tableau::with_deadline(Arc::clone(&self.tbox), deadline));
         // The graph of the branch that succeeded is the model; without
         // `capture` the ⊔-rule hands back the state before the last choice.
         tableau.capture = true;
@@ -3988,10 +4158,10 @@ impl DlReasoner {
         if !matches!(verdict, Verdict::Satisfiable) {
             return (verdict, None);
         }
-        // Node 0 is the root `decide` created. A merge can in principle remove
+        // `root` is the node `decide` created. A merge can in principle remove
         // it, and then there is no root to read, so the class falls back to
         // pairwise testing rather than being read off the wrong node.
-        let Some(root) = tableau.nodes.get(&0) else {
+        let Some(root) = tableau.nodes.get(&tableau.root) else {
             return (verdict, None);
         };
         let mut root_classes: Vec<u32> = root
@@ -4071,8 +4241,10 @@ impl DlReasoner {
     /// `run` states a headline verdict, and a verdict the search did not reach
     /// must not be printed as one (#355), so it reads this instead.
     fn decide_consistency_within(&self, global: Option<Instant>) -> (Verdict, Option<&'static str>) {
-        let mut tableau =
-            Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline_within(global));
+        let mut tableau = self.with_individuals(Tableau::with_deadline(
+            Arc::clone(&self.tbox),
+            self.phase_deadline_within(global),
+        ));
         let verdict = tableau.decide(&Concept::Top);
         let clock = if verdict.is_unknown() && tableau.budget.stopped_by == Some("time") {
             expired_clock(tableau.budget.deadline, global)
@@ -4119,7 +4291,7 @@ impl DlReasoner {
         class_id: u32,
         deadline: Option<Instant>,
     ) -> (Verdict, Vec<String>) {
-        let mut tableau = Tableau::new_with_tracing(Arc::clone(&self.tbox));
+        let mut tableau = self.with_individuals(Tableau::new_with_tracing(Arc::clone(&self.tbox)));
         tableau.budget.deadline = deadline;
         let verdict = tableau.decide(&Concept::Atom(class_id));
         (verdict, tableau.trace.steps)
@@ -4145,7 +4317,7 @@ impl DlReasoner {
         let mut test = vec![sub.clone(), sup.negate()];
         test.sort();
         let test_concept = Concept::And(test);
-        let mut tableau = Tableau::new_with_tracing(Arc::clone(&self.tbox));
+        let mut tableau = self.with_individuals(Tableau::new_with_tracing(Arc::clone(&self.tbox)));
         let verdict = tableau.decide(&test_concept);
         (verdict, tableau.trace.steps)
     }
@@ -4682,8 +4854,16 @@ impl DlReasoner {
         // OWN, which is the point of `phase_deadline`: sharing an instant with
         // classification is what had this phase reporting `undecided` on ABoxes
         // it decides in microseconds, because classification had already spent it.
-        let mut tableau =
+        let tableau =
             Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline_within(global));
+        self.plant_abox(tableau)
+    }
+
+    /// `tableau` with one node per named individual added and the asserted
+    /// role assertions as edges: the graph `build_abox_tableau` builds, put
+    /// into a tableau the caller made, so the ABox check and a test that needs
+    /// the individuals (`with_individuals`) run on one construction.
+    fn plant_abox(&self, mut tableau: Tableau) -> (Tableau, HashMap<u32, u32>, usize) {
         let mut ind_to_node: HashMap<u32, u32> = HashMap::new();
 
         // Create nodes for each individual carrying a named-class OR an anonymous
@@ -6438,6 +6618,15 @@ impl DlReasoner {
             }
             rext.entry((r, x)).or_default().push(y);
         }
+        // A universal role relates every element to every element, whatever
+        // edges the completion graph happens to hold.
+        let mut everything: Vec<u32> = kept.clone();
+        everything.sort_unstable();
+        for &u in &self.tbox.universal_roles {
+            for &x in &kept {
+                rext.insert((u, x), everything.clone());
+            }
+        }
         for v in rext.values_mut() {
             v.sort_unstable();
             v.dedup();
@@ -6603,7 +6792,8 @@ impl DlReasoner {
             anyhow::bail!("no class named {class_iri} in this ontology");
         };
         let concept = Concept::Atom(cid);
-        let mut tableau = Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline());
+        let mut tableau =
+            self.with_individuals(Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline()));
         tableau.capture = true;
         match tableau.decide(&concept) {
             Verdict::Unsatisfiable => return Ok(ModelOutcome::Refuted),
@@ -6660,6 +6850,12 @@ impl DlReasoner {
             found.push((
                 "cardinality restriction on a non-simple role".to_string(),
                 self.non_simple_cardinalities,
+            ));
+        }
+        if self.universal_counts > 0 {
+            found.push((
+                "number restriction on owl:topObjectProperty".to_string(),
+                self.universal_counts,
             ));
         }
         found
@@ -6782,7 +6978,8 @@ impl DlReasoner {
     /// names, and this method was documented nowhere. It is back where it
     /// belongs.
     pub fn certify_tbox_consistent(&self, dir: &Path) -> anyhow::Result<ModelOutcome> {
-        let mut tableau = Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline());
+        let mut tableau =
+            self.with_individuals(Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline()));
         tableau.capture = true;
         match tableau.decide(&Concept::Top) {
             Verdict::Unsatisfiable => return Ok(ModelOutcome::Refuted),
@@ -6815,7 +7012,8 @@ impl DlReasoner {
             anyhow::bail!("no class named {class_iri} in this ontology");
         };
         let concept = Concept::Atom(cid);
-        let mut tableau = Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline());
+        let mut tableau =
+            self.with_individuals(Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline()));
         match tableau.decide(&concept) {
             Verdict::Unsatisfiable => {}
             Verdict::Unknown => {
@@ -6847,7 +7045,8 @@ impl DlReasoner {
         &self,
         dir: &Path,
     ) -> anyhow::Result<crate::dl_refute::RefuteOutcome> {
-        let mut tableau = Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline());
+        let mut tableau =
+            self.with_individuals(Tableau::with_deadline(Arc::clone(&self.tbox), self.phase_deadline()));
         match tableau.decide(&Concept::Top) {
             Verdict::Unsatisfiable => {}
             Verdict::Unknown => {
