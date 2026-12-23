@@ -2419,8 +2419,9 @@ struct Tableau {
     /// merged. Indexed by group id, each entry is the choice points the
     /// group's inequalities depend on.
     ///
-    /// The ≥-rule is the only source. `≥n r.C` needs `n` DIFFERENT
-    /// `C`-neighbours, and successors created without this relation could be
+    /// The ≥-rule is one source, and a ≤ merge that clashed is the other: it
+    /// proves its two nodes different (see the ≤-rule). `≥n r.C` needs `n`
+    /// DIFFERENT `C`-neighbours, and successors created without this relation could be
     /// merged back together by any `≤` bound that sees them, which left a
     /// node with one successor under `≥2`. One group per firing rather than
     /// one entry per pair, because `n` comes from a literal: a pair map made
@@ -2429,7 +2430,8 @@ struct Tableau {
     distinct_groups: Vec<Dep>,
     /// Node → the groups it is in, sorted by group id, each with the choice
     /// points of its membership beyond the group's own: empty for a node the
-    /// ≥-rule put there, the merge's for a node that inherited the place.
+    /// ≥-rule or a clashed merge put there, the merge's for a node that
+    /// inherited the place.
     member_of: HashMap<u32, Vec<(u32, Dep)>>,
     /// Each `∀u.C` on a universal role met on this branch, with the choice
     /// points it depends on. `u` relates every element to every element, so
@@ -3645,7 +3647,22 @@ impl Tableau {
                             self.fail_dep = branch.fail_dep;
                             return false;
                         }
-                        failed.extend(branch.fail_dep.iter().copied().filter(|&c| c != choice));
+                        let refuted: Dep = branch.fail_dep.iter().copied().filter(|&c| c != choice).collect();
+                        failed.extend(refuted.iter().copied());
+                        // A merge that clashed proves `a ≠ b`, on the choice
+                        // points of its clash, so every later alternative is
+                        // tried with that inequality (semantic branching).
+                        // Without it, `≤1` over seven neighbours tried every
+                        // order of the six merges that put them in one node,
+                        // 56,700 leaves; see
+                        // `tests/tableaux_semantic_branching_test.rs`. A branch
+                        // the budget stopped refuted nothing and proves nothing.
+                        if !branch.budget.exhausted {
+                            let g = self.distinct_groups.len() as u32;
+                            self.distinct_groups.push(refuted);
+                            self.member_of.entry(a).or_default().push((g, Dep::new()));
+                            self.member_of.entry(b).or_default().push((g, Dep::new()));
+                        }
                     }
                     self.fail_dep = failed;
                     return false; // All merges lead to clash
