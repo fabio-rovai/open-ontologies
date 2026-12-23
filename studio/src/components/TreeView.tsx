@@ -5,6 +5,7 @@ import { useEngine } from '../hooks/useEngine';
 
 interface TreeViewProps {
   onNodeSelect: (node: { id: string; label: string; uri: string } | null) => void;
+  onMessage?: (msg: string) => void;
 }
 
 interface SparqlBinding {
@@ -184,7 +185,7 @@ const ROW_HEIGHT = 26;
 const OVERSCAN = 20;
 const INDENT_W = 18;
 
-export function TreeView({ onNodeSelect }: TreeViewProps) {
+export function TreeView({ onNodeSelect, onMessage }: TreeViewProps) {
   const { status, refreshStats } = useEngine();
   const [roots, setRoots] = useState<TreeNode[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -578,7 +579,13 @@ SELECT ?prop ?propLabel ?target ?targetLabel ?dir WHERE {
       await mcp.rollbackToVersion(target);
       // Every other edit is written to the project file, so an undo is too;
       // otherwise the undone edit comes back at the next start.
-      await mcp.saveGraphToFile();
+      if (!await mcp.saveGraphToFile()) {
+        // Put the undone version back, so the graph, the file and the stack
+        // still agree and Undo can be tried again.
+        onMessage?.('Undo failed: the project file could not be saved.');
+        await mcp.rollbackToVersion(versionStack[versionStack.length - 1]);
+        return;
+      }
       // The target's own snapshot now matches the graph, so it stays on top of
       // the stack: drop only the version being undone, and skip the snapshot the
       // reload would otherwise save. Nothing is dropped unless the rollback and
@@ -593,7 +600,7 @@ SELECT ?prop ?propLabel ?target ?targetLabel ?dir WHERE {
     } finally {
       setUndoInProgress(false);
     }
-  }, [versionStack, undoInProgress, snapshotPending]);
+  }, [versionStack, undoInProgress, snapshotPending, onMessage]);
 
   const toggleType = useCallback((type: NodeType) => {
     setHiddenTypes(prev => { const next = new Set(prev); if (next.has(type)) next.delete(type); else next.add(type); return next; });
