@@ -1,0 +1,6 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix :   <https://example.org/employment#> .
+
+:PersonShape a sh:NodeShape ;
+  sh:targetClass :Person ;
+  sh:property [ sh:path :worksFor ; sh:maxCount 1 ; sh:class :Organisation ] .

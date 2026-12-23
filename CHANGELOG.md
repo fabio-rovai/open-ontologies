@@ -6,6 +6,14 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **There is now a bridge between Graphiti and Open Ontologies.** This bridge
+  will build the entity types, edge types and edge type map for Graphiti from
+  an OWL ontology. The bridge will also write the nodes and edges that were
+  extracted by Graphiti as TriG, one named graph per edge with its valid and
+  recorded time. The exported memory can be checked with SHACL at one date. At
+  one date the check finds the single contradiction Graphiti kept. Run over
+  every version at once and the check would wrongly show one person with two
+  employers at the same time. It lives in `integrations/graphiti`.
 - **The `owl-dl` report says whether the ontology is inside OWL 2 DL.** A new
   module, `src/owl2_dl.rs`, checks the graph against the OWL 2 Structural
   Specification. It checks simple roles, the order of property chains,

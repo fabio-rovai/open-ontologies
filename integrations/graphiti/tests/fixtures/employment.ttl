@@ -1,0 +1,61 @@
+@prefix :     <https://example.org/employment#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.org/employment> a owl:Ontology .
+
+:Person a owl:Class ;
+    rdfs:label "Person"@en ;
+    skos:definition "A human being."@en .
+
+:Employee a owl:Class ;
+    rdfs:subClassOf :Person ;
+    rdfs:comment "A person employed under a contract of employment."@en .
+
+:Organisation a owl:Class ;
+    rdfs:comment "A body of people with a shared purpose."@en ;
+    owl:disjointWith :Person .
+
+:Company a owl:Class ;
+    rdfs:subClassOf :Organisation ;
+    rdfs:comment "An organisation that trades for profit."@en .
+
+:Charity a owl:Class ;
+    rdfs:subClassOf :Organisation ;
+    rdfs:comment "An organisation set up for charitable purposes."@en .
+
+:worksFor a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain :Person ;
+    rdfs:range :Organisation ;
+    rdfs:comment "The organisation that employs a person."@en .
+
+:volunteersAt a owl:ObjectProperty ;
+    rdfs:domain :Person ;
+    rdfs:range :Charity ;
+    rdfs:comment "A charity a person gives time to without pay."@en .
+
+:knows a owl:ObjectProperty ;
+    rdfs:comment "One entity is acquainted with another."@en .
+
+:jobTitle a owl:DatatypeProperty ;
+    rdfs:domain :Employee ;
+    rdfs:range xsd:string ;
+    rdfs:comment "The title of the post the employee holds."@en .
+
+:name a owl:DatatypeProperty ;
+    rdfs:domain :Person ;
+    rdfs:range xsd:string ;
+    rdfs:comment "The name a person is known by."@en .
+
+:foundedOn a owl:DatatypeProperty ;
+    rdfs:domain :Organisation ;
+    rdfs:range xsd:date ;
+    rdfs:comment "The date the organisation was founded."@en .
+
+:headcount a owl:DatatypeProperty ;
+    rdfs:domain :Organisation ;
+    rdfs:range xsd:nonNegativeInteger ;
+    rdfs:comment "How many people the organisation employs."@en .
