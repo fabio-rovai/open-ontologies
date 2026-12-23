@@ -63,10 +63,10 @@ const DATA_STEPS: [&str; 4] = ["onto_map", "onto_ingest", "onto_sql_ingest", "on
 fn first_data_step(text: &str) -> Option<usize> {
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
-        if !line.trim_start().starts_with('|') {
-            if let Some(i) = DATA_STEPS.iter().filter_map(|t| first(line, t)).min() {
-                return Some(offset + i);
-            }
+        if !line.trim_start().starts_with('|')
+            && let Some(i) = DATA_STEPS.iter().filter_map(|t| first(line, t)).min()
+        {
+            return Some(offset + i);
         }
         offset += line.len();
     }
