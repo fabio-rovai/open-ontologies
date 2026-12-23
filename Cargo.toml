@@ -183,3 +183,10 @@ proptest = "1"
 # `[dependencies]` then moves to that release.
 [patch.crates-io]
 oxigraph = { git = "https://github.com/fabio-rovai/oxigraph.git", rev = "0a5c00d21c239f9d5e4d4df767d120f458a11630" }
+
+# Debug and test builds keep line tables and nothing more, so a panic's
+# backtrace still names the file and line, while each test binary (every file
+# under tests/ is one) stops carrying full debug information. Release builds
+# are unchanged.
+[profile.dev]
+debug = "line-tables-only"
