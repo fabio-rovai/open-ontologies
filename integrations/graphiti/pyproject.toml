@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "oo-graphiti"
+version = "0.1.0"
+description = "Graphiti entity and edge types from an OWL ontology, and Graphiti's temporal graph back as TriG for Open Ontologies to check."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Fabio Rovai" }]
+keywords = ["graphiti", "ontology", "owl", "rdf", "temporal", "knowledge-graph", "shacl"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Scientific/Engineering",
+]
+# The bridge itself needs rdflib to read the ontology and pydantic to build the
+# models, and nothing from Graphiti: the types it returns are plain pydantic
+# models and the exporter reads nodes and edges by attribute. graphiti-core is a
+# test dependency only, because the tests check the output against Graphiti's
+# own validators and edge-type matching rather than against a copy of them.
+dependencies = ["pydantic>=2.5", "rdflib>=7.0"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "graphiti-core>=1.0.1,<1.1"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/oo_graphiti"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

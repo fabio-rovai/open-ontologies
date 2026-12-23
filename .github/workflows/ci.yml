@@ -597,6 +597,27 @@ jobs:
             tests/test_align.py \
             tests/test_vocab_check.py
 
+  # integrations/graphiti: the schema generator and the TriG exporter, tested
+  # against Graphiti's own validators and edge-type matching. Not required. The
+  # Rust half, tests/graphiti_bridge_test.rs, runs in `build` with every other
+  # integration test and reads the fixture these tests pin.
+  graphiti-bridge:
+    name: graphiti bridge
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # graphiti-core 1.x requires Python 3.11, so that is the floor here.
+          python-version: '3.11'
+      - name: Install with the test extra
+        working-directory: integrations/graphiti
+        run: uv pip install --system -e ".[test]"
+      - name: Test
+        working-directory: integrations/graphiti
+        run: python -m pytest -q
+
   # Nothing built, type-checked or linted `studio/` before this, so a green tick
   # on a PR that only touched Studio said nothing whatsoever about it (#64 is
   # exactly that PR).

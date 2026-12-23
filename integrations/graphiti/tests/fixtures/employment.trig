@@ -1,0 +1,92 @@
+@prefix t: <https://open-ontologies.org/temporal#> .
+@prefix gx: <https://open-ontologies.org/graphiti#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<urn:graphiti:nodes> {
+  <urn:graphiti:node/acme> a <https://example.org/employment#Company> .
+  <urn:graphiti:node/acme> rdfs:label "Acme Ltd" .
+  <urn:graphiti:node/acme> gx:groupId "hr-demo" .
+  <urn:graphiti:node/acme> gx:createdAt "2024-06-10T09:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:node/acme> <https://example.org/employment#foundedOn> "1998-04-01"^^xsd:date .
+  <urn:graphiti:node/acme> <https://example.org/employment#headcount> "120"^^xsd:nonNegativeInteger .
+  <urn:graphiti:node/alice> a <https://example.org/employment#Employee> .
+  <urn:graphiti:node/alice> rdfs:label "Alice Moreno" .
+  <urn:graphiti:node/alice> gx:groupId "hr-demo" .
+  <urn:graphiti:node/alice> gx:createdAt "2024-06-10T09:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:node/alice> gx:summary "Data engineer who moved from Acme to Globex in March 2025." .
+  <urn:graphiti:node/alice> <https://example.org/employment#jobTitle> "Data engineer" .
+  <urn:graphiti:node/alice> <https://example.org/employment#name> "Alice Moreno" .
+  <urn:graphiti:node/bob> a <https://example.org/employment#Person> .
+  <urn:graphiti:node/bob> rdfs:label "Bob Okafor" .
+  <urn:graphiti:node/bob> gx:groupId "hr-demo" .
+  <urn:graphiti:node/bob> gx:createdAt "2024-06-10T09:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:node/globex> a <https://example.org/employment#Company> .
+  <urn:graphiti:node/globex> rdfs:label "Globex" .
+  <urn:graphiti:node/globex> gx:groupId "hr-demo" .
+  <urn:graphiti:node/globex> gx:createdAt "2024-06-10T09:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:node/globex> <https://example.org/employment#headcount> "40"^^xsd:nonNegativeInteger .
+  <urn:graphiti:node/shelter> a <https://example.org/employment#Charity> .
+  <urn:graphiti:node/shelter> rdfs:label "Riverside Shelter" .
+  <urn:graphiti:node/shelter> gx:groupId "hr-demo" .
+  <urn:graphiti:node/shelter> gx:createdAt "2024-06-10T09:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:node/vendor-x> gx:label "Vendor" .
+  <urn:graphiti:node/vendor-x> rdfs:label "Vendor X" .
+  <urn:graphiti:node/vendor-x> gx:groupId "hr-demo" .
+  <urn:graphiti:node/vendor-x> gx:createdAt "2024-06-10T09:00:00Z"^^xsd:dateTime .
+}
+
+<urn:graphiti:edge/alice-acme> { <urn:graphiti:node/alice> <https://example.org/employment#worksFor> <urn:graphiti:node/acme> . }
+<urn:graphiti:edge/alice-bob> { <urn:graphiti:node/alice> <https://example.org/employment#knows> <urn:graphiti:node/bob> . }
+<urn:graphiti:edge/alice-globex> { <urn:graphiti:node/alice> <https://example.org/employment#worksFor> <urn:graphiti:node/globex> . }
+<urn:graphiti:edge/alice-shelter> { <urn:graphiti:node/alice> <https://example.org/employment#volunteersAt> <urn:graphiti:node/shelter> . }
+<urn:graphiti:edge/bob-acme> { <urn:graphiti:node/bob> <https://example.org/employment#worksFor> <urn:graphiti:node/acme> . }
+<urn:graphiti:edge/bob-globex> { <urn:graphiti:node/bob> <https://example.org/employment#worksFor> <urn:graphiti:node/globex> . }
+<urn:graphiti:edge/bob-vendor-x> { <urn:graphiti:node/bob> <urn:graphiti:relation/SUPPLIES> <urn:graphiti:node/vendor-x> . }
+
+{
+  <urn:graphiti:edge/alice-acme> t:validFrom "2021-02-01T00:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/alice-acme> t:validTo "2025-03-01T00:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/alice-acme> t:recordedAt "2024-06-10T09:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/alice-acme> gx:expiredAt "2025-03-03T10:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/alice-acme> gx:relation "WORKS_FOR" .
+  <urn:graphiti:edge/alice-acme> gx:fact "Alice works at Acme as a data engineer." .
+  <urn:graphiti:edge/alice-acme> gx:groupId "hr-demo" .
+  <urn:graphiti:edge/alice-acme> gx:episode "hr-2024-06" .
+  <urn:graphiti:edge/alice-bob> t:recordedAt "2024-06-10T09:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/alice-bob> gx:relation "KNOWS" .
+  <urn:graphiti:edge/alice-bob> gx:fact "Alice and Bob know each other." .
+  <urn:graphiti:edge/alice-bob> gx:groupId "hr-demo" .
+  <urn:graphiti:edge/alice-bob> gx:episode "hr-2024-06" .
+  <urn:graphiti:edge/alice-globex> t:validFrom "2025-03-01T00:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/alice-globex> t:recordedAt "2025-03-03T10:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/alice-globex> gx:relation "WORKS_FOR" .
+  <urn:graphiti:edge/alice-globex> gx:fact "Alice joined Globex on 1 March 2025." .
+  <urn:graphiti:edge/alice-globex> gx:groupId "hr-demo" .
+  <urn:graphiti:edge/alice-globex> gx:episode "hr-2025-03" .
+  <urn:graphiti:edge/alice-shelter> t:validFrom "2022-05-01T00:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/alice-shelter> t:recordedAt "2024-06-10T09:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/alice-shelter> gx:relation "VOLUNTEERS_AT" .
+  <urn:graphiti:edge/alice-shelter> gx:fact "Alice volunteers at Riverside Shelter." .
+  <urn:graphiti:edge/alice-shelter> gx:groupId "hr-demo" .
+  <urn:graphiti:edge/alice-shelter> gx:episode "hr-2024-06" .
+  <urn:graphiti:edge/bob-acme> t:validFrom "2023-01-01T00:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/bob-acme> t:recordedAt "2024-06-10T09:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/bob-acme> gx:relation "WORKS_FOR" .
+  <urn:graphiti:edge/bob-acme> gx:fact "Bob works at Acme." .
+  <urn:graphiti:edge/bob-acme> gx:groupId "hr-demo" .
+  <urn:graphiti:edge/bob-acme> gx:episode "hr-2024-06" .
+  <urn:graphiti:edge/bob-globex> t:validFrom "2024-09-01T00:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/bob-globex> t:recordedAt "2024-11-20T15:30:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/bob-globex> gx:relation "WORKS_FOR" .
+  <urn:graphiti:edge/bob-globex> gx:fact "Bob says \"I started at Globex in September.\"" .
+  <urn:graphiti:edge/bob-globex> gx:groupId "hr-demo" .
+  <urn:graphiti:edge/bob-globex> gx:episode "chat-2024-11" .
+  <urn:graphiti:edge/bob-vendor-x> t:validFrom "2025-01-01T00:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/bob-vendor-x> t:recordedAt "2025-01-05T08:00:00Z"^^xsd:dateTime .
+  <urn:graphiti:edge/bob-vendor-x> gx:relation "SUPPLIES" .
+  <urn:graphiti:edge/bob-vendor-x> gx:fact "Bob buys from Vendor X." .
+  <urn:graphiti:edge/bob-vendor-x> gx:groupId "hr-demo" .
+  <urn:graphiti:edge/bob-vendor-x> gx:episode "chat-2025-01" .
+}
