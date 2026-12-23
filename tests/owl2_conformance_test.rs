@@ -852,5 +852,5 @@ fn w3c_oracle_agent_metrics() {
             > 0
     );
     assert!(agents["parallel_workers"].as_u64().unwrap() > 0);
-    assert_eq!(parsed["description_logic"], "SHIQ");
+    assert_eq!(parsed["description_logic"], "SHOIQ");
 }

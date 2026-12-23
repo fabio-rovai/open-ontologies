@@ -119,7 +119,7 @@ fn owl2_1_692_without_its_unmodelled_axioms_is_consistent() {
 /// `owl2-1-692` as generated. HermiT: inconsistent, since `a1 r0 a1` and
 /// `r0 ⊑ r1` relate `a1` to itself by the asymmetric `r1`. The engine does
 /// not model asymmetry, so it withholds the answer, but the search now
-/// finishes.
+/// finishes. The `owl:oneOf` is read as nominals and is not reported.
 #[test]
 fn owl2_1_692_as_generated_finishes_and_reports_what_it_does_not_model() {
     let v = owl_dl(
@@ -155,7 +155,7 @@ fn owl2_1_692_as_generated_finishes_and_reports_what_it_does_not_model() {
         .filter_map(|c| c["construct"].as_str())
         .collect();
     assert!(reported.contains(&"owl:AsymmetricProperty"), "{v}");
-    assert!(reported.contains(&"owl:oneOf"), "{v}");
+    assert!(!reported.contains(&"owl:oneOf"), "{v}");
 }
 
 /// `shiq-1-176`, one of eight generated SHIQ cases the differential agreed

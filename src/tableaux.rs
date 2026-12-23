@@ -1,14 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Fabio Rovai
 // SPDX-License-Identifier: MIT
 
-//! SHIQ Tableaux Reasoner with Agent-Based Classification
+//! SHOIQ Tableaux Reasoner with Agent-Based Classification
 //!
 //! A native Rust implementation of a tableaux decision procedure for
-//! the SHIQ Description Logic: ALC extended with transitive roles, role
-//! hierarchies, inverse roles and qualified number restrictions. Nominals are
-//! not implemented, so this is a strict fragment of OWL 2 DL. `owl:oneOf` is
-//! not parsed, `owl:hasValue` is approximated as an atomic concept named after
-//! the individual, and datatype ranges are skipped.
+//! the SHOIQ Description Logic: ALC extended with transitive roles, role
+//! hierarchies, inverse roles, nominals and qualified number restrictions,
+//! the tableau of Horrocks and Sattler (JAR 39, 2007). Datatypes are not
+//! implemented, so this is a strict fragment of OWL 2 DL. `owl:oneOf` over
+//! individuals and an object `owl:hasValue` are read as nominals; a data
+//! `owl:hasValue` is approximated as an atomic concept named after the value,
+//! and datatype ranges are skipped.
 //!
 //! ## Description Logic Coverage
 //!
@@ -28,12 +30,15 @@
 //! | Fun     | FunctionalProperty         | ✅     |
 //! | InvFun | InverseFunctionalProperty  | ✅     |
 //! | ABox   | NamedIndividual            | ✅     |
+//! | {a}    | oneOf, object hasValue     | ✅     |
+//! | a = b  | sameAs                     | ✅     |
+//! | a ≠ b  | differentFrom, AllDifferent | ✅    |
 //! |        | AsymmetricProperty         | ❌     |
 //! |        | ReflexiveProperty          | ❌     |
 //! |        | IrreflexiveProperty        | ❌     |
 //!
 //! The ❌ rows are constraints on an EDGE or a pair of edges rather than on a
-//! node's concept membership, and SHIQ without nominals has no label that says
+//! node's concept membership, and the tableau has no label that says
 //! them. They are reported by `DlReasoner::unmodelled_constructs`, which is how
 //! a reader learns that an answer did not take them into account. That reporting
 //! is the whole point: `owl:AsymmetricProperty` used to be in neither column, so
@@ -111,6 +116,21 @@ const OWL_ON_DATA_RANGE: &str = "<http://www.w3.org/2002/07/owl#onDataRange>";
 const OWL_BOTTOM_OBJECT: &str = "<http://www.w3.org/2002/07/owl#bottomObjectProperty>";
 const OWL_BOTTOM_DATA: &str = "<http://www.w3.org/2002/07/owl#bottomDataProperty>";
 const OWL_TOP_OBJECT: &str = "<http://www.w3.org/2002/07/owl#topObjectProperty>";
+const OWL_ONE_OF: &str = "<http://www.w3.org/2002/07/owl#oneOf>";
+const OWL_SAME_AS: &str = "<http://www.w3.org/2002/07/owl#sameAs>";
+const OWL_DIFFERENT_FROM: &str = "<http://www.w3.org/2002/07/owl#differentFrom>";
+const OWL_ALL_DIFFERENT: &str = "<http://www.w3.org/2002/07/owl#AllDifferent>";
+const OWL_DISTINCT_MEMBERS: &str = "<http://www.w3.org/2002/07/owl#distinctMembers>";
+
+/// The name of the atom that stands for the nominal `{a}`.
+///
+/// Its own name, not the individual's IRI: an IRI can name a class and an
+/// individual at once (OWL 2 punning), and the two are different entities.
+/// The braces keep it apart from every IRI, blank node and literal, so no
+/// output that lists named classes can ever report one.
+fn nominal_name(individual: &str) -> String {
+    format!("{{{individual}}}")
+}
 
 /// The universal role and the empty roles are each their own inverse.
 fn own_inverse(iri: &str) -> bool {
@@ -123,9 +143,11 @@ fn own_inverse(iri: &str) -> bool {
 // ── Concept (Negation Normal Form) ──────────────────────────────────────
 
 /// Description Logic concept in NNF (Negation Normal Form).
-/// All negations pushed to atomic level. Covers SHIQ. There is no nominal
-/// constructor in this enum, so `owl:oneOf` has no representation and
-/// `owl:hasValue` is carried as an atomic concept named after the individual.
+/// All negations pushed to atomic level. Covers SHOIQ. A nominal `{a}` is an
+/// `Atom` with its own name (see `nominal_name`) that the tableau's o-rule
+/// and NN-rule treat as one element, so `owl:oneOf` is a `⊔` of them and an
+/// object `owl:hasValue` is `∃R.{a}`. A data `owl:hasValue` is carried as an
+/// atomic concept named after the value.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Concept {
     Top,
@@ -402,6 +424,8 @@ struct OwlParser {
     /// Each object cardinality restriction read, by its node, with the role it
     /// counts. Keyed by node so a restriction referred to twice counts once.
     cardinalities: std::collections::BTreeMap<String, u32>,
+    /// Each individual a nominal names, with the atom that stands for `{a}`.
+    nominals: std::collections::BTreeMap<u32, u32>,
 }
 
 /// The name minted for the inverse of a role that has no named inverse.
@@ -419,7 +443,19 @@ impl OwlParser {
             interner: Interner::new(),
             inverse: HashMap::new(),
             cardinalities: std::collections::BTreeMap::new(),
+            nominals: std::collections::BTreeMap::new(),
         }
+    }
+
+    /// The atom for the nominal `{a}`, `a` an individual's IRI or blank node.
+    fn nominal(&mut self, individual: &str) -> u32 {
+        let ind = self.interner.intern(individual);
+        if let Some(&atom) = self.nominals.get(&ind) {
+            return atom;
+        }
+        let atom = self.interner.intern(&nominal_name(individual));
+        self.nominals.insert(ind, atom);
+        atom
     }
 
     /// The role a property node denotes, reading `[ owl:inverseOf p ]` as the
@@ -823,7 +859,7 @@ impl OwlParser {
                     && s.as_str() != OWL_THING
                     && s.as_str() != OWL_NOTHING
                     && pairs.iter().any(|(p, _)| {
-                        p == OWL_UNION || p == OWL_INTERSECTION || p == OWL_COMPLEMENT
+                        p == OWL_UNION || p == OWL_INTERSECTION || p == OWL_COMPLEMENT || p == OWL_ONE_OF
                     })
             })
             .map(|(s, _)| s.clone())
@@ -1127,52 +1163,162 @@ impl OwlParser {
             }
         }
         individual_subjects.extend(untyped_role_subjects);
+
+        // `owl:sameAs`, `owl:differentFrom` and `owl:AllDifferent` over
+        // individuals. Each side is an individual, read as the nominal it
+        // names: `a = b` puts `{b}` on `a`, which the o-rule merges, and `a ≠
+        // b` puts `¬{b}` on `a`. A literal on either side is not an
+        // individual and the statement is left alone.
+        let mut same_individuals: Vec<(u32, u32)> = Vec::new();
+        let mut different_individuals: Vec<(u32, u32)> = Vec::new();
+        let mut equality_subjects: Vec<String> = Vec::new();
+        let pairs_of = |p: &str| -> Vec<(String, String)> {
+            self.index
+                .by_subject
+                .iter()
+                .flat_map(|(s, pairs)| {
+                    pairs.iter().filter(|(q, _)| q == p).map(move |(_, o)| (s.clone(), o.clone()))
+                })
+                .filter(|(s, o)| !s.starts_with('"') && !o.starts_with('"'))
+                .collect()
+        };
+        let same_raw = pairs_of(OWL_SAME_AS);
+        let mut different_raw = pairs_of(OWL_DIFFERENT_FROM);
+        let mut all_different: Vec<String> = subject_types
+            .iter()
+            .filter(|(_, types)| types.iter().any(|t| t == OWL_ALL_DIFFERENT))
+            .map(|(s, _)| s.clone())
+            .collect();
+        all_different.sort();
+        for node in all_different {
+            let Some(head) = self
+                .index
+                .object(&node, OWL_DISTINCT_MEMBERS)
+                .or_else(|| self.index.object(&node, OWL_MEMBERS))
+            else {
+                continue;
+            };
+            let members: Vec<String> =
+                self.index.walk_list(&head).into_iter().filter(|m| !m.starts_with('"')).collect();
+            for i in 0..members.len() {
+                for j in (i + 1)..members.len() {
+                    different_raw.push((members[i].clone(), members[j].clone()));
+                }
+            }
+        }
+        for (a, b) in &same_raw {
+            self.nominal(b);
+            same_individuals.push((self.interner.intern(a), self.interner.intern(b)));
+            equality_subjects.push(a.clone());
+            equality_subjects.push(b.clone());
+        }
+        for (a, b) in &different_raw {
+            self.nominal(b);
+            different_individuals.push((self.interner.intern(a), self.interner.intern(b)));
+            equality_subjects.push(a.clone());
+            equality_subjects.push(b.clone());
+        }
+
+        // An individual a nominal or an equality names is an individual too,
+        // and what the graph says about it has to be read: `{a} ⊑ C` with `a`
+        // typed `¬C` is a contradiction on `a`'s own triples. A schema subject
+        // is not read as one, as above; its nominal still denotes an element.
+        let schema_subject = |s: &str| {
+            subject_types.get(s).is_some_and(|ts| ts.iter().any(|t| schema_markers.contains(&t.as_str())))
+        };
+        let mut named_by_nominal: Vec<String> = self
+            .nominals
+            .keys()
+            .map(|&i| self.interner.resolve(i).to_string())
+            .chain(equality_subjects)
+            .filter(|s| self.index.by_subject.contains_key(s) && !schema_subject(s))
+            .collect();
+        individual_subjects.append(&mut named_by_nominal);
         individual_subjects.sort_unstable();
         individual_subjects.dedup();
-        for ind_str in &individual_subjects {
-            let ind_id = self.interner.intern(ind_str);
-            let types = self.index.objects(ind_str, RDF_TYPE);
-            for t in &types {
-                if t.starts_with("_:") {
-                    // Anonymous class expression: parse it and attach the concept
-                    // so the constraint reaches the tableau. A blank node is never a
-                    // named class, so this is disjoint from the branch below.
-                    let concept = self.parse_class_expr(t).to_nnf();
-                    individual_anon_types.entry(ind_id).or_default().push(concept);
-                    continue;
-                }
-                // `owl:Nothing` is not a named class, so the test below dropped
-                // it. It is `⊥` on the individual's node, which is a clash.
-                if t == OWL_NOTHING {
-                    individual_anon_types.entry(ind_id).or_default().push(Concept::Bottom);
-                    continue;
-                }
-                let t_id = self.interner.intern(t);
-                if named_classes.contains(&t_id) {
-                    individual_types.entry(ind_id).or_default().insert(t_id);
-                }
-            }
-            // Role assertions
-            if let Some(pairs) = self.index.by_subject.get(ind_str) {
-                for (p, o) in pairs {
-                    if p == RDF_TYPE {
+        // In rounds: an individual's anonymous type can name a nominal whose
+        // individual nothing else made one, and that one is read next.
+        let mut read: HashSet<String> = HashSet::new();
+        let mut batch = individual_subjects;
+        while !batch.is_empty() {
+            for ind_str in &batch {
+                read.insert(ind_str.clone());
+                let ind_id = self.interner.intern(ind_str);
+                let types = self.index.objects(ind_str, RDF_TYPE);
+                for t in &types {
+                    if t.starts_with("_:") {
+                        // Anonymous class expression: parse it and attach the concept
+                        // so the constraint reaches the tableau. A blank node is never a
+                        // named class, so this is disjoint from the branch below.
+                        let concept = self.parse_class_expr(t).to_nnf();
+                        individual_anon_types.entry(ind_id).or_default().push(concept);
                         continue;
                     }
-                    let p_id = self.interner.intern(p);
-                    if object_properties.contains(&p_id) {
-                        let o_id = self.interner.intern(o);
-                        role_assertions.push((ind_id, p_id, o_id));
-                    } else {
-                        // Datatype assertions are kept apart from role assertions on purpose.
-                        // They must not become tableau edges, since a literal is not a node,
-                        // but realization needs them: owl:hasValue on a datatype property is
-                        // how a defined class picks out individuals by a flag, and dropping
-                        // these made every such class permanently empty.
-                        let o_id = self.interner.intern(o);
-                        data_assertions.push((ind_id, p_id, o_id));
+                    // `owl:Nothing` is not a named class, so the test below dropped
+                    // it. It is `⊥` on the individual's node, which is a clash.
+                    if t == OWL_NOTHING {
+                        individual_anon_types.entry(ind_id).or_default().push(Concept::Bottom);
+                        continue;
+                    }
+                    let t_id = self.interner.intern(t);
+                    if named_classes.contains(&t_id) {
+                        individual_types.entry(ind_id).or_default().insert(t_id);
+                    }
+                }
+                // Role assertions
+                if let Some(pairs) = self.index.by_subject.get(ind_str) {
+                    for (p, o) in pairs {
+                        if p == RDF_TYPE {
+                            continue;
+                        }
+                        let p_id = self.interner.intern(p);
+                        if object_properties.contains(&p_id) {
+                            let o_id = self.interner.intern(o);
+                            role_assertions.push((ind_id, p_id, o_id));
+                        } else {
+                            // Datatype assertions are kept apart from role assertions on purpose.
+                            // They must not become tableau edges, since a literal is not a node,
+                            // but realization needs them: owl:hasValue on a datatype property is
+                            // how a defined class picks out individuals by a flag, and dropping
+                            // these made every such class permanently empty.
+                            let o_id = self.interner.intern(o);
+                            data_assertions.push((ind_id, p_id, o_id));
+                        }
                     }
                 }
             }
+            let mut next: Vec<String> = self
+                .nominals
+                .keys()
+                .map(|&i| self.interner.resolve(i).to_string())
+                .filter(|s| !read.contains(s) && self.index.by_subject.contains_key(s) && !schema_subject(s))
+                .collect();
+            next.sort_unstable();
+            batch = next;
+        }
+
+        // Every individual is a nominal: `{a}` on its node, merged by the
+        // o-rule with any node a nominal or an equality puts it on. Literals
+        // that are nodes keep their own atom, since a data value is not one.
+        let mut endpoints: Vec<String> = read.into_iter().collect();
+        for &(a, _, b) in &role_assertions {
+            endpoints.push(self.interner.resolve(a).to_string());
+            endpoints.push(self.interner.resolve(b).to_string());
+        }
+        endpoints.sort_unstable();
+        endpoints.dedup();
+        for e in endpoints {
+            if !e.starts_with('"') {
+                self.nominal(&e);
+            }
+        }
+        for &(a, _) in &same_individuals {
+            let s = self.interner.resolve(a).to_string();
+            self.nominal(&s);
+        }
+        for &(a, _) in &different_individuals {
+            let s = self.interner.resolve(a).to_string();
+            self.nominal(&s);
         }
 
         // Anonymous inverse expressions met while parsing class expressions,
@@ -1203,6 +1349,9 @@ impl OwlParser {
         named_classes.insert(thing_id);
 
         ParseResult {
+            nominals: self.nominals,
+            same_individuals,
+            different_individuals,
             interner: self.interner,
             cardinality_roles: self.cardinalities.into_values().collect(),
             axioms,
@@ -1278,6 +1427,22 @@ impl OwlParser {
         if let Some(comp) = self.index.object(node, OWL_COMPLEMENT) {
             return Some(RawConcept::Not(Box::new(self.parse_class_expr(&comp))));
         }
+        // oneOf over individuals: `{a₁} ⊔ … ⊔ {aₙ}`, and `⊥` when the list is
+        // empty. An enumeration of data values is a data range, which this
+        // reasoner does not model, so it stays an opaque name and is reported.
+        if let Some(list_head) = self.index.object(node, OWL_ONE_OF) {
+            let items = self.index.walk_list(&list_head);
+            if items.iter().any(|i| i.starts_with('"')) {
+                return None;
+            }
+            let concepts: Vec<_> =
+                items.iter().map(|i| RawConcept::Named(self.nominal(i))).collect();
+            return Some(if concepts.is_empty() {
+                RawConcept::Bottom
+            } else {
+                RawConcept::Or(concepts)
+            });
+        }
         None
     }
 
@@ -1312,9 +1477,14 @@ impl OwlParser {
         if let Some(filler) = self.index.object(node, OWL_ALL_VALUES) {
             return RawConcept::ForAll(prop, Box::new(self.parse_class_expr(&filler)));
         }
-        // hasValue → ∃R.{a} (approximated as ∃R.Named(a))
+        // hasValue → ∃R.{a}. A data value has no nominal here: it stays an
+        // atom named after the literal, which is reported.
         if let Some(value) = self.index.object(node, OWL_HAS_VALUE) {
-            let val_id = self.interner.intern(&value);
+            let val_id = if value.starts_with('"') {
+                self.interner.intern(&value)
+            } else {
+                self.nominal(&value)
+            };
             return RawConcept::Exists(prop, Box::new(RawConcept::Named(val_id)));
         }
 
@@ -1422,6 +1592,15 @@ pub(crate) struct ParseResult {
     pub(crate) data_assertions: Vec<(u32, u32, u32)>,
     /// Named class → the concept it is defined as being equivalent to.
     pub(crate) definitions: HashMap<u32, Concept>,
+    /// Every individual, with the atom that stands for its nominal `{a}`:
+    /// the members of an `owl:oneOf`, the values of an object `owl:hasValue`,
+    /// the sides of an `owl:sameAs` or `owl:differentFrom`, and every
+    /// individual of the ABox.
+    pub(crate) nominals: std::collections::BTreeMap<u32, u32>,
+    /// `owl:sameAs` between individuals, as pairs of individual ids.
+    pub(crate) same_individuals: Vec<(u32, u32)>,
+    /// `owl:differentFrom`, and each pair of an `owl:AllDifferent`.
+    pub(crate) different_individuals: Vec<(u32, u32)>,
 }
 
 /// The OWL parser's reading of a triple set, before `ProcessedTBox` absorbs it.
@@ -1639,6 +1818,39 @@ impl<'a> Absorber<'a> {
     }
 }
 
+/// Whether `c` mentions one of the `atoms`, positively or negated.
+fn concept_mentions_any(c: &Concept, atoms: &HashSet<u32>) -> bool {
+    match c {
+        Concept::Top | Concept::Bottom => false,
+        Concept::Atom(a) | Concept::NegAtom(a) => atoms.contains(a),
+        Concept::And(cs) | Concept::Or(cs) => cs.iter().any(|x| concept_mentions_any(x, atoms)),
+        Concept::Exists(_, f)
+        | Concept::ForAll(_, f)
+        | Concept::MinCard(_, _, f)
+        | Concept::MaxCard(_, _, f) => concept_mentions_any(f, atoms),
+    }
+}
+
+/// The atoms of `among` that `c` mentions, added to `out`.
+fn collect_atoms_among(c: &Concept, among: &HashSet<u32>, out: &mut HashSet<u32>) {
+    match c {
+        Concept::Top | Concept::Bottom => {}
+        Concept::Atom(a) | Concept::NegAtom(a) => {
+            if among.contains(a) {
+                out.insert(*a);
+            }
+        }
+        Concept::And(cs) | Concept::Or(cs) => {
+            for x in cs {
+                collect_atoms_among(x, among, out);
+            }
+        }
+        Concept::Exists(_, f) | Concept::ForAll(_, f) | Concept::MinCard(_, _, f) | Concept::MaxCard(_, _, f) => {
+            collect_atoms_among(f, among, out)
+        }
+    }
+}
+
 /// Every role a concept mentions.
 fn collect_roles(c: &Concept, out: &mut BTreeSet<u32>) {
     match c {
@@ -1747,6 +1959,17 @@ struct ProcessedTBox {
     /// them, records the pair and is reported as not having modelled it.
     /// Shared, since every tableau of a reasoner reads one `ProcessedTBox`.
     literals_made_one: Arc<Mutex<BTreeSet<(u32, u32)>>>,
+    /// The atoms that stand for nominals `{a}`, one per individual. See
+    /// `nominal_name`.
+    nominals: HashSet<u32>,
+    /// Whether a nominal can be on a node other than its individual's: a
+    /// concept or an equality between individuals uses one. Then the
+    /// tableau is the SHOIQ one of Horrocks and Sattler (JAR 39, 2007): the
+    /// o-rule merges two nodes carrying one nominal, the NN-rule fixes the
+    /// number of blockable predecessors of a nominal node a `≤` bound
+    /// counts, and only blockable nodes block or are blocked. Without one no
+    /// rule of it can fire, and the tableau is the SHIQ one it always was.
+    nominals_in_play: bool,
 }
 
 /// Role-level axioms, grouped so `ProcessedTBox::new` keeps a workable
@@ -2087,6 +2310,8 @@ impl ProcessedTBox {
             universal_counts,
             literals: HashSet::new(),
             literals_made_one: Arc::new(Mutex::new(BTreeSet::new())),
+            nominals: HashSet::new(),
+            nominals_in_play: false,
         }
     }
 }
@@ -2419,8 +2644,9 @@ struct Tableau {
     /// merged. Indexed by group id, each entry is the choice points the
     /// group's inequalities depend on.
     ///
-    /// The ≥-rule is the only source. `≥n r.C` needs `n` DIFFERENT
-    /// `C`-neighbours, and successors created without this relation could be
+    /// The ≥-rule is one source, and a ≤ merge that clashed is the other: it
+    /// proves its two nodes different (see the ≤-rule). `≥n r.C` needs `n`
+    /// DIFFERENT `C`-neighbours, and successors created without this relation could be
     /// merged back together by any `≤` bound that sees them, which left a
     /// node with one successor under `≥2`. One group per firing rather than
     /// one entry per pair, because `n` comes from a literal: a pair map made
@@ -2429,7 +2655,8 @@ struct Tableau {
     distinct_groups: Vec<Dep>,
     /// Node → the groups it is in, sorted by group id, each with the choice
     /// points of its membership beyond the group's own: empty for a node the
-    /// ≥-rule put there, the merge's for a node that inherited the place.
+    /// ≥-rule or a clashed merge put there, the merge's for a node that
+    /// inherited the place.
     member_of: HashMap<u32, Vec<(u32, Dep)>>,
     /// Each `∀u.C` on a universal role met on this branch, with the choice
     /// points it depends on. `u` relates every element to every element, so
@@ -2841,7 +3068,18 @@ impl Tableau {
 
     /// Create a new successor node and set up edges (including inverse back-edges).
     fn create_successor(&mut self, parent_id: u32, role: u32, filler: Concept) -> u32 {
-        let succ = self.fresh_node(Some(parent_id), Some(role));
+        self.create_neighbour(parent_id, role, filler, false)
+    }
+
+    /// A new `role`-neighbour of `parent_id` carrying `filler`: a blockable
+    /// successor, or with `nominal` a new nominal node, which has no parent
+    /// and so is never blocked or pruned (the nodes the NN-rule makes).
+    fn create_neighbour(&mut self, parent_id: u32, role: u32, filler: Concept, nominal: bool) -> u32 {
+        let succ = if nominal {
+            self.fresh_node(None, None)
+        } else {
+            self.fresh_node(Some(parent_id), Some(role))
+        };
         // The node exists only under the choices its generating `∃` or `≥`
         // label depends on, which is what the caller left in `ctx`.
         self.nodes.get_mut(&succ).unwrap().created = self.ctx.clone();
@@ -2919,6 +3157,13 @@ impl Tableau {
         // filler labels that made the two nodes candidates), and on whatever
         // the moved thing depended on where it was.
         let merge_ctx = self.ctx.clone();
+
+        // The node under test merged into another (an individual's, when the
+        // concept is a nominal's or a branch makes it one) lives on in the
+        // survivor, whose label is a superset of its own.
+        if remove_id == self.root {
+            self.root = keep_id;
+        }
 
         // Two data values made one element. See `literals_made_one`.
         if !self.tbox.literals.is_empty() {
@@ -3105,6 +3350,263 @@ impl Tableau {
         true
     }
 
+    /// Whether node `id` carries a nominal `{a}`.
+    fn carries_nominal(&self, id: u32) -> bool {
+        !self.tbox.nominals.is_empty()
+            && self.nodes.get(&id).is_some_and(|n| {
+                n.labels.iter().any(|l| matches!(l, Concept::Atom(a) if self.tbox.nominals.contains(a)))
+            })
+    }
+
+    /// Whether node `id` is blockable in the sense of SHOIQ: a generated node
+    /// that carries no nominal. An individual, the node under test and a node
+    /// the NN-rule made have no parent; they are nominal nodes, never blocked.
+    fn blockable(&self, id: u32) -> bool {
+        self.nodes.get(&id).is_some_and(|n| n.parent.is_some())
+            && !(self.tbox.nominals_in_play && self.carries_nominal(id))
+    }
+
+    /// Which of two nodes a merge keeps, as `(keep, remove)`. A node with no
+    /// parent is kept over one with a parent, as the ≤-rule of SHOIQ keeps a
+    /// nominal node, so the merge never makes a nominal node a generated
+    /// one. Otherwise the older node is kept, which is the ancestor when one
+    /// of them is: a parent is made before its children.
+    fn merge_order(&self, a: u32, b: u32) -> (u32, u32) {
+        let (lo, hi) = (a.min(b), a.max(b));
+        let root = |id: u32| self.nodes.get(&id).is_some_and(|n| n.parent.is_none());
+        if root(hi) && !root(lo) { (hi, lo) } else { (lo, hi) }
+    }
+
+    /// The o-rule of SHOIQ (Horrocks and Sattler, JAR 39, 2007): two nodes
+    /// carrying one nominal `{a}` are one element and are merged, and if they
+    /// are known to be different elements that is a clash. A merge here is
+    /// forced, not a choice: it depends on the two `{a}` labels and nothing
+    /// else. Whether anything was merged, or the clash's choice points.
+    fn apply_o_rule(&mut self) -> Result<bool, Dep> {
+        let mut merged = false;
+        loop {
+            let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
+            ids.sort_unstable();
+            let mut holder: HashMap<u32, u32> = HashMap::new();
+            let mut found: Option<(u32, u32, u32)> = None;
+            'scan: for id in ids {
+                let mut atoms: Vec<u32> = self.nodes[&id]
+                    .labels
+                    .iter()
+                    .filter_map(|l| match l {
+                        Concept::Atom(a) if self.tbox.nominals.contains(a) => Some(*a),
+                        _ => None,
+                    })
+                    .collect();
+                atoms.sort_unstable();
+                for a in atoms {
+                    match holder.get(&a) {
+                        Some(&x) => {
+                            found = Some((x, id, a));
+                            break 'scan;
+                        }
+                        None => {
+                            holder.insert(a, id);
+                        }
+                    }
+                }
+            }
+            let Some((x, y, a)) = found else {
+                return Ok(merged);
+            };
+            let nominal = Concept::Atom(a);
+            let mut dep = self.label_dep(x, &nominal);
+            dep.extend(self.label_dep(y, &nominal));
+            if self.are_distinct(x, y) {
+                dep.extend(self.distinct_dep(x, y));
+                self.trace.record(&format!(
+                    "Clash: nodes {x} and {y} carry the nominal {a} and are different elements"
+                ));
+                return Err(dep);
+            }
+            let (keep, remove) = self.merge_order(x, y);
+            self.trace.record(&format!("o-rule: node {remove} carries the nominal {a} of node {keep}"));
+            self.ctx = dep;
+            self.merge_nodes(keep, remove);
+            merged = true;
+        }
+    }
+
+    /// Whether `nodes` holds `m` pairwise-distinct members. Tried greedily
+    /// from both ends, because the m nodes one NN-rule firing made are the
+    /// newest and are pairwise distinct, and a greedy pass from the oldest
+    /// can take an older node first that is distinct from none of them.
+    fn has_distinct(&self, nodes: &[u32], m: usize) -> bool {
+        if self.distinct_subset(nodes).len() >= m {
+            return true;
+        }
+        let mut rev = nodes.to_vec();
+        rev.reverse();
+        self.distinct_subset(&rev).len() >= m
+    }
+
+    /// Where the NN-rule of SHOIQ applies: a nominal node `x` with `≤n S.C`
+    /// and a blockable `S`-neighbour `y` carrying `C` whose successor `x` is
+    /// (an edge from the tree into the nominal, not a successor `x` made),
+    /// and no `≤m S.C` on `x` with `1 ≤ m ≤ n` that `m` pairwise-distinct
+    /// nominal `S`-neighbours carrying `C` already meet. As `(x, S, n, C, y)`.
+    fn nn_rule_site(&self) -> Option<(u32, u32, u32, Concept, u32)> {
+        let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        for x in ids {
+            if self.blockable(x) {
+                continue;
+            }
+            let mut bounds: Vec<(u32, u32, Concept)> = self.nodes[&x]
+                .labels
+                .iter()
+                .filter_map(|l| match l {
+                    Concept::MaxCard(r, n, f) if *n >= 1 => Some((*r, *n, *f.clone())),
+                    _ => None,
+                })
+                .collect();
+            bounds.sort_unstable();
+            for (role, n, filler) in bounds {
+                let mut nbrs: Vec<u32> = self.successors(x, role).into_iter().collect();
+                nbrs.sort_unstable();
+                let pred = nbrs.iter().copied().find(|&y| {
+                    self.blockable(y)
+                        && self.nodes[&y].parent != Some(x)
+                        && self.node_satisfies(y, &filler)
+                });
+                let Some(y) = pred else { continue };
+                let nominal_nbrs: Vec<u32> = nbrs
+                    .iter()
+                    .copied()
+                    .filter(|&z| !self.blockable(z) && self.node_satisfies(z, &filler))
+                    .collect();
+                let fixed = (1..=n).any(|m| {
+                    self.nodes[&x].labels.contains(&Concept::MaxCard(role, m, Box::new(filler.clone())))
+                        && self.has_distinct(&nominal_nbrs, m as usize)
+                });
+                if !fixed {
+                    return Some((x, role, n, filler, y));
+                }
+            }
+        }
+        None
+    }
+
+    /// The NN-rule, where `nn_rule_site` found it applies. It guesses the
+    /// number `m`, `1 ≤ m ≤ n`, of `S`-neighbours carrying `C` the nominal
+    /// node has, puts `≤m S.C` on it and makes `m` new pairwise-distinct
+    /// nominal nodes carrying `C`, which the ≤-rule then merges the blockable
+    /// one into. Without it a nominal node's bound counts only the
+    /// predecessors the graph holds, while the model unravelled from a
+    /// blocked one has as many as the unravelling makes. `None` when the rule
+    /// does not apply, else whether a branch found a model.
+    fn apply_nn_rule(&mut self, depth: usize) -> Option<bool> {
+        let (x, role, n, filler, y) = self.nn_rule_site()?;
+        self.trace.record(&format!(
+            "NN-rule: nominal node {x} bounds its {role}-neighbours at {n} and node {y} is a blockable one"
+        ));
+        let bound = Concept::MaxCard(role, n, Box::new(filler.clone()));
+        let mut rule_dep = self.label_dep(x, &bound);
+        rule_dep.extend(self.edge_dep(x, role, y));
+        if filler != Concept::Top {
+            rule_dep.extend(self.label_dep(y, &filler));
+        }
+        // The nominal `S`-neighbours carrying `C` that are already known to be
+        // different elements are `k` of the `m`, so only `m - k` new ones are
+        // made, each different from them. Making all `m` new left every known
+        // one to be merged into one of `m` interchangeable new nodes, and the
+        // search tried each of them in turn: `nn_case(3)` in
+        // `tests/tableaux_nominals_test.rs` did not finish in 10 s, and now
+        // takes about 4 s in a release build.
+        let mut nominal_nbrs: Vec<u32> = self
+            .successors(x, role)
+            .into_iter()
+            .filter(|&z| !self.blockable(z) && self.node_satisfies(z, &filler))
+            .collect();
+        nominal_nbrs.sort_unstable();
+        let known = self.distinct_subset(&nominal_nbrs);
+        let mut known_dep = Dep::new();
+        for (i, &a) in known.iter().enumerate() {
+            known_dep.extend(self.edge_dep(x, role, a));
+            if filler != Concept::Top {
+                known_dep.extend(self.label_dep(a, &filler));
+            }
+            for &b in &known[i + 1..] {
+                known_dep.extend(self.distinct_dep(a, b));
+            }
+        }
+        let k = known.len() as u32;
+        let choice = self.next_choice;
+        self.next_choice += 1;
+        let max_nodes = crate::runtime::tableaux_max_nodes();
+        // With more than `n` known, no guess is possible: that is the clash
+        // the ≤-rule would find, on the same labels, edges and inequalities.
+        let mut failed = rule_dep.clone();
+        failed.extend(known_dep.iter().copied());
+        let lo = k.max(1);
+        for m in lo..=n {
+            let mut branch = self.clone();
+            branch.open.push(choice);
+            if n > lo {
+                branch.nondeterministic = true;
+            }
+            let mut d = rule_dep.clone();
+            d.insert(choice);
+            branch.ctx = d.clone();
+            branch.add_label(x, Concept::MaxCard(role, m, Box::new(filler.clone())));
+            let group = (m >= 2 && m > k).then(|| {
+                let g = branch.distinct_groups.len() as u32;
+                let mut gd = d.clone();
+                gd.extend(known_dep.iter().copied());
+                branch.distinct_groups.push(gd);
+                for &a in &known {
+                    branch.member_of.entry(a).or_default().push((g, Dep::new()));
+                }
+                g
+            });
+            let mut out_of_room = false;
+            for _ in k..m {
+                if branch.nodes.len() > max_nodes || branch.budget.spend() {
+                    out_of_room = true;
+                    break;
+                }
+                branch.ctx = d.clone();
+                let z = branch.create_neighbour(x, role, filler.clone(), true);
+                if let Some(g) = group {
+                    branch.member_of.entry(z).or_default().push((g, Dep::new()));
+                }
+            }
+            branch.ctx = branch.all_open();
+            // Out of room for `m` nodes is out of room for every larger `m`.
+            if out_of_room {
+                self.budget.exhausted = true;
+                if self.budget.stopped_by.is_none() {
+                    self.budget.stopped_by = branch.budget.stopped_by;
+                }
+                self.fail_dep = self.all_open();
+                return Some(false);
+            }
+            if branch.expand(depth + 1) {
+                *self = branch;
+                return Some(true);
+            }
+            self.budget.exhausted |= branch.budget.exhausted;
+            if self.budget.stopped_by.is_none() {
+                self.budget.stopped_by = branch.budget.stopped_by;
+            }
+            if self.stopped_for_the_run() {
+                return Some(false);
+            }
+            if !branch.fail_dep.contains(&choice) {
+                self.fail_dep = branch.fail_dep;
+                return Some(false);
+            }
+            failed.extend(branch.fail_dep.iter().copied().filter(|&c| c != choice));
+        }
+        self.fail_dep = failed;
+        Some(false)
+    }
+
     /// Main expansion with backtracking for disjunctions and MaxCard merging.
     /// Whether a bound that holds for the whole run, the step count or the
     /// clock, has stopped a branch, and if so, leave the search.
@@ -3164,6 +3666,23 @@ impl Tableau {
             if let Some(d) = self.clash() {
                 self.fail_dep = d;
                 return false;
+            }
+            // The o-rule first, as SHOIQ applies it: a node a nominal is on
+            // is that individual's node, and every other rule should see it
+            // as one.
+            if self.tbox.nominals_in_play {
+                match self.apply_o_rule() {
+                    Err(d) => {
+                        self.fail_dep = d;
+                        return false;
+                    }
+                    Ok(true) => {
+                        self.ctx = self.all_open();
+                        self.update_blocking();
+                        continue;
+                    }
+                    Ok(false) => {}
+                }
             }
             let mut changed = false;
             let mut node_ids: Vec<u32> = self.nodes.keys().copied().collect();
@@ -3454,6 +3973,13 @@ impl Tableau {
             return false;
         }
 
+        // ── NN-rule, before the ≤-rule merges at a nominal node ─────────
+        if self.tbox.nominals_in_play
+            && let Some(found) = self.apply_nn_rule(depth)
+        {
+            return found;
+        }
+
         // ── ≤-rule (MaxCard) with node merging ──────────────────────────
         // Check for MaxCard violations and merge nodes.
         //
@@ -3624,7 +4150,8 @@ impl Tableau {
                         let mut d = rule_dep.clone();
                         d.insert(choice);
                         branch.ctx = d;
-                        branch.merge_nodes(a, b);
+                        let (keep, remove) = branch.merge_order(a, b);
+                        branch.merge_nodes(keep, remove);
                         branch.ctx = branch.all_open();
                         if branch.expand(depth + 1) {
                             *self = branch;
@@ -3645,7 +4172,22 @@ impl Tableau {
                             self.fail_dep = branch.fail_dep;
                             return false;
                         }
-                        failed.extend(branch.fail_dep.iter().copied().filter(|&c| c != choice));
+                        let refuted: Dep = branch.fail_dep.iter().copied().filter(|&c| c != choice).collect();
+                        failed.extend(refuted.iter().copied());
+                        // A merge that clashed proves `a ≠ b`, on the choice
+                        // points of its clash, so every later alternative is
+                        // tried with that inequality (semantic branching).
+                        // Without it, `≤1` over seven neighbours tried every
+                        // order of the six merges that put them in one node,
+                        // 56,700 leaves; see
+                        // `tests/tableaux_semantic_branching_test.rs`. A branch
+                        // the budget stopped refuted nothing and proves nothing.
+                        if !branch.budget.exhausted {
+                            let g = self.distinct_groups.len() as u32;
+                            self.distinct_groups.push(refuted);
+                            self.member_of.entry(a).or_default().push((g, Dep::new()));
+                            self.member_of.entry(b).or_default().push((g, Dep::new()));
+                        }
                     }
                     self.fail_dep = failed;
                     return false; // All merges lead to clash
@@ -3873,6 +4415,12 @@ impl Tableau {
                 decided.insert(nid, None);
                 continue;
             };
+            // Nor is a node carrying a nominal: it is a nominal node, which
+            // the o-rule merges into its individual's.
+            if self.tbox.nominals_in_play && self.carries_nominal(nid) {
+                decided.insert(nid, None);
+                continue;
+            }
             if blocked_now.contains(&parent) {
                 blocked_now.insert(nid);
                 decided.insert(nid, None);
@@ -3922,6 +4470,12 @@ impl Tableau {
         let (Some(spn), Some(tpn)) = (self.nodes.get(&sp), self.nodes.get(&tp)) else {
             return false;
         };
+        // With nominals the two predecessors have to be blockable as well
+        // (SHOIQ, the definition of blocking): a nominal node is one element
+        // however the tree below it is unravelled.
+        if self.tbox.nominals_in_play && (!self.blockable(sp) || !self.blockable(tp)) {
+            return false;
+        }
         t < s
             && tn.labels == sn.labels
             && tpn.labels == spn.labels
@@ -4009,6 +4563,13 @@ pub struct DlReasoner {
     /// How many number restrictions on a universal role are read only
     /// approximately. See `ProcessedTBox::universal_counts`.
     universal_counts: u64,
+    /// Every individual, with the atom of its nominal. See
+    /// `ParseResult::nominals`.
+    nominals: std::collections::BTreeMap<u32, u32>,
+    /// The other way round: a nominal's atom, with its individual.
+    nominal_individual: HashMap<u32, u32>,
+    /// The atoms of the nominals some axiom or individual's type mentions.
+    mentioned_nominals: HashSet<u32>,
 }
 
 /// The parsed axioms, kept whole for the model emitter.
@@ -4112,9 +4673,45 @@ impl DlReasoner {
             .map(|&(_, _, o)| o)
             .filter(|&o| result.interner.resolve(o).starts_with('"'))
             .collect();
+
+        // Equality and inequality between individuals, through their
+        // nominals: `a = b` is `{b}` on `a` and `a ≠ b` is `¬{b}` on `a`.
+        for &(a, b) in &result.same_individuals {
+            if a != b {
+                let nb = result.nominals[&b];
+                result.individual_anon_types.entry(a).or_default().push(Concept::Atom(nb));
+            }
+        }
+        for &(a, b) in &result.different_individuals {
+            let nb = result.nominals[&b];
+            result.individual_anon_types.entry(a).or_default().push(Concept::NegAtom(nb));
+        }
+        tbox.nominals = result.nominals.values().copied().collect();
+        let uses_nominal = |c: &Concept| concept_mentions_any(c, &tbox.nominals);
+        let tbox_nominals = result.axioms.iter().any(|(a, b)| uses_nominal(a) || uses_nominal(b))
+            || result.disjoint_pairs.iter().any(|(a, b)| uses_nominal(a) || uses_nominal(b))
+            || result.role_domains.iter().chain(&result.role_ranges).any(|(_, c)| uses_nominal(c));
+        tbox.nominals_in_play =
+            tbox_nominals || result.individual_anon_types.values().flatten().any(uses_nominal);
+        // The nominals an axiom or a type mentions. Only an individual among
+        // them needs a node when nothing else gives it one.
+        let mut mentioned_nominals: HashSet<u32> = HashSet::new();
+        for c in result
+            .axioms
+            .iter()
+            .chain(&result.disjoint_pairs)
+            .flat_map(|(a, b)| [a, b])
+            .chain(result.role_domains.iter().chain(&result.role_ranges).map(|(_, c)| c))
+            .chain(result.individual_anon_types.values().flatten())
+        {
+            collect_atoms_among(c, &tbox.nominals, &mut mentioned_nominals);
+        }
         let tbox = Arc::new(tbox);
 
-        let mut abox_in_every_test = tbox.universal_in_tbox;
+        // With a nominal in the TBox a class is satisfiable only together with
+        // the individuals, as with a universal role: `C ⊑ ∃r.{a}` and `a` an
+        // individual typed `∀r⁻.¬C` make `C` empty.
+        let mut abox_in_every_test = tbox.universal_in_tbox || tbox_nominals;
         let mut universal_counts = tbox.universal_counts.clone();
         for c in result.individual_anon_types.values().flatten() {
             universal_uses(c, &tbox.universal_roles, &mut abox_in_every_test, &mut universal_counts);
@@ -4161,7 +4758,12 @@ impl DlReasoner {
                 .filter(|r| non_simple(r))
                 .count();
 
+        let nominal_individual: HashMap<u32, u32> =
+            result.nominals.iter().map(|(&i, &a)| (a, i)).collect();
         Ok(Self {
+            nominals: result.nominals,
+            nominal_individual,
+            mentioned_nominals,
             interner: result.interner,
             non_simple_cardinalities: non_simple_cardinalities as u64,
             abox_in_every_test,
@@ -4258,6 +4860,12 @@ impl DlReasoner {
             .map(|ms| Instant::now() + std::time::Duration::from_millis(ms))
     }
 
+    /// The atom on an individual's node that says which element it is: its
+    /// nominal, or for a data value that is a node, the value's own atom.
+    fn own_atom(&self, ind: u32) -> u32 {
+        self.nominals.get(&ind).copied().unwrap_or(ind)
+    }
+
     /// `tableau` with the individuals in it when `abox_in_every_test` says a
     /// test needs them, and unchanged otherwise.
     fn with_individuals(&self, tableau: Tableau) -> Tableau {
@@ -4294,9 +4902,11 @@ impl DlReasoner {
         if !matches!(verdict, Verdict::Satisfiable) {
             return (verdict, None);
         }
-        // `root` is the node `decide` created. A merge can in principle remove
-        // it, and then there is no root to read, so the class falls back to
-        // pairwise testing rather than being read off the wrong node.
+        // `root` is the node `decide` created, or the node a merge put it in:
+        // a nominal merges the node under test into an individual's, and that
+        // node's label is then the tested element's. Should it be gone all the
+        // same, the class falls back to pairwise testing rather than being
+        // read off the wrong node.
         let Some(root) = tableau.nodes.get(&tableau.root) else {
             return (verdict, None);
         };
@@ -4926,6 +5536,7 @@ impl DlReasoner {
                         // member, so the two sources are checked separately and
                         // the object's type set is never copied per edge.
                         o == target
+                            || self.nominal_individual.get(&target) == Some(&o)
                             || self
                                 .individual_types
                                 .get(&o)
@@ -5028,12 +5639,10 @@ impl DlReasoner {
                     tableau.add_label(node_id, concept.clone());
                 }
             }
-            // The nominal {a} is approximated as the atomic concept named by a's own IRI
-            // (see RawConcept::Named). That approximation only works if a's node actually
-            // carries that atom: without it an owl:hasValue restriction can never be
-            // satisfied, so every class DEFINED by one stays empty and no individual is
-            // ever realized into it.
-            tableau.add_label(node_id, Concept::Atom(ind));
+            // The nominal `{a}` on `a`'s node: the node is the element `a`
+            // denotes, and the o-rule merges into it any node a nominal puts
+            // `{a}` on.
+            tableau.add_label(node_id, Concept::Atom(self.own_atom(ind)));
             // Add GCIs
             for gci in tableau.tbox.gcis.clone() {
                 tableau.add_label(node_id, gci);
@@ -5066,7 +5675,7 @@ impl DlReasoner {
             }
             let node_id = tableau.fresh_node(None, None);
             ind_to_node.insert(ind, node_id);
-            tableau.add_label(node_id, Concept::Atom(ind));
+            tableau.add_label(node_id, Concept::Atom(self.own_atom(ind)));
             // A GCI holds of EVERY element of the domain, so a node that does not
             // carry the GCIs is a hole this check cannot see into. These nodes were
             // the only ones in the tableau created without them — the loop above
@@ -5075,6 +5684,28 @@ impl DlReasoner {
             // clean of the same shape as the domain/range one: an ABox whose only
             // contradiction lands on an individual named just by a role assertion
             // was reported consistent.
+            for gci in tableau.tbox.gcis.clone() {
+                tableau.add_label(node_id, gci);
+            }
+        }
+
+        // An individual named only by a nominal denotes an element as well:
+        // `{a} ⊑ ⊥` is a contradiction with no assertion about `a` at all.
+        // One that nothing mentions, say only declared, constrains nothing:
+        // any element of any model can be it. It gets no node, as before
+        // nominals, since a node with only the GCIs on it is one more element
+        // the search has to build a tree for, and that took a 3-individual
+        // ABox from 0.1 s to past its budget.
+        let named_only: Vec<u32> = self
+            .nominals
+            .iter()
+            .filter(|(i, atom)| !ind_to_node.contains_key(i) && self.mentioned_nominals.contains(atom))
+            .map(|(&i, _)| i)
+            .collect();
+        for ind in named_only {
+            let node_id = tableau.fresh_node(None, None);
+            ind_to_node.insert(ind, node_id);
+            tableau.add_label(node_id, Concept::Atom(self.nominals[&ind]));
             for gci in tableau.tbox.gcis.clone() {
                 tableau.add_label(node_id, gci);
             }
@@ -5157,6 +5788,7 @@ impl DlReasoner {
                     for label in &node.labels {
                         if let Concept::Atom(cls) = label
                             && *cls != ind
+                            && !self.tbox.nominals.contains(cls)
                             && !self.individual_types.get(&ind).is_some_and(|t| t.contains(cls)) {
                                 inferred.entry(ind).or_default().insert(*cls);
                             }
@@ -5523,7 +6155,7 @@ impl DlReasoner {
         let mut output = serde_json::json!({
             "profile_used": "owl-dl",
             "algorithm": "tableaux",
-            "description_logic": "SHIQ",
+            "description_logic": "SHOIQ",
             "consistent": consistent,
             "tbox_consistent": tbox_consistent,
             "named_classes": reasoner.named_classes.len(),
@@ -6080,6 +6712,27 @@ pub(crate) enum DlAxiom {
     NonEmpty(Concept),
 }
 
+impl DlAxiom {
+    /// Whether a concept of this axiom mentions one of the `atoms`.
+    fn mentions_any(&self, atoms: &HashSet<u32>) -> bool {
+        match self {
+            DlAxiom::Sub(a, b) | DlAxiom::Disjoint(a, b) => {
+                concept_mentions_any(a, atoms) || concept_mentions_any(b, atoms)
+            }
+            DlAxiom::Domain(_, c) | DlAxiom::Range(_, c) | DlAxiom::Inst(_, c) | DlAxiom::NonEmpty(c) => {
+                concept_mentions_any(c, atoms)
+            }
+            DlAxiom::SubRole(..)
+            | DlAxiom::Trans(_)
+            | DlAxiom::Sym(_)
+            | DlAxiom::Inv(..)
+            | DlAxiom::InvFunc(_)
+            | DlAxiom::Rel(..)
+            | DlAxiom::Indiv(_) => false,
+        }
+    }
+}
+
 /// A folded completion graph: the node identifiers that survived, and the edges
 /// between them, each written `(source, role, target)`.
 type FoldedGraph = (Vec<u32>, Vec<(u32, u32, u32)>);
@@ -6165,9 +6818,9 @@ impl ModelOutcome {
 ///
 /// The concept grammar is space-separated and the files are tab-separated, so a
 /// term carrying either would be read back as a different term. N-Triples IRIs
-/// and blank node labels never do. A literal can, and `owl:hasValue` is
-/// approximated here by an atomic concept named after the individual, which may
-/// be a literal. Refusing is the only honest answer for one of those.
+/// and blank node labels never do. A literal can, and a data `owl:hasValue` is
+/// approximated here by an atomic concept named after the value, which is a
+/// literal. Refusing is the only honest answer for one of those.
 ///
 /// The body is `crate::boundary_core::name_is_safe_bytes`, which is the
 /// function Aeneas translates into Lean. `OOBoundary.name_is_safe_bytes_iff`
@@ -6727,6 +7380,19 @@ impl DlReasoner {
         axioms: Vec<DlAxiom>,
         dir: &Path,
     ) -> anyhow::Result<ModelOutcome> {
+        // `lean/Dl` has no nominal, so an axiom with `{a}` in it would be read
+        // there as one about an ordinary class, which a model satisfies far
+        // more easily than the nominal: the checker would accept a model of a
+        // weaker axiom set than the one the reasoner answered for. So none is
+        // written.
+        if axioms.iter().any(|a| a.mentions_any(&self.tbox.nominals)) {
+            return Ok(ModelOutcome::Refused(
+                "the axioms use a nominal (owl:oneOf, an object owl:hasValue, owl:sameAs or \
+                 owl:differentFrom), which the lean/Dl fragment cannot state, so no model is \
+                 written for oo-dlmodel to check"
+                    .to_string(),
+            ));
+        }
         let (kept, raw_edges) = match tableau.folded_graph() {
             Ok(v) => v,
             Err(e) => return Ok(ModelOutcome::Refused(e)),
@@ -6815,8 +7481,8 @@ impl DlReasoner {
         };
 
         // Every name that appears in either file has to survive the round trip.
-        // `owl:hasValue` is approximated by an atom named after the individual,
-        // and that individual can be a literal with a space in it.
+        // A data `owl:hasValue` is approximated by an atom named after the
+        // value, and that value is a literal that can have a space in it.
         //
         // The check is AT THE POINT OF WRITING. It used to be a separate walk
         // over every axiom variant plus `model.rext` and `model.cext`, with
@@ -6981,7 +7647,7 @@ impl DlReasoner {
     /// the cardinality restriction ..."). The tableau still runs over it and
     /// its answers are kept, but they are not claimed as proofs.
     pub fn constructs_not_modelled(&self, graph: &Arc<GraphStore>) -> Vec<(String, u64)> {
-        let mut found = Self::unmodelled_constructs(graph);
+        let mut found = Self::unmodelled_by(graph, true);
         if self.non_simple_cardinalities > 0 {
             found.push((
                 "cardinality restriction on a non-simple role".to_string(),
@@ -7031,6 +7697,29 @@ impl DlReasoner {
     /// conclusion than the proof supports. Naming them in a source comment is
     /// not enough: it has to be in the report, next to the verdict.
     pub fn unmodelled_constructs(graph: &Arc<GraphStore>) -> Vec<(String, u64)> {
+        Self::unmodelled_by(graph, false)
+    }
+
+    /// `unmodelled_constructs`, for a reader that models nominals or not.
+    ///
+    /// The tableau reads `owl:oneOf` over individuals, an object `owl:hasValue`,
+    /// `owl:sameAs`, `owl:differentFrom` and `owl:AllDifferent` through
+    /// nominals, so for it they are modelled. A data value is no nominal: an
+    /// `owl:hasValue` on one and an `owl:oneOf` over them stay listed. The EL
+    /// classifier reads a nominal as an ordinary atom, so for it every one of
+    /// them is still listed.
+    fn unmodelled_by(graph: &Arc<GraphStore>, nominals_modelled: bool) -> Vec<(String, u64)> {
+        const BY_NOMINALS: [&str; 5] =
+            ["owl:sameAs", "owl:differentFrom", "owl:oneOf", "owl:hasValue", "owl:AllDifferent"];
+        let count = |q: &str| -> u64 {
+            let Ok(raw) = graph.sparql_select_union(q) else { return 0 };
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else { return 0 };
+            v["results"][0]["n"]
+                .as_str()
+                .and_then(|s| s.trim_matches('"').split('"').next())
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0)
+        };
         // `owl:AsymmetricProperty` sits here rather than in the tableau, and the
         // choice is worth stating. Asymmetry is a constraint on a PAIR of edges
         // (`a r b` forbids `b r a`), not a concept membership, so unlike every
@@ -7068,6 +7757,9 @@ impl DlReasoner {
         ];
         let mut found = Vec::new();
         for (label, iri) in NOT_MODELLED {
+            if nominals_modelled && BY_NOMINALS.contains(&label) {
+                continue;
+            }
             let q = format!(
                 "SELECT (COUNT(*) AS ?n) WHERE {{ {{ ?s <{iri}> ?o }} UNION {{ ?s ?p <{iri}> }} }}"
             );
@@ -7080,6 +7772,24 @@ impl DlReasoner {
                 .unwrap_or(0);
             if n > 0 {
                 found.push((label.to_string(), n));
+            }
+        }
+        if nominals_modelled {
+            let n = count(
+                "SELECT (COUNT(*) AS ?n) WHERE { \
+                 ?r <http://www.w3.org/2002/07/owl#hasValue> ?v FILTER(isLiteral(?v)) }",
+            );
+            if n > 0 {
+                found.push(("owl:hasValue on a data value".to_string(), n));
+            }
+            let n = count(
+                "SELECT (COUNT(DISTINCT ?c) AS ?n) WHERE { \
+                 ?c <http://www.w3.org/2002/07/owl#oneOf> ?l . \
+                 ?l <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>*/<http://www.w3.org/1999/02/22-rdf-syntax-ns#first> ?m \
+                 FILTER(isLiteral(?m)) }",
+            );
+            if n > 0 {
+                found.push(("owl:oneOf over data values".to_string(), n));
             }
         }
         // A data restriction is known by its property's declaration or by
