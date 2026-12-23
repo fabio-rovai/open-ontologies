@@ -1002,8 +1002,9 @@ Stated rather than discovered later.
   September 2026, when the table had twenty-seven rows: the corpus exercised 20 of 27, and
   `prp-inv2`, `eq-sym`, `cls-avf`, `cls-hv1`, `cls-hv2`, `scm-svf2` and `scm-avf2` never fired in
   it, so the differential compared the two engines on them zero times. `eq-trans`, `eq-rep-s`,
-  `eq-rep-p` and `eq-rep-o` joined the table in #454 and need a stated identity no tracked document
-  has, so they are silent as well. `tests/fixtures/horn-coverage/` holds one deliberately built
+  `eq-rep-p` and `eq-rep-o` joined the table in #454. At `6a2d3695` the corpus fires three of them,
+  and `eq-rep-p` is still silent. Six rules fire nowhere in the corpus: `prp-inv2`, `eq-rep-p`,
+  `cls-avf`, `cls-hv2`, `scm-svf2` and `cls-maxqc3`. `tests/fixtures/horn-coverage/` holds one deliberately built
   graph per silent rule, each the smallest thing that makes exactly that rule fire (an `eq-*`
   fixture fires the rest of its family too), and the differential runs them as a separate labelled
   set. The two figures are reported apart and must not be added: 27 of 33 on real ontologies, 33

@@ -30,7 +30,7 @@ defects are injected below, each of which a careless differential would pass:
 
 WHAT THE SLICE IS AND IS NOT. The cases below were chosen for RULE COVERAGE and not for
 size, from the per-rule histogram of a full run on 14 September 2026. Between them they
-fire every one of the 20 rules the whole corpus fires, over 17,001 asserted triples and
+fire 20 of the 27 rules the whole corpus fires (measured at `6a2d3695`), over 17,001 asserted triples and
 6,828 derived ones, and they exercise the refusal path (a rule head that instantiates to
 a triple no serialiser can write) on 204 conclusions. They are a canary. THE EVIDENCE IS
 THE FULL RUN, which this file does not reproduce because it takes twelve minutes:
@@ -47,16 +47,17 @@ listed with its reason: four bundles over the 8.4 MB cap, nine documents that do
 parse or parse to nothing, and the two OAEI anatomy OWL files, which time out at 900s.
 Set HORN_DIFF_FULL=1 to run every tracked document here too.
 
-THE ELEVEN RULES THE CORPUS CANNOT EXERCISE. `prp-inv2`, `eq-sym`, `cls-avf`, `cls-hv1`,
-`cls-hv2`, `scm-svf2` and `scm-avf2` fire in no document this repository tracks (measured
-14 September 2026), nor do `eq-trans`, `eq-rep-s`, `eq-rep-p` and `eq-rep-o`, which joined
-the table in #454 and need a stated identity no tracked document has, so the
-corpus run compared the two engines on them zero times and said nothing whatever about
-them. `tests/fixtures/horn-coverage/` now holds one deliberately constructed graph per
+THE SIX RULES THE CORPUS CANNOT EXERCISE (measured at `6a2d3695`). `prp-inv2`, `eq-rep-p`,
+`cls-avf`, `cls-hv2`, `scm-svf2` and `cls-maxqc3` fire in no document this repository
+tracks, so the corpus run compares the two engines on them zero times and says nothing
+whatever about them. There used to be eleven: the seven measured on 14 September 2026
+(`prp-inv2`, `eq-sym`, `cls-avf`, `cls-hv1`, `cls-hv2`, `scm-svf2` and `scm-avf2`) and the
+four equality rules that joined the table in #454. `tests/fixtures/horn-coverage/` now holds one deliberately constructed graph per
 silent rule, each the smallest thing that makes exactly that rule fire, and
 `test_the_rules_the_corpus_cannot_reach_are_covered_by_fixtures` runs every one
-here. The two coverage figures are reported apart and must never be added: 20 of 31 on
-the repository's own RDF, 31 of 31 once graphs written for the purpose are included. A
+here. The two coverage figures are reported apart and must never be added: 27 of 33 on
+the repository's own RDF, 33 of 33 once graphs written for the purpose are included
+(measured at `6a2d3695`). A
 rule covered only by its own fixture has been compared on one graph made to fire it and
 on no real ontology, which is a great deal better than zero and is not the same claim.
 
