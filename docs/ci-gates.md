@@ -208,6 +208,12 @@ The other seven files under `python/tests/` have no skip path.
   the same reason. It also proves less than either of those: it is a REIMPLEMENTATION of the
   rule-table grammar rather than the shipped Rust, so nothing it reports is evidence about
   `src/reason.rs`. Decision 0014 says why it is kept anyway.
+- **Isabelle.** `isabelle/export.sh` regenerates `isabelle/driver/oo_horn_generated.ML`
+  from the theories, and `isabelle build -d isabelle -c OOHorn` checks the proofs. NEITHER
+  runs in any job, so CI does not notice when the committed ML and the theories drift
+  apart, or when a proof stops building. Both need a full Isabelle2025-2, which no job
+  installs. What the `lean` job does run is the committed ML, compiled with Poly/ML alone,
+  in `cross_kernel_differential_test.rs`.
 - **The Makefile and CI have drifted.** No workflow invokes `make`. `make check`
   is `lint test audit`, and its `test` is a bare `cargo test` with no
   `OO_REQUIRE_FIXTURES`, so a local `make check` is the permissive run whatever
