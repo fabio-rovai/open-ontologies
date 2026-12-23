@@ -263,7 +263,7 @@ def test_the_slice_is_not_vacuous(slice_rows):
     # `prp-fp` is in neither count: the bundle that fires it is not in the slice.
     # See the notes of 21 and 22 December 2026 at the top of this file.
     assert len(fired) >= 20, (
-        f"only {len(fired)} of the 20 corpus-reachable rules fired: {sorted(fired)}"
+        f"only {len(fired)} of the 20 rules the slice fired at 6a2d3695: {sorted(fired)}"
     )
 
 

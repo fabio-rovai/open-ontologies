@@ -998,7 +998,7 @@ Stated rather than discovered later.
   implement and agree on for ever. The independent leg is the Lean checker, written from the W3C
   rules with a machine-checked soundness theorem. The tool prints this caveat next to its agreement
   count on every run. Never quote the sweep as "two independent reasoners agree".
-- **Eleven rules of the built-in table fire nowhere in the repository's own RDF.** Measured on 14
+- **Six rules of the built-in table fire nowhere in the repository's own RDF (measured at `6a2d3695`).** Measured on 14
   September 2026, when the table had twenty-seven rows: the corpus exercised 20 of 27, and
   `prp-inv2`, `eq-sym`, `cls-avf`, `cls-hv1`, `cls-hv2`, `scm-svf2` and `scm-avf2` never fired in
   it, so the differential compared the two engines on them zero times. `eq-trans`, `eq-rep-s`,
@@ -1006,8 +1006,8 @@ Stated rather than discovered later.
   has, so they are silent as well. `tests/fixtures/horn-coverage/` holds one deliberately built
   graph per silent rule, each the smallest thing that makes exactly that rule fire (an `eq-*`
   fixture fires the rest of its family too), and the differential runs them as a separate labelled
-  set. The two figures are reported apart and must not be added: 20 of 31 on real ontologies, 31
-  of 31 once fixtures written for the purpose are included. A rule
+  set. The two figures are reported apart and must not be added: 27 of 33 on real ontologies, 33
+  of 33 once fixtures written for the purpose are included (measured at `6a2d3695`). A rule
   covered only by its own fixture has been compared on one graph made to fire it and on no real
   data. Re-measured on 15 September 2026 over a corpus that had meanwhile grown to 291 documents
   and 203,825 asserted triples: the same 20, the same seven silent, and all seven fixtures firing
