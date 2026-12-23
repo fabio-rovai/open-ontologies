@@ -4064,6 +4064,19 @@ impl DlReasoner {
             }
         }
 
+        // A value on a data property puts the property's domain on its
+        // subject, as an edge does for a role. A value the functional bound
+        // does not count is no node and makes no edge, so `p rdfs:domain A`
+        // with `s p "x"` and `s` a `B` disjoint from `A` came back consistent.
+        let mut placed: HashSet<(u32, u32)> = HashSet::new();
+        for &(a, p, _) in &result.data_assertions {
+            if let Some(domain) = tbox.role_domain.get(&p)
+                && placed.insert((a, p))
+            {
+                result.individual_anon_types.entry(a).or_default().extend(domain.iter().cloned());
+            }
+        }
+
         // A role is simple when no transitive role is a sub-role of it or of
         // its inverse, which is exactly when the ∀+ rule has nothing to read
         // for it: `trans_sub_roles` is computed over the hierarchy closed under

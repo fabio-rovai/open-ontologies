@@ -757,3 +757,50 @@ fn control_one_value_on_a_functional_data_property() {
         true,
     );
 }
+
+// ── the domain of a data property ───────────────────────────────────────
+
+/// `p rdfs:domain A`, `A` disjoint from `B`, and a `B` with a value on `p`.
+/// The value made no edge, so the domain never reached its subject.
+/// HermiT: inconsistent.
+#[test]
+fn a_value_on_a_data_property_puts_its_domain_on_the_subject() {
+    assert_consistent(
+        r#"
+        ex:p a owl:DatatypeProperty ; rdfs:domain ex:A .
+        ex:A a owl:Class ; owl:disjointWith ex:B .
+        ex:B a owl:Class .
+        ex:s a owl:NamedIndividual , ex:B ; ex:p "x" .
+        "#,
+        false,
+    );
+}
+
+/// The same with the value on a sub-property of `p`. HermiT: inconsistent.
+#[test]
+fn a_value_on_a_sub_property_puts_the_domain_on_the_subject() {
+    assert_consistent(
+        r#"
+        ex:p a owl:DatatypeProperty ; rdfs:domain ex:A .
+        ex:q a owl:DatatypeProperty ; rdfs:subPropertyOf ex:p .
+        ex:A a owl:Class ; owl:disjointWith ex:B .
+        ex:B a owl:Class .
+        ex:s a owl:NamedIndividual , ex:B ; ex:q "x" .
+        "#,
+        false,
+    );
+}
+
+/// Control: the same value with no disjointness. HermiT: consistent.
+#[test]
+fn control_a_value_on_a_data_property_with_a_domain() {
+    assert_consistent(
+        r#"
+        ex:p a owl:DatatypeProperty ; rdfs:domain ex:A .
+        ex:A a owl:Class .
+        ex:B a owl:Class .
+        ex:s a owl:NamedIndividual , ex:B ; ex:p "x" .
+        "#,
+        true,
+    );
+}
