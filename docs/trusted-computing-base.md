@@ -547,9 +547,11 @@ trusted base by a wide margin, and the omission is recorded here rather than qui
 7. **The reasoner's completeness.** The checker proves each recorded step is a sound instance of a
    rule it knows. It says nothing about whether the engine found every inference, so a certificate
    is evidence about what was derived and not about what follows.
-8. **The SHIQ tableaux reasoner.** Model certificates cover positive satisfiability answers only.
-   Unsatisfiability and inconsistency carry no certificate at all, and those are the answers a
-   consistency check is usually asked for.
+8. **The SHIQ tableaux reasoner.** `reason --profile owl-dl` certifies a yes answer only. A no
+   answer from that command has no certificate, and that is the answer a consistency check usually
+   wants. The library has a certifier for the no answer (`src/dl_refute.rs`, checked by
+   `lean/DlRefuteMain.lean` under `Dl.unsatisfiable_of_check`), but no command calls it yet, only
+   the tests. It has no rules for transitive, symmetric, inverse or inverse-functional roles.
 9. **The Rust SHACL validator (TCB-28, TCB-29).** Not certified. `oo-shacl` is a second, verified
    evaluator that the Rust one is measured against; a measurement is not a proof, and the two read
    RDF with two different parsers whose agreement is by construction on both sides rather than by a
@@ -643,8 +645,9 @@ would be the same defect this project exists to attack.
 6. **Everything that is not the certificate boundary at all.** The reasoner's COMPLETENESS: the
    checker proves each recorded step is a sound instance of a rule it knows and says nothing about
    whether the engine found every inference, so a certificate is evidence about what was derived and
-   not about what follows. The SHIQ tableaux reasoner: model certificates cover positive
-   satisfiability answers only, and unsatisfiability and inconsistency carry no certificate at all.
+   not about what follows. The SHIQ tableaux reasoner: model certificates from `reason --profile
+   owl-dl` cover a yes answer only. The library can also certify a no answer (`src/dl_refute.rs`,
+   checked in Lean), but no command calls it yet.
    The Rust SHACL validator (TCB-28, TCB-29): not certified, measured against a second verified
    evaluator, and the two read RDF with two different parsers whose agreement is by construction on
    both sides rather than by a check. And the SPARQL layer, the MCP server, the CLI, the daemon, the

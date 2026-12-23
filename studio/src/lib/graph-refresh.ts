@@ -13,7 +13,16 @@
  * Every call to `onGraphChanged` is a separate registration even for the same
  * function, so two views sharing a callback cannot unsubscribe each other.
  */
-export type GraphChangedListener = () => void | Promise<void>
+
+/**
+ * What changed the graph. 'edit', the default, is a write to the store. 'load'
+ * is the store being read from the project file when the engine connects:
+ * nothing was edited, so a view that keeps undo history has nothing new to
+ * record (#537).
+ */
+export type GraphChange = 'edit' | 'load'
+
+export type GraphChangedListener = (change: GraphChange) => void | Promise<void>
 
 const registrations = new Set<{ listener: GraphChangedListener }>()
 
@@ -30,11 +39,11 @@ export function onGraphChanged(listener: GraphChangedListener): () => void {
  * Tells every current subscriber that the graph changed. A subscriber that
  * throws or rejects is reported on the console and does not stop the rest.
  */
-export function notifyGraphChanged(): void {
+export function notifyGraphChanged(change: GraphChange = 'edit'): void {
   // A copy, so a listener that unsubscribes while being called cannot skip another.
   for (const { listener } of [...registrations]) {
     try {
-      const result = listener()
+      const result = listener(change)
       if (result && typeof result.catch === 'function') {
         result.catch((e: unknown) => console.error('Graph refresh failed:', e))
       }

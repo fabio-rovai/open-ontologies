@@ -189,7 +189,7 @@ it withheld.
 | `onto_stats` | Get statistics about the loaded ontology (triple count, classes, properties, individuals) |
 | `onto_status` | Returns health status of the Open Ontologies server |
 | `onto_support_check` | Check whether the graph's claims are backed by the sources they cite. |
-| `onto_support_report` | Summarise provenance quality: the unsourced-claim rate over the whole graph, and the support rate across the claims judged so far. |
+| `onto_support_report` | Summarise provenance quality: the unsourced-claim rate over the whole graph (every claim and every source link is read), and the support rate across the claims judged so far. |
 | `onto_support_verdict` | Record whether a cited source supports a claim: supported, refuted, or unrelated. |
 | `onto_temporal_conflicts` | Disjointness violations that claim OVERLAPPING validity, separated from those that do not. |
 | `onto_temporal_query` | Run a SPARQL graph pattern against only the graphs in temporal scope: what the graph said at a given valid time, as known at a given recorded time. |

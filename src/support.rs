@@ -100,46 +100,45 @@ impl SupportChecker {
         Self { graph, db }
     }
 
-    fn rows(&self, query: &str) -> anyhow::Result<Vec<serde_json::Value>> {
-        // Every query here is an internally-authored question about the whole
-        // store (which claims cite no source, the source-of map, labels), so it
-        // must read the union of all graphs, not the default graph alone. See
-        // GraphStore::sparql_select.
-        let raw = self.graph.sparql_select_union(query)?;
-        let parsed: serde_json::Value = serde_json::from_str(&raw)?;
-        Ok(parsed
-            .get("results")
-            .and_then(|r| r.as_array())
-            .cloned()
-            .unwrap_or_default())
-    }
-
     /// Build verification tasks, and report what cites nothing.
+    ///
+    /// Every claim and every source link in the graph is read, so the totals
+    /// and the rate are over the whole graph; only the `tasks` and
+    /// `unsourced` lists stop at `limit`. Both queries used to end in
+    /// `LIMIT 5000`, which reported a graph of 6,000 claims as 5,000 and, past
+    /// 5,000 source links, listed claims that cite a source as citing none
+    /// (#526). The rows are visited as the store produces them rather than
+    /// collected, so reading all of them costs the source map and the two
+    /// short lists in memory, not the whole answer.
+    ///
+    /// Every query here is an internally-authored question about the whole
+    /// store (which claims cite no source, the source-of map, labels), so it
+    /// reads the union of all graphs, not the default graph alone. See
+    /// GraphStore::sparql_select.
     pub fn check(&self, prov_predicate: Option<&str>, limit: usize) -> anyhow::Result<String> {
         let prov = prov_predicate.unwrap_or(PROV_DERIVED);
 
         // Subjects that cite a source, and what they cite.
-        let sourced = self.rows(&format!(
-            "SELECT ?s ?src ?srcLabel WHERE {{ ?s <{prov}> ?src . \
-             OPTIONAL {{ ?src <http://www.w3.org/2000/01/rdf-schema#label> ?srcLabel }} }} LIMIT 5000"
-        ))?;
         let mut source_of: std::collections::BTreeMap<String, (String, Option<String>)> =
             std::collections::BTreeMap::new();
-        for row in &sourced {
-            if let (Some(s), Some(src)) = (
-                row.get("s").and_then(|v| v.as_str()),
-                row.get("src").and_then(|v| v.as_str()),
-            ) {
-                source_of.entry(strip(s)).or_insert((
-                    strip(src),
-                    row.get("srcLabel").and_then(|v| v.as_str()).map(strip),
-                ));
-            }
-        }
+        self.graph.sparql_select_union_each(
+            &format!(
+                "SELECT ?s ?src ?srcLabel WHERE {{ ?s <{prov}> ?src . \
+                 OPTIONAL {{ ?src <http://www.w3.org/2000/01/rdf-schema#label> ?srcLabel }} }}"
+            ),
+            |row| {
+                if let (Some(s), Some(src)) = (value(row, "s"), value(row, "src")) {
+                    source_of
+                        .entry(s)
+                        .or_insert_with(|| (src, value(row, "srcLabel")));
+                }
+                Ok(())
+            },
+        )?;
 
         // The claims themselves: assertions about named things, excluding
         // schema triples and the provenance links.
-        let claims = self.rows(&format!(
+        let claims_query = format!(
             "SELECT ?s ?p ?o WHERE {{ ?s ?p ?o . \
              FILTER(isIRI(?s)) \
              FILTER(?p != <{prov}>) \
@@ -151,71 +150,80 @@ impl SupportChecker {
                     || (isIRI(?o) && ?o != <http://www.w3.org/2002/07/owl#Class> \
                         && ?o != <http://www.w3.org/2002/07/owl#ObjectProperty> \
                         && ?o != <http://www.w3.org/2002/07/owl#DatatypeProperty>)) \
-             }} LIMIT 5000"
-        ))?;
+             }}"
+        );
 
-        let labels = self.labels()?;
+        let judged = self.judged_ids()?;
+        // The claims that will be shown, each as (claim_id, s, p, o), with the
+        // source for a task. Sentences are written once the labels of just
+        // these are known.
+        let mut task_claims = Vec::new();
+        let mut unsourced_claims = Vec::new();
+        let mut total = 0usize;
+        let mut unsourced_total = 0usize;
+
+        self.graph.sparql_select_union_each(&claims_query, |row| {
+            let (Some(s), Some(p), Some(o)) = (value(row, "s"), value(row, "p"), value(row, "o"))
+            else {
+                return Ok(());
+            };
+            total += 1;
+            match source_of.get(&s) {
+                None => {
+                    unsourced_total += 1;
+                    if unsourced_claims.len() < limit {
+                        unsourced_claims.push((claim_id(&s, &p, &o), s, p, o));
+                    }
+                }
+                Some(source) => {
+                    if task_claims.len() < limit {
+                        let id = claim_id(&s, &p, &o);
+                        if !judged.contains(&id) {
+                            task_claims.push(((id, s, p, o), source.clone()));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })?;
+
+        let mut shown = std::collections::BTreeSet::new();
+        for (_, s, _, o) in task_claims.iter().map(|(c, _)| c).chain(&unsourced_claims) {
+            shown.insert(s.clone());
+            if o.starts_with("http") {
+                shown.insert(o.clone());
+            }
+        }
+        let labels = self.labels_of(&shown)?;
         let show = |iri: &str| -> String {
             labels.get(iri).cloned().unwrap_or_else(|| local(iri).to_string())
         };
+        let sentence = |s: &str, p: &str, o: &str| -> String {
+            let object_text = if o.starts_with("http") { show(o) } else { o.to_string() };
+            format!("{} {} {}.", show(s), humanise(p), object_text)
+        };
 
-        let judged = self.judged_ids()?;
-        let mut tasks = Vec::new();
-        let mut unsourced = Vec::new();
-        let mut total = 0usize;
-
-        for row in &claims {
-            let (s, p, o) = match (
-                row.get("s").and_then(|v| v.as_str()),
-                row.get("p").and_then(|v| v.as_str()),
-                row.get("o").and_then(|v| v.as_str()),
-            ) {
-                (Some(s), Some(p), Some(o)) => (strip(s), strip(p), strip(o)),
-                _ => continue,
-            };
-            total += 1;
-
-            let claim_id = claim_id(&s, &p, &o);
-            let object_text = if o.starts_with("http") { show(&o) } else { o.clone() };
-            let sentence = format!("{} {} {}.", show(&s), humanise(&p), object_text);
-
-            match source_of.get(&s) {
-                None => {
-                    if unsourced.len() < limit {
-                        unsourced.push(serde_json::json!({
-                            "claim_id": claim_id,
-                            "claim": sentence,
-                        }));
-                    }
-                }
-                Some((src, src_label)) => {
-                    if judged.contains(&claim_id) || tasks.len() >= limit {
-                        continue;
-                    }
-                    tasks.push(SupportTask {
-                        claim_id,
-                        subject: s,
-                        predicate: p,
-                        object: o,
-                        claim: sentence,
-                        source: src.clone(),
-                        source_label: src_label.clone(),
-                    });
-                }
-            }
-        }
-
-        let unsourced_total = total.saturating_sub(
-            claims
-                .iter()
-                .filter(|row| {
-                    row.get("s")
-                        .and_then(|v| v.as_str())
-                        .map(|s| source_of.contains_key(&strip(s)))
-                        .unwrap_or(false)
+        let tasks: Vec<SupportTask> = task_claims
+            .into_iter()
+            .map(|((claim_id, s, p, o), (src, src_label))| SupportTask {
+                claim: sentence(&s, &p, &o),
+                claim_id,
+                subject: s,
+                predicate: p,
+                object: o,
+                source: src,
+                source_label: src_label,
+            })
+            .collect();
+        let unsourced: Vec<serde_json::Value> = unsourced_claims
+            .iter()
+            .map(|(claim_id, s, p, o)| {
+                serde_json::json!({
+                    "claim_id": claim_id,
+                    "claim": sentence(s, p, o),
                 })
-                .count(),
-        );
+            })
+            .collect();
 
         Ok(serde_json::json!({
             "ok": true,
@@ -296,21 +304,41 @@ impl SupportChecker {
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
-    fn labels(&self) -> anyhow::Result<std::collections::HashMap<String, String>> {
-        let rows = self.rows(
-            "SELECT ?s ?l WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?l } LIMIT 20000",
-        )?;
+    /// The first label of each IRI in `wanted`, read from every label in the
+    /// graph. This used to read the first 20,000 labels into a map, so on a
+    /// larger graph a claim could be shown by its local name although it had
+    /// a label; keeping only the labels asked for makes reading all of them
+    /// cheap.
+    fn labels_of(
+        &self,
+        wanted: &std::collections::BTreeSet<String>,
+    ) -> anyhow::Result<std::collections::HashMap<String, String>> {
         let mut out = std::collections::HashMap::new();
-        for row in rows {
-            if let (Some(s), Some(l)) = (
-                row.get("s").and_then(|v| v.as_str()),
-                row.get("l").and_then(|v| v.as_str()),
-            ) {
-                out.entry(strip(s)).or_insert_with(|| strip(l));
-            }
+        if wanted.is_empty() {
+            return Ok(out);
         }
+        self.graph.sparql_select_union_each(
+            "SELECT ?s ?l WHERE { ?s <http://www.w3.org/2000/01/rdf-schema#label> ?l }",
+            |row| {
+                if let Some(s) = value(row, "s")
+                    && wanted.contains(&s)
+                    && let Some(l) = value(row, "l")
+                {
+                    out.entry(s).or_insert(l);
+                }
+                Ok(())
+            },
+        )?;
         Ok(out)
     }
+}
+
+/// One variable of a solution, spelled as the checker has always spelled it:
+/// the term's N-Triples form with its brackets or quotes taken off. Claim ids
+/// are a hash of this spelling and verdicts are stored against them, so it
+/// must not change.
+fn value(row: &oxigraph::sparql::QuerySolution, var: &str) -> Option<String> {
+    row.get(var).map(|term| strip(&term.to_string()))
 }
 
 /// A short, stable id for a triple, so verdicts survive reloads and reorders.
