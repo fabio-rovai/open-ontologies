@@ -1226,4 +1226,12 @@ info: 'OOCert.maxqc3_iff_cell_and_fillers_reflexive' does not depend on any axio
 #guard_msgs in
 #print axioms W3CModel.key_identity
 
+/-- info: 'OOCert.W3C.fp_identity' does not depend on any axioms -/
+#guard_msgs in
+#print axioms W3C.fp_identity
+
+/-- info: 'OOCert.W3C.maxqc3_identity' does not depend on any axioms -/
+#guard_msgs in
+#print axioms W3C.maxqc3_identity
+
 end OOCert
