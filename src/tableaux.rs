@@ -1850,6 +1850,59 @@ impl<'a> Absorber<'a> {
     }
 }
 
+/// The conjuncts of `c`, with nested conjunctions flattened.
+fn conjuncts(c: &Concept) -> Vec<Concept> {
+    let mut out = Vec::new();
+    let mut stack = vec![c.clone()];
+    while let Some(x) = stack.pop() {
+        match x {
+            Concept::And(cs) => stack.extend(cs),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// The most left-hand-side cases one conjunction may be split into by
+/// distributing its unions. Past this the axiom stays whole.
+const MAX_DISTRIBUTED_CASES: usize = 32;
+
+/// Whether the conjunction `c` has a union among its conjuncts and few enough
+/// cases that distributing all of them stays small.
+fn distributable(c: &Concept) -> bool {
+    let mut cases = 1usize;
+    let mut any = false;
+    for part in conjuncts(c) {
+        if let Concept::Or(ds) = &part {
+            if ds.is_empty() {
+                return false;
+            }
+            any = true;
+            cases = cases.saturating_mul(ds.len());
+        }
+    }
+    any && cases <= MAX_DISTRIBUTED_CASES
+}
+
+/// `A ⊓ (B₁ ⊔ … ⊔ Bₙ)` as the cases `A ⊓ B₁`, …, `A ⊓ Bₙ`, splitting on its
+/// first union. `(A ⊓ (B₁ ⊔ B₂)) ⊑ D` holds exactly when `A ⊓ B₁ ⊑ D` and
+/// `A ⊓ B₂ ⊑ D` do, and each case can absorb into a binary rule on its named
+/// conjuncts instead of leaving `¬A ⊔ D ⊔ (¬B₁ ⊓ ¬B₂)` on every `A` node.
+fn distribute_first_union(c: &Concept) -> Vec<Concept> {
+    let parts = conjuncts(c);
+    let Some(at) = parts.iter().position(|p| matches!(p, Concept::Or(ds) if !ds.is_empty())) else {
+        return vec![c.clone()];
+    };
+    let Concept::Or(ds) = &parts[at] else { unreachable!() };
+    ds.iter()
+        .map(|d| {
+            let mut case = parts.clone();
+            case[at] = d.clone();
+            Concept::And(case)
+        })
+        .collect()
+}
+
 /// Whether `c` mentions one of the `atoms`, positively or negated.
 fn concept_mentions_any(c: &Concept, atoms: &HashSet<u32>) -> bool {
     match c {
@@ -2047,6 +2100,15 @@ impl ProcessedTBox {
         // The first is what hqdm.owl needs: `abstract_object ≡ class ⊔
         // relationship` produces a disjunctive left-hand side that kept the
         // whole ontology undecidable within budget.
+        //
+        // The first applies inside a conjunction too, `A ⊓ (C₁ ⊔ C₂) ⊑ D`
+        // into `A ⊓ C₁ ⊑ D` and `A ⊓ C₂ ⊑ D`, while the cases stay few. Left
+        // whole, the axiom absorbs into `A` as `D ⊔ (¬C₁ ⊓ ¬C₂)`, a choice on
+        // every `A` node that tries `D` first. Pizza's `Country ≡
+        // DomainConcept ⊓ {America, England, France, Germany, Italy}` put
+        // that choice on every `DomainConcept` node, each of which first
+        // became a `Country`, then one of the five countries through the
+        // o-rule, and clashed back.
         let mut work: Vec<(Concept, Concept)> = axioms.to_vec();
         let mut absorbed: Vec<(Concept, Concept)> = Vec::new();
         let mut guard = 0usize;
@@ -2065,6 +2127,11 @@ impl ProcessedTBox {
                 (_, Concept::And(parts)) if !parts.is_empty() => {
                     for part in parts {
                         work.push((sub.clone(), part.clone()));
+                    }
+                }
+                (Concept::And(_), _) if distributable(&sub) => {
+                    for case in distribute_first_union(&sub) {
+                        work.push((case, sup.clone()));
                     }
                 }
                 _ => absorbed.push((sub, sup)),

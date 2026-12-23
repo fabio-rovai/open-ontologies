@@ -70,6 +70,23 @@ fn owl_dl_within(body: &str, budget: usize) -> serde_json::Value {
     serde_json::from_str(&out.expect("the run was still going after 60 s")).unwrap()
 }
 
+/// Pizza's whole `owl-dl` run, clocks off, under `budget` steps per tableau.
+fn pizza_within(budget: usize) -> serde_json::Value {
+    let _guard: MutexGuard<'static, ()> = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    open_ontologies::runtime::set_tableaux_test_timeout_ms(0);
+    open_ontologies::runtime::set_classify_timeout_ms(0);
+    open_ontologies::runtime::set_tableaux_max_steps(budget);
+    let store = Arc::new(GraphStore::new());
+    store.load_file("benchmark/reference/pizza-reference.owl").unwrap();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(Reasoner::run(&store, "owl-dl", false).unwrap());
+    });
+    let out = rx.recv_timeout(Duration::from_secs(120));
+    open_ontologies::runtime::set_tableaux_max_steps(0);
+    serde_json::from_str(&out.expect("the run was still going after 120 s")).unwrap()
+}
+
 fn local(s: &str) -> String {
     s.trim_start_matches('<').trim_end_matches('>').trim_start_matches("http://example.org/").to_string()
 }
@@ -314,6 +331,23 @@ fn an_individual_in_a_class_a_nominal_s_bound_empties_is_an_inconsistency() {
         complete(&v);
         assert_eq!(v["consistent"], false, "n = {n}: {v}");
     }
+}
+
+/// Pizza, with its nominals, is decided and complete inside 400 steps a
+/// tableau. Its answers are HermiT's (`pizza_classifies_exactly_as_hermit_does`
+/// in `tests/tableaux_classification_test.rs`). `Country ≡ DomainConcept ⊓
+/// {America, England, France, Germany, Italy}` absorbed its reverse half as a
+/// choice on every `DomainConcept` node, which tried `Country` first, then one
+/// of the five countries through the o-rule, and clashed back. Each test
+/// needed between 3,200 and 6,400 steps, and the debug build ran past the
+/// 10 s phase budget on four threads. With the union split before absorption
+/// the run needs between 150 and 200 steps a tableau and tests 176 pairs
+/// instead of 322.
+#[test]
+fn pizza_is_decided_within_four_hundred_steps_a_tableau() {
+    let v = pizza_within(400);
+    complete(&v);
+    assert!(v["unsatisfiable_classes"].as_array().unwrap().len() == 2, "{}", v["unsatisfiable_classes"]);
 }
 
 /// HermiT: inconsistent. `o` has two different `r`-successors in `C`, each
