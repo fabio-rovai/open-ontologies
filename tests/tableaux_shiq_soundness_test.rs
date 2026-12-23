@@ -13,7 +13,9 @@
 //! that was missing or weaker than the calculus states:
 //!
 //! - the ∀+ rule: `∀r.C` with `Trans(s)` and `s ⊑ r` has to put `∀s.C` on every
-//!   `s`-neighbour, or the constraint stops after one `s` step.
+//!   `s`-neighbour, or the constraint stops after one `s` step;
+//! - the ≤-rule has to look at a bound again whenever the graph changes, not
+//!   only the first time it is checked.
 //!
 //! The pairwise blocking case pins the blocking condition SHIQ needs once inverse
 //! roles and number restrictions occur together. The answer was right before
@@ -274,6 +276,47 @@ fn pairwise_blocking_with_inverse_roles_and_a_functional_bound() {
            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf ex:F ] ; owl:someValuesFrom ex:D ] ,
            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf ex:R ] ; owl:allValuesFrom
              [ a owl:Restriction ; owl:onProperty [ owl:inverseOf ex:F ] ; owl:someValuesFrom ex:D ] ] .
+        "#,
+    );
+}
+
+// ── ≤-rule: a bound is checked again ────────────────────────────────────
+
+/// `r` functional, `X ⊑ ∃r.A ⊓ (∃r.B ⊔ ∃r.D)`, `B` and `D` each disjoint from
+/// `A`. The `≤1 r` bound was checked once, while X had one successor, marked
+/// done, and never looked at again after the disjunction added a second. The
+/// two have to be merged, and the merge clashes. HermiT: X unsatisfiable.
+#[test]
+fn a_max_bound_is_checked_again_after_a_later_successor() {
+    assert_only_x_unsatisfiable(
+        r#"
+        ex:r a owl:ObjectProperty, owl:FunctionalProperty .
+        ex:A a owl:Class . ex:B a owl:Class . ex:D a owl:Class .
+        ex:B owl:disjointWith ex:A . ex:D owl:disjointWith ex:A .
+        ex:X a owl:Class ;
+          rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:A ] ,
+            [ a owl:Class ; owl:unionOf (
+                [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:B ]
+                [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:D ] ) ] .
+        "#,
+    );
+}
+
+/// Control: the same with `≤2 r` instead of functionality. HermiT: all
+/// satisfiable.
+#[test]
+fn control_a_later_successor_within_the_bound_is_kept() {
+    assert_all_satisfiable(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:A a owl:Class . ex:B a owl:Class . ex:D a owl:Class .
+        ex:B owl:disjointWith ex:A . ex:D owl:disjointWith ex:A .
+        ex:X a owl:Class ;
+          rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:A ] ,
+            [ a owl:Restriction ; owl:onProperty ex:r ; owl:maxCardinality "2"^^xsd:nonNegativeInteger ] ,
+            [ a owl:Class ; owl:unionOf (
+                [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:B ]
+                [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom ex:D ] ) ] .
         "#,
     );
 }

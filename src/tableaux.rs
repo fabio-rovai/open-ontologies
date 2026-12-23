@@ -2802,7 +2802,15 @@ impl Tableau {
         }
 
         // ── ≤-rule (MaxCard) with node merging ──────────────────────────
-        // Check for MaxCard violations and merge nodes
+        // Check for MaxCard violations and merge nodes.
+        //
+        // Every bound is checked on every pass, and none is ever marked
+        // processed. A bound that holds now can be broken later in the same
+        // branch: a ⊔ choice can add an existential that creates another
+        // successor, or put the filler on a successor that lacked it. The rule
+        // used to mark a bound processed the first time it held, so `≤1 r`
+        // checked while a node had one `r`-successor was never checked again,
+        // and the branch was returned as a model with two.
         let mut node_ids: Vec<u32> = self.nodes.keys().copied().collect();
         // Sorted: HashMap iteration order is seeded per process, so an unsorted
         // traversal makes expansion order (and therefore which checks finish
@@ -2817,7 +2825,6 @@ impl Tableau {
             let mut max_labels: Vec<(u32, u32, Concept)> = self.nodes[&nid]
                 .labels
                 .iter()
-                .filter(|l| !self.nodes[&nid].processed.contains(l))
                 .filter_map(|l| match l {
                     Concept::MaxCard(r, n, f) => Some((*r, *n, *f.clone())),
                     _ => None,
@@ -2958,14 +2965,6 @@ impl Tableau {
                     }
                     self.fail_dep = failed;
                     return false; // All merges lead to clash
-                } else {
-                    // No violation, mark as processed
-                    let mc_label = Concept::MaxCard(role, n, Box::new(filler));
-                    self.nodes
-                        .get_mut(&nid)
-                        .unwrap()
-                        .processed
-                        .insert(mc_label);
                 }
             }
         }
