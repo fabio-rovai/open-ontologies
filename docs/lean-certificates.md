@@ -616,9 +616,10 @@ rule-based route has nothing to fire on. That is a boundary of forward chaining,
 producer.
 
 The SHIQ tableau (`--profile owl-dl`, `src/tableaux.rs`) does see it, and reports
-`unsatisfiable_classes`. **Its answer carries no certificate**, which its own report already states
-(`"not_covered": "unsatisfiability and inconsistency carry no certificate"`). No refutation is
-emitted from it, and the obstruction is precise rather than a matter of effort:
+`unsatisfiable_classes`. **What the command returns carries no certificate**, which its own report
+already states (`"not_covered": "unsatisfiability and inconsistency carry no certificate"`). No
+`oo-refute/1` refutation is emitted from it, and the obstruction is precise rather than a matter of
+effort:
 
 - `oo-refute/1` can express the twelve contradiction shapes `OOCert.RefuteConditions` carries, and
   the producer reaches ten of them. Each shape's premises must be asserted or concluded by a step of
@@ -638,10 +639,18 @@ emitted from it, and the obstruction is precise rather than a matter of effort:
 `tests/lean_refutation_producer_test.rs::the_tbox_only_case_is_invisible_here_and_the_tableau_sees_it`
 computes this boundary on one ontology rather than asserting it here.
 
+There is a second route for the no answer. A small separate search (`src/dl_refute.rs`, called by
+`DlReasoner::certify_class_unsatisfiable` and `certify_tbox_inconsistent`) writes a closed tableau,
+and a Lean checker (`lake exe oo-dlrefute`, theorem `Dl.unsatisfiable_of_check`) reads it. It is
+weaker than the main tableau and has no rules for transitive, symmetric, inverse or
+inverse-functional roles. No command calls it yet, only the tests
+(`tests/dl_refutation_certificate_test.rs`).
+
 `onto_defects` asks a different question again, and the three do not substitute for one another.
 It checks the ontology against ITSELF with no data present, so `disjoint_with_ancestor` and
 `inherited_disjoint` catch the schema that will contradict itself the moment an instance arrives.
-This layer needs the instance to be there. The tableau needs neither and certifies nothing.
+This layer needs the instance to be there. The tableau needs neither, and what its command
+returns for a no answer is not certified.
 
 ## User-written rules
 

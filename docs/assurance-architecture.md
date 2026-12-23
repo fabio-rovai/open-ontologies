@@ -101,7 +101,9 @@ description of the current state. What exists today:
 - Kani, on four pure functions. Kept out of `make check` because it pulls its own toolchain.
 - The Lean certificate checker, in core Lean with the axiom footprint pinned.
 - Isabelle/HOL, as an independent second formalisation written from the W3C specifications.
-- No extracted core crate, and no Aeneas.
+- Since then, the pure core of the certificate boundary is in its own Rust file
+  (`src/boundary_core.rs`), and Aeneas has turned it into Lean (`aeneas/lean/`), where theorems are
+  proved about it. `docs/trusted-computing-base.md` explains what that does and does not cover.
 
 `docs/trusted-computing-base.md` is the authority on what is trusted at any given time, and this
 document defers to it wherever the two disagree.
