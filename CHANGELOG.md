@@ -169,6 +169,11 @@ All notable changes to Open Ontologies are documented here.
   saved.** The failed save was only logged, so the undone edit came back at
   the next start. Undo now shows a message, restores the version it was
   undoing and keeps it on the stack (#536).
+- **YAML ingest writes a list or a nested object as JSON text.** The value
+  went into the graph as Rust debug output, so `tags: [a, b]` became
+  `Sequence [String("a"), String("b")]`. It is now `["a","b"]`, the text the
+  same data gives from a JSON file. A column whose name is a number, such as
+  `2024`, was read as `Number(2024)` and could not be mapped by its name.
 - **Studio no longer offers Undo straight after start-up (#537).** The Undo
   button is not available until you edit something. Each time you start
   Studio, it saves one snapshot of the project instead of two.
