@@ -1360,11 +1360,17 @@ impl OpenOntologiesServer {
         }
     }
 
-    #[tool(name = "onto_support_verdict", description = "Record whether a cited source supports a claim: supported, refuted, or unrelated. Verdicts persist, so onto_support_check skips what has already been judged and onto_support_report can summarise.")]
+    #[tool(name = "onto_support_verdict", description = "Record whether a cited source supports a claim: supported, refuted, or unrelated. Pass judge (who decided: a person or a model id) and source_sha256 (the SHA-256 of the copy of the source that was read) so the verdict can be traced; the engine reads no source, so it records the hash as given. Verdicts persist, so onto_support_check skips what has already been judged and onto_support_report can summarise, counting the verdicts with no judge or no source hash.")]
     async fn onto_support_verdict(&self, Parameters(input): Parameters<OntoSupportVerdictInput>) -> String {
         use crate::support::SupportChecker;
         let checker = SupportChecker::new(self.graph.clone(), self.db.clone());
-        match checker.record_verdict(&input.claim_id, &input.verdict, input.note.as_deref()) {
+        match checker.record_judged_verdict(
+            &input.claim_id,
+            &input.verdict,
+            input.note.as_deref(),
+            input.judge.as_deref(),
+            input.source_sha256.as_deref(),
+        ) {
             Ok(json) => json,
             Err(e) => Self::err_json(e),
         }

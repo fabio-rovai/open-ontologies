@@ -1673,6 +1673,12 @@ pub struct OntoSupportVerdictInput {
     pub verdict: String,
     /// Optional note: which passage decided it
     pub note: Option<String>,
+    /// Optional: who judged, a person's name or a model id (#568)
+    pub judge: Option<String>,
+    /// Optional: the SHA-256 of the copy of the source that was read, 64
+    /// hexadecimal characters. The engine reads no source, so it records the
+    /// hash as given (#568)
+    pub source_sha256: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
