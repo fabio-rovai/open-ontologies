@@ -23,7 +23,31 @@
 //! subClassOf axiom, a new restriction) change what the whole store entails
 //! and are not incremental in this sense: `applies_to` reports that case
 //! rather than pretending, and the caller runs a full pass.
+//!
+//! # Anonymous inverse properties (#559, decision 0022)
+//!
+//! A blank node on either side of an asserted `owl:inverseOf` triple is an
+//! inverse property expression, and `onto_reason` names it for the run with
+//! [`AnonymousInverses`]. This path names it with the same function over the
+//! same triples (a tracked run reads them all; an untracked one looks up the
+//! ones that decide the names, [`AnonymousInverses::of_store`]), so both
+//! paths give one node one name. A conclusion whose predicate is a name, such
+//! as `:a <name> :b`, is a premise for the rest of this run and is never
+//! written; everything written, and every rule instance recorded as support,
+//! is spelled with the store's blank node.
+//!
+//! That is complete for every rule here but one, and the reason is the stored
+//! closure. A rule with one instance premise (`rdfs7`, `rdfs2`, `rdfs3`,
+//! `prp-symp`, `prp-inv1`, `prp-inv2`, `rdfs9`) fires from the delta forward,
+//! so a step through a name only ever needs a premise this run derived. The
+//! one join, `prp-trp`, also needs OLD edges of its property from the store,
+//! and the store holds no edge whose predicate is a name. A store that declares
+//! a named node transitive is therefore refused with the reason, and so is any
+//! store with a property chain, as before. Every other join the full reasoner
+//! evaluates through a name (`prp-spo2`, the equality rules) is one this path
+//! already hands to `onto_reason`.
 
+use crate::anonymous_inverse::AnonymousInverses;
 use crate::graph::GraphStore;
 use oxigraph::io::{RdfFormat, RdfParser};
 use std::collections::{HashMap, HashSet};
@@ -81,7 +105,18 @@ const QUALIFIED_MAX_IS_NOT_INCREMENTAL: &str =
      (cls-maxqc3, at owl-rl-ext), which this incremental path does not evaluate, so the \
      closure must be recomputed with onto_reason";
 const OWL_INVERSE_FUNCTIONAL: &str = "<http://www.w3.org/2002/07/owl#InverseFunctionalProperty>";
-const OWL_INVERSE: &str = "<http://www.w3.org/2002/07/owl#inverseOf>";
+const OWL_INVERSE: &str = crate::anonymous_inverse::OWL_INVERSE_OF;
+
+/// Why a transitive anonymous inverse is not incremental here (#559). Its old
+/// edges are conclusions with a name for a predicate, which `onto_reason`
+/// never writes (decision 0022), so `prp-trp` has nothing in the store to join
+/// a new edge with.
+const TRANSITIVE_INVERSE_IS_NOT_INCREMENTAL: &str =
+    "an anonymous inverse property declared owl:TransitiveProperty \
+     (TransitiveObjectProperty(ObjectInverseOf(...))) joins a new edge with its old ones \
+     (prp-trp). Those old edges have the inverse property expression as their predicate, which \
+     has no RDF spelling, so the store does not hold them (decision 0022) and this incremental \
+     path cannot join with them. The closure must be recomputed with onto_reason";
 
 /// Classes whose assertion `p rdf:type <class>` gives an EXISTING property a new
 /// characteristic, changing what the store already entails over that property's
@@ -193,7 +228,15 @@ impl Schema {
     /// delta actually implies. Schema axioms are a few thousand triples at
     /// most, so they are fetched directly and everything else is joined on
     /// demand.
-    fn read(graph: &Arc<GraphStore>, track_derivations: bool) -> anyhow::Result<Self> {
+    ///
+    /// Every term in the indexes is read through `inverses`, so a named node is
+    /// its name in them. The schema store kept for support stays in the
+    /// store's spelling: the full reasoner it is handed to names it itself.
+    fn read(
+        graph: &Arc<GraphStore>,
+        track_derivations: bool,
+        inverses: &AnonymousInverses,
+    ) -> anyhow::Result<Self> {
         // Any scan that returns exactly SCAN_LIMIT rows may have been cut. Record
         // it so the caller can report an incomplete closure instead of a wrong one
         // presented as complete.
@@ -231,7 +274,10 @@ impl Schema {
                         .map(|(s, o)| (s.clone(), pred.to_string(), o.clone())),
                 );
             }
-            Ok(rows)
+            Ok(rows
+                .into_iter()
+                .map(|(s, o)| (inverses.name(&s).to_string(), inverses.name(&o).to_string()))
+                .collect())
         };
         let typed = |cls: &str| -> anyhow::Result<HashSet<String>> {
             let q = format!("SELECT ?s WHERE {{ ?s {RDF_TYPE} {cls} }} LIMIT {SCAN_LIMIT}");
@@ -256,7 +302,10 @@ impl Schema {
                         .map(|s| (s.clone(), RDF_TYPE.to_string(), cls.to_string())),
                 );
             }
-            Ok(rows)
+            Ok(rows
+                .into_iter()
+                .map(|s| inverses.name(&s).to_string())
+                .collect())
         };
 
         let mut sub_class: HashMap<String, HashSet<String>> = HashMap::new();
@@ -518,7 +567,34 @@ impl IncrementalReasoner {
         } else {
             None
         };
-        let schema = Schema::read(graph, track_derivations)?;
+        // #559, decision 0022. Which blank nodes are anonymous inverses, and
+        // their names, are what `onto_reason` gives over the triples it reads,
+        // so one node has one name on both paths. A tracked run has those
+        // triples in hand; an untracked one looks up the few that decide it.
+        // The ASK keeps even that off a store that holds no such node.
+        let anonymous_inverse_in_store = graph
+            .sparql_select_union(&format!(
+                "ASK {{ ?s {OWL_INVERSE} ?o FILTER(isBlank(?s) || isBlank(?o)) }}"
+            ))?
+            .contains("true");
+        let inverses = match &asserted {
+            _ if !anonymous_inverse_in_store => AnonymousInverses::default(),
+            Some(triples) => AnonymousInverses::of(triples),
+            None => AnonymousInverses::of_store(graph)?,
+        };
+        let schema = Schema::read(graph, track_derivations, &inverses)?;
+        if let Some(p) = schema.transitive.iter().find(|p| inverses.is_name(p)) {
+            return Ok(serde_json::json!({
+                "ok": false,
+                "incremental": false,
+                "reason": format!(
+                    "the store declares {} transitive: {TRANSITIVE_INVERSE_IS_NOT_INCREMENTAL}",
+                    inverses.unname(p)
+                ),
+            })
+            .to_string());
+        }
+        let delta_named = inverses.name_all(delta.to_vec());
 
         // Targeted join: the objects an edge leads on to, and the subjects
         // that lead into it. Only asked for transitive properties, and only
@@ -530,24 +606,31 @@ impl IncrementalReasoner {
                           local: &TransitiveEdges|
          -> anyhow::Result<HashSet<String>> {
             let q = if forward {
-                format!("SELECT ?x WHERE {{ {term} {pred} ?x }} LIMIT 10000")
+                format!("SELECT ?x WHERE {{ ?term {pred} ?x }} LIMIT 10000")
             } else {
-                format!("SELECT ?x WHERE {{ ?x {pred} {term} }} LIMIT 10000")
+                format!("SELECT ?x WHERE {{ ?x {pred} ?term }} LIMIT 10000")
             };
+            // The term is BOUND to the query, not written into it: written in,
+            // a blank node is a SPARQL variable and matches every edge of the
+            // property. It is asked in the store's spelling, because the store
+            // holds the blank node and not the name this run gave it (#559).
+            let stored = inverses.unname(term);
+            let bound: oxigraph::model::Term = stored.parse().map_err(|e| {
+                anyhow::anyhow!("incremental neighbour term {stored} does not read as RDF: {e}")
+            })?;
             // The neighbours of a delta term are instance edges that may live in any
             // named graph, so this store-question reads the union too.
-            let raw = graph.sparql_select_union(&q)?;
-            let value: serde_json::Value = serde_json::from_str(&raw)?;
-            let rows = value["results"].as_array().ok_or_else(|| {
-                anyhow::anyhow!("incremental neighbour query returned no solution rows")
-            })?;
+            let rows = graph
+                .sparql_select_union_prebound(&q, "term", &[bound])?
+                .pop()
+                .unwrap_or_default();
             if rows.len() >= 10000 {
                 neighbours_truncated.set(true);
             }
             let mut found = rows
                 .iter()
                 .map(|row| {
-                    row["x"].as_str().map(str::to_owned).ok_or_else(|| {
+                    row.get("x").map(|x| inverses.name(x).to_owned()).ok_or_else(|| {
                         anyhow::anyhow!("incremental neighbour query returned an unbound term")
                     })
                 })
@@ -559,13 +642,19 @@ impl IncrementalReasoner {
         };
 
         let mut local_edges = TransitiveEdges::default();
-        for triple in delta {
+        for triple in &delta_named {
             if schema.transitive.contains(&triple.1) {
                 local_edges.insert(triple);
             }
         }
         let mut derived: HashSet<Triple> = HashSet::new();
-        let mut frontier: Vec<Triple> = delta.to_vec();
+        // Conclusions no RDF serialiser can write: a non-IRI predicate (a blank
+        // node used as a property that the run did not name) or a literal
+        // subject. Neither materialised nor recorded nor used as a premise, as
+        // in `onto_reason`, and counted in the report.
+        let mut refused: HashSet<Triple> = HashSet::new();
+        let mut skipped_examples: Vec<String> = Vec::new();
+        let mut frontier: Vec<Triple> = delta_named.clone();
         let mut rounds = 0usize;
         let mut instances = schema
             .derivations
@@ -584,11 +673,22 @@ impl IncrementalReasoner {
                                 rule: &'static str,
                                 premises: Vec<Triple>,
                                 next: &mut Vec<Triple>| {
+                    if !t.1.starts_with('<') || t.0.starts_with('"') {
+                        if refused.insert(t.clone()) && skipped_examples.len() < 3 {
+                            let (s, p, o) = inverses.unname_triple(&t);
+                            skipped_examples.push(format!("{s} {p} {o} (by {rule})"));
+                        }
+                        return;
+                    }
                     if track_derivations {
+                        // In the store's spelling, as `onto_reason` records
+                        // support: the ledger matches premises against stored
+                        // triples, and a step through a name reads `:a _:x :b`
+                        // there, recorded as support and never written.
                         instances.push(crate::reason::RuleInstance {
                             rule,
-                            conclusion: t.clone(),
-                            premises,
+                            conclusion: inverses.unname_triple(&t),
+                            premises: premises.iter().map(|p| inverses.unname_triple(p)).collect(),
                         });
                     }
                     if derived.insert(t.clone()) {
@@ -682,9 +782,13 @@ impl IncrementalReasoner {
                             );
                         }
                         for inv in schema.inverses.get(p).into_iter().flatten() {
+                            // The schema closure is in the store's spelling.
                             let forward = schema.derivations.as_ref().is_some_and(|d| {
-                                d.closure
-                                    .contains(&(p.clone(), OWL_INVERSE.into(), inv.clone()))
+                                d.closure.contains(&(
+                                    inverses.unname(p).to_string(),
+                                    OWL_INVERSE.into(),
+                                    inverses.unname(inv).to_string(),
+                                ))
                             });
                             let (rule, axiom) = if forward {
                                 ("prp-inv1", (p.clone(), OWL_INVERSE.into(), inv.clone()))
@@ -759,13 +863,25 @@ impl IncrementalReasoner {
             frontier = next;
         }
 
+        // What reaches the store: in its spelling, and without the steps whose
+        // predicate is a name, which have no RDF spelling once the blank node
+        // is back in place.
+        let with_one_as_predicate = derived.iter().filter(|t| inverses.is_name(&t.1)).count();
+        let written: Vec<Triple> = derived
+            .iter()
+            .filter(|t| !inverses.is_name(&t.1))
+            .map(|t| inverses.unname_triple(t))
+            .collect();
+
         let durable = if let Some(asserted) = asserted {
             let mut closure: HashSet<_> = asserted.iter().cloned().collect();
             anyhow::ensure!(
                 delta.iter().all(|t| closure.contains(t)),
                 "incremental materialisation requires delta facts to be loaded as assertions first"
             );
-            closure.extend(derived.iter().cloned());
+            // In the store's spelling, the steps through a name included:
+            // `Ledger::record` keeps them as support and writes none of them.
+            closure.extend(derived.iter().map(|t| inverses.unname_triple(t)));
             closure.extend(
                 schema
                     .derivations
@@ -785,7 +901,7 @@ impl IncrementalReasoner {
                 fixpoint_reached: false,
                 iterations: rounds,
                 clashes: Vec::new(),
-                refused_unserialisable: 0,
+                refused_unserialisable: refused.len(),
             };
             Some(graph.commit_reasoning(
                 &dag,
@@ -796,14 +912,14 @@ impl IncrementalReasoner {
         } else {
             if materialize {
                 graph.commit_materialization(
-                    &derived.iter().cloned().collect::<Vec<_>>(),
+                    &written,
                     crate::reason::InferenceTarget::DefaultGraph,
                 )?;
             }
             None
         };
 
-        let sample: Vec<String> = derived
+        let sample: Vec<String> = written
             .iter()
             .take(10)
             .map(|(s, p, o)| format!("{s} {p} {o}"))
@@ -815,10 +931,37 @@ impl IncrementalReasoner {
             "delta_triples": delta.len(),
             "inferred_count": derived.len(),
             "rounds": rounds,
-            "materialized": materialize && !derived.is_empty(),
+            "materialized": materialize && !written.is_empty(),
             "sample_inferences": sample,
             "complete": !schema.truncated && !neighbours_truncated.get() && frontier.is_empty(),
         });
+        if !refused.is_empty() {
+            out["skipped_unserialisable"] = serde_json::json!(refused.len());
+            out["skipped_examples"] = serde_json::json!(skipped_examples);
+            out["skipped_reason"] = serde_json::json!(
+                "the rule concluded a triple no RDF serialiser can write (a literal in subject \
+                 position, or a non-IRI in predicate position). Such conclusions are neither \
+                 materialised nor recorded as support nor used as premises, as in onto_reason"
+            );
+        }
+        if !inverses.is_empty() || !inverses.left_blank_because_the_iri_is_in_use().is_empty() {
+            out["anonymous_inverse_properties"] = serde_json::json!({
+                "named": inverses.named(),
+                "prefix": crate::anonymous_inverse::INVERSE_SKOLEM_PREFIX,
+                "left_blank_because_the_iri_is_in_use":
+                    inverses.left_blank_because_the_iri_is_in_use().len(),
+                "conclusions_with_one_as_predicate": with_one_as_predicate,
+                "means": "a blank node on either side of an asserted owl:inverseOf triple is an \
+                          inverse property expression, named for this run as onto_reason names \
+                          it. A conclusion whose predicate is a name is a premise for the rest \
+                          of the run and is never written; everything written, and every step \
+                          recorded as support, is spelled with the store's blank node. A store \
+                          that declares a named node transitive is refused, because the store \
+                          does not hold the old edges that join would need. A node whose IRI \
+                          the store already uses keeps its blank node and its rules do not \
+                          fire. Decision 0022, issues #528 and #559",
+            });
+        }
         if let Some(durable) = durable {
             out["truth_maintenance"] = durable;
         }

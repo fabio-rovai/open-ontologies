@@ -135,6 +135,26 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **`onto_reason_incremental` now concludes through an anonymous inverse
+  property (#559).** `onto_reason_incremental` now handles anonymous inverse
+  properties by giving the blank nodes the same names as `onto_reason` (decision
+  0022). This eliminates the error "The predicate of a triple must be an IRI"
+  and allows the store to retain the blank node. A conclusion with one of these
+  names as its predicate is used in the run and not written, and the run reports
+  it in a new field, `anonymous_inverse_properties`. A store that declares an
+  anonymous inverse `owl:TransitiveProperty` is now refused. The reason it gives
+  says to run `onto_reason`. The incremental reasoner can't do that join because
+  the old edges it needs are not in the store. The incremental reasoner now
+  counts the conclusions it cannot write in any RDF format, in
+  `skipped_unserialisable`, and shows up to three of them in `skipped_examples`.
+  `sample_inferences` and `materialized` now reflect only the triples it
+  actually wrote.
+- **The incremental transitive join on a blank individual joins only that
+  individual's edges.** The incremental reasoner was putting the joined term
+  directly in the query text. The issue was that a blank node in a query is
+  considered a variable, which in turn would match all the edges of the property
+  and conclude triples that do not follow. Now the term is passed as a value in
+  the query, which gives the correct conclusions.
 - **The `owl-rl` and `owl-rl-ext` profiles now conclude through an anonymous
   inverse property (#528).** An anonymous inverse is a blank node written with
   `owl:inverseOf`. In the run, each such blank node is assigned a reserved IRI,

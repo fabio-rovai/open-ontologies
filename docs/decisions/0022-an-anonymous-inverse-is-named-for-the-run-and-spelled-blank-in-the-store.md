@@ -3,8 +3,10 @@
 - **Status**: implemented · `src/anonymous_inverse.rs`, `src/reason.rs` (`run_in_scope`,
   `asserted_digest`, `certificate_binds_to_store`), `src/truth_maintenance.rs` (`Ledger::record`,
   `Ledger::export_certificate`), `src/projection_entailment.rs` (`CertificateIndex`),
-  `src/pack.rs`, `src/dlp.rs` · `tests/anonymous_inverse_test.rs`, `tests/dlp_boundary_test.rs`,
-  `tests/reason_unwritable_predicate_test.rs` · issues #512, #528
+  `src/pack.rs`, `src/dlp.rs`, `src/reason_incremental.rs`, `src/graph.rs`
+  (`triples_outside_matching`) · `tests/anonymous_inverse_test.rs`,
+  `tests/dlp_boundary_test.rs`, `tests/reason_unwritable_predicate_test.rs`,
+  `tests/incremental_anonymous_inverse_test.rs` · issues #512, #528, #559
 - **Written**: 2026-12-23
 - **Related**: decision 0001 (an inference is not an assertion), decision 0002 (an inference
   carries a certificate), the skolemised reading of blank nodes in `lean/OOCert/Triple.lean`,
@@ -162,8 +164,43 @@ with a name as their predicate, which are never written. A run says how many und
 `anonymous_inverse_properties`, so `inferred_count` can be larger than the number of triples
 written.
 
-The certificate gains one file, `skolem.tsv`, and a pack carries it. The incremental reasoner does
-not name anonymous inverses.
+The certificate gains one file, `skolem.tsv`, and a pack carries it.
+
+## The incremental path
+
+Since issue #559 the incremental reasoner, `onto_reason_incremental`, names the same blank nodes
+as `onto_reason`, with the same function, `AnonymousInverses::of`. One node has one name on both
+paths. A conclusion whose predicate is a name is a premise for the rest of the run and is not
+written to the store.
+
+When support is not recorded, the path is able to find the names without reading the whole store
+(`AnonymousInverses::of_store`). It asks for the `owl:inverseOf` triples and for any triple that
+already uses one of the names. A test checks this on ten different stores, and the names are the
+same as if it read every triple.
+
+We timed it. The store is 2 million triples, with one anonymous inverse, in a release build.
+Reading every triple took 1.35 seconds. The lookup brings a run down to less than a millisecond. A
+full `onto_reason` run on the same store takes 3.8 seconds.
+
+Support is recorded in the store's spelling, with the blank node, as `onto_reason` records it. So
+withdrawing `:b :r :a` with the `removed` argument also withdraws `:a :t :b`, which followed from
+it through the inverse.
+
+The incremental path joins new triples with the closure in the store. The store never holds a
+step whose predicate is a name. That doesn't matter for most of the rules here. Every rule except
+`prp-trp` has one instance premise, so it only needs the steps from the same run.
+
+`prp-trp` joins a new edge with the old edges of the same property. If a named node is declared
+transitive, the old edges are not in the store. The path refuses the store and says to run
+`onto_reason`. It already refused any store with a property chain or an identity.
+
+The transitive join used to write the term into the query text. A blank node written into a
+SPARQL query is a variable, so a blank node joined with every edge of the property. The term is
+now bound to the query as the node it is. This was wrong before #559.
+
+A test compares each incremental run with a full `onto_reason` run over the same final store. It
+covers eight different ontologies with an anonymous inverse and two deltas for each. It runs with
+and without recorded support, and fails on any difference.
 
 ## What this does not claim
 

@@ -2112,15 +2112,7 @@ impl GraphStore {
         let mut read: BTreeSet<String> = BTreeSet::new();
         for quad in txn.iter() {
             let quad = quad?;
-            if tms::is_internal(&quad) || ledger.as_ref().is_some_and(|l| l.derived_only(&quad)) { continue; }
-            let name = match &quad.graph_name {
-                GraphName::DefaultGraph => "<default>".to_string(),
-                GraphName::NamedNode(n) => n.as_str().to_string(),
-                GraphName::BlankNode(b) => format!("_:{}", b.as_str()),
-            };
-            if excluded.iter().any(|e| *e == name) {
-                continue;
-            }
+            let Some(name) = Self::read_outside(&quad, ledger.as_ref(), excluded) else { continue };
             read.insert(name);
             triples.push((
                 quad.subject.to_string(),
@@ -2129,6 +2121,83 @@ impl GraphStore {
             ));
         }
             Ok((triples, read.into_iter().collect()))
+        })
+    }
+
+    /// Whether [`triples_outside`](Self::triples_outside) reads `quad`, and if
+    /// so the name of its graph. One function for both readers below, so the
+    /// index lookup cannot come to disagree with the scan about what is read.
+    fn read_outside(quad: &Quad, ledger: Option<&Ledger>, excluded: &[&str]) -> Option<String> {
+        if tms::is_internal(quad) || ledger.is_some_and(|l| l.derived_only(quad)) {
+            return None;
+        }
+        let name = match &quad.graph_name {
+            GraphName::DefaultGraph => "<default>".to_string(),
+            GraphName::NamedNode(n) => n.as_str().to_string(),
+            GraphName::BlankNode(b) => format!("_:{}", b.as_str()),
+        };
+        (!excluded.iter().any(|e| *e == name)).then_some(name)
+    }
+
+    /// The triples [`triples_outside`](Self::triples_outside) reads for
+    /// `excluded` that match one of `patterns`, found through the store's
+    /// indexes instead of a scan of every quad (#559).
+    ///
+    /// For a caller that needs a few of the triples a reasoning run reads and
+    /// must agree with that run about which ones are there: the incremental
+    /// reasoner asks which blank nodes `onto_reason` would name without
+    /// reading the whole store. Each pattern is subject, predicate and object
+    /// in N-Triples spelling, `None` matching anything; a subject or predicate
+    /// that cannot stand in that position matches nothing.
+    pub fn triples_outside_matching(
+        &self,
+        excluded: &[&str],
+        patterns: &[(Option<&str>, Option<&str>, Option<&str>)],
+    ) -> anyhow::Result<Vec<(String, String, String)>> {
+        let term = |s: &str| -> anyhow::Result<Term> {
+            s.parse::<Term>()
+                .map_err(|e| anyhow::anyhow!("{s} is not an N-Triples term: {e}"))
+        };
+        self.read_one_state(|txn| {
+            let ledger_node = NamedNode::new(tms::LEDGER_GRAPH)?;
+            let ledger = txn
+                .quads_for_pattern(None, None, None, Some(ledger_node.as_ref().into()))
+                .collect::<Result<Vec<_>, _>>()?;
+            let ledger = tms::storage::decode(ledger)?;
+            let mut seen: std::collections::HashSet<Quad> = std::collections::HashSet::new();
+            let mut triples = Vec::new();
+            for (s, p, o) in patterns {
+                let subject: Option<NamedOrBlankNode> = match s.map(term).transpose()? {
+                    None => None,
+                    Some(Term::NamedNode(n)) => Some(n.into()),
+                    Some(Term::BlankNode(b)) => Some(b.into()),
+                    Some(_) => continue,
+                };
+                let predicate: Option<NamedNode> = match p.map(term).transpose()? {
+                    None => None,
+                    Some(Term::NamedNode(n)) => Some(n),
+                    Some(_) => continue,
+                };
+                let object = o.map(term).transpose()?;
+                for quad in txn.quads_for_pattern(
+                    subject.as_ref().map(|s| s.as_ref()),
+                    predicate.as_ref().map(|p| p.as_ref()),
+                    object.as_ref().map(|o| o.as_ref()),
+                    None,
+                ) {
+                    let quad = quad?;
+                    if Self::read_outside(&quad, ledger.as_ref(), excluded).is_some()
+                        && seen.insert(quad.clone())
+                    {
+                        triples.push((
+                            quad.subject.to_string(),
+                            quad.predicate.to_string(),
+                            quad.object.to_string(),
+                        ));
+                    }
+                }
+            }
+            Ok(triples)
         })
     }
 
