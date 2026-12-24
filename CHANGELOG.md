@@ -363,6 +363,12 @@ All notable changes to Open Ontologies are documented here.
   one store were merged into one class with shared properties. `고객.csv` with
   a column `이름` now gives `:고객` and `:이름`, and `straße` is no longer cut
   to `straE`. A sheet with such names gets new IRIs when it is induced again.
+- **A failed tool call now carries `isError: true`.** Every tool returns a string,
+  and the MCP library marks any string as a success, so a client was told the
+  call worked while the text said `{"error": ...}`. The server now sets the flag
+  on any result whose top-level `error` is a string. The text is unchanged, and
+  a check that ran and found problems is still a success. Clients that branch on
+  `isError` will start to take that branch.
 
 ## [2.2.0] - 2026-12-20
 
