@@ -135,6 +135,13 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **`onto_reason_incremental` concludes from a new edge whose object is a blank
+  node (#562).** In the past, if the object of a new edge was a blank node, the
+  incremental reasoner would skip three rules (range, symmetric, inverse:
+  `rdfs3`, `prp-symp`, `prp-inv1` and `prp-inv2`) and still report the result as
+  complete. In this fix, the incremental reasoner now skips only the literal
+  object (which cannot be the subject) and gets the same conclusions as the full
+  reasoner.
 - **`onto_reason_incremental` now concludes through an anonymous inverse
   property (#559).** `onto_reason_incremental` now handles anonymous inverse
   properties by giving the blank nodes the same names as `onto_reason` (decision
