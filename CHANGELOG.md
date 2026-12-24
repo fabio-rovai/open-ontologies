@@ -47,6 +47,11 @@ All notable changes to Open Ontologies are documented here.
   so the search does not try the same merge again in another order. A test
   with a functional role and seven successors used to run out of its budget.
   It now completes in 0.04 seconds.
+- **A union inside a conjunction is split before absorption.** A union inside
+  a conjunction on the left of an axiom is now split into separate axioms, one
+  per case, up to 32 cases. The change does not affect the meaning of the
+  ontology. Without this change, reading the nominals in Pizza made its
+  classification about ten times slower.
 - **The tableau reads the top and bottom properties.** The tableau now reads
   `owl:topObjectProperty` as the universal role, and `owl:bottomObjectProperty`
   and `owl:bottomDataProperty` as relating nothing. An individual typed
@@ -130,6 +135,17 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **Realization no longer takes a punned individual for the class of the same
+  name.** One IRI can name both a class and an individual. In the owl-dl
+  profile, realization treated the two as the same thing, and therefore an
+  individual could be given a type that does not follow from the ontology. No
+  longer is this the case.
+- **A punned individual keeps its own types.** A subject typed owl:Class was
+  never read as an individual, even when it was also declared
+  owl:NamedIndividual, so its own type assertions were dropped. An
+  inconsistent ontology could then come back consistent. A subject declared
+  owl:NamedIndividual is now read as an individual even when it also names a
+  class.
 - **The DL differential files an answer withheld outside OWL 2 DL as
   OUTSIDE_DL.** `tools/dl_differential.py` compares the `owl-dl` tableau with
   HermiT. In the past, when the engine would not give an answer because the
