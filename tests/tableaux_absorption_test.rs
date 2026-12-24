@@ -173,3 +173,43 @@ fn an_absorbed_existential_reaches_a_predecessor_through_a_sub_role() {
         .collect();
     assert!(unsat.contains(&"<http://example.org/VegPizza>"), "{v}");
 }
+
+/// `Country ≡ DomainConcept ⊓ {x, y}`, Pizza's shape. HermiT: consistent,
+/// `Country ⊑ DomainConcept`, `Food ⊑ DomainConcept`, `Pizza ⊑ Food`,
+/// `Pizza ⊑ DomainConcept`, `Topping ⊑ Food`, `Topping ⊑ DomainConcept`, and
+/// nothing else. The reverse half, `DomainConcept ⊓ ({x} ⊔ {y}) ⊑ Country`,
+/// was absorbed into `DomainConcept` whole, as the choice `Country ⊔ (¬{x} ⊓
+/// ¬{y})` on every `DomainConcept` node, so no model of `Food`, `Pizza` or
+/// `Topping` was built without a choice and four pairs had to be tested
+/// one by one. Split into `DomainConcept ⊓ {x} ⊑ Country` and
+/// `DomainConcept ⊓ {y} ⊑ Country`, it is two binary rules that fire only on
+/// a node carrying both, every model is built without a choice, and every
+/// subsumer is read off the models.
+#[test]
+fn a_union_inside_a_conjunctive_left_hand_side_is_split_before_absorption() {
+    let v = run(r#"
+        ex:DomainConcept a owl:Class . ex:Food a owl:Class ; rdfs:subClassOf ex:DomainConcept .
+        ex:Pizza a owl:Class ; rdfs:subClassOf ex:Food . ex:Topping a owl:Class ; rdfs:subClassOf ex:Food .
+        ex:Pizza owl:disjointWith ex:Topping .
+        ex:x a owl:NamedIndividual . ex:y a owl:NamedIndividual .
+        ex:Country a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:intersectionOf
+            ( ex:DomainConcept [ a owl:Class ; owl:oneOf ( ex:x ex:y ) ] ) ] .
+    "#);
+    assert_eq!(v["complete"], true, "{v}");
+    assert_eq!(v["consistent"], true, "{v}");
+    let p = pairs(&v);
+    let want: BTreeSet<(String, String)> = [
+        ("Country", "DomainConcept"),
+        ("Food", "DomainConcept"),
+        ("Pizza", "Food"),
+        ("Pizza", "DomainConcept"),
+        ("Topping", "Food"),
+        ("Topping", "DomainConcept"),
+    ]
+    .iter()
+    .map(|(a, b)| (a.to_string(), b.to_string()))
+    .collect();
+    let got: BTreeSet<(String, String)> = p.into_iter().filter(|(a, b)| a != b).collect();
+    assert_eq!(got, want);
+    assert_eq!(v["agents"]["subsumption_agent"]["pairs_scheduled"], 0, "{}", v["agents"]);
+}

@@ -1083,10 +1083,17 @@ impl OwlParser {
         ];
         let mut individual_subjects: Vec<String> = Vec::new();
         for (subject, types) in &subject_types {
-            if types.iter().any(|t| schema_markers.contains(&t.as_str())) {
+            // A subject declared `owl:NamedIndividual` is one, whatever else it
+            // declares: under OWL 2 punning `:X a owl:Class ,
+            // owl:NamedIndividual` names a class and an individual, and the
+            // individual's types and edges are its own. Skipped as schema,
+            // `:X a :X` was dropped, and with `C ≡ ∃r.X`, `a r X` and `a` typed
+            // `¬C` the ontology came back consistent, `complete: true`, where
+            // HermiT finds it inconsistent.
+            let explicit = types.iter().any(|t| t == OWL_NAMED_INDIVIDUAL);
+            if !explicit && types.iter().any(|t| schema_markers.contains(&t.as_str())) {
                 continue;
             }
-            let explicit = types.iter().any(|t| t == OWL_NAMED_INDIVIDUAL);
             let typed_by_known_class = types.iter().any(|t| {
                 t.starts_with('<') && {
                     let id = self.interner.intern(t);
@@ -1171,6 +1178,7 @@ impl OwlParser {
         // individual and the statement is left alone.
         let mut same_individuals: Vec<(u32, u32)> = Vec::new();
         let mut different_individuals: Vec<(u32, u32)> = Vec::new();
+        let mut self_differences: u64 = 0;
         let mut equality_subjects: Vec<String> = Vec::new();
         let pairs_of = |p: &str| -> Vec<(String, String)> {
             self.index
@@ -1198,8 +1206,18 @@ impl OwlParser {
             else {
                 continue;
             };
-            let members: Vec<String> =
+            // The members are a set, as the OWL 2 structural specification
+            // and the OWL API read them: `( :a :b :a )` is `a ≠ b`, which
+            // HermiT finds consistent. Paired by position, `a ≠ a` made it
+            // inconsistent.
+            let mut members: Vec<String> =
                 self.index.walk_list(&head).into_iter().filter(|m| !m.starts_with('"')).collect();
+            let listed = members.len();
+            members.sort_unstable();
+            members.dedup();
+            if listed >= 2 && members.len() < 2 {
+                self_differences += 1;
+            }
             for i in 0..members.len() {
                 for j in (i + 1)..members.len() {
                     different_raw.push((members[i].clone(), members[j].clone()));
@@ -1212,6 +1230,15 @@ impl OwlParser {
             equality_subjects.push(a.clone());
             equality_subjects.push(b.clone());
         }
+        // `a owl:differentFrom a` has no reading both semantics agree on. The
+        // RDF-Based Semantics makes it `a ≠ a`, which no interpretation meets;
+        // the structural specification reads its individuals as the set `{a}`,
+        // fewer than the two `DifferentIndividuals` takes, and HermiT (through
+        // the OWL API) finds it consistent. It adds nothing here and is
+        // reported, so no answer is claimed complete over it.
+        let self_pairs = different_raw.iter().filter(|(a, b)| a == b).count() as u64;
+        self_differences += self_pairs;
+        different_raw.retain(|(a, b)| a != b);
         for (a, b) in &different_raw {
             self.nominal(b);
             different_individuals.push((self.interner.intern(a), self.interner.intern(b)));
@@ -1352,6 +1379,7 @@ impl OwlParser {
             nominals: self.nominals,
             same_individuals,
             different_individuals,
+            self_differences,
             interner: self.interner,
             cardinality_roles: self.cardinalities.into_values().collect(),
             axioms,
@@ -1601,6 +1629,10 @@ pub(crate) struct ParseResult {
     pub(crate) same_individuals: Vec<(u32, u32)>,
     /// `owl:differentFrom`, and each pair of an `owl:AllDifferent`.
     pub(crate) different_individuals: Vec<(u32, u32)>,
+    /// How many `owl:differentFrom` statements, or `owl:AllDifferent` lists,
+    /// say an individual differs from itself and nothing else. See
+    /// `DlReasoner::constructs_not_modelled`.
+    pub(crate) self_differences: u64,
 }
 
 /// The OWL parser's reading of a triple set, before `ProcessedTBox` absorbs it.
@@ -1818,6 +1850,59 @@ impl<'a> Absorber<'a> {
     }
 }
 
+/// The conjuncts of `c`, with nested conjunctions flattened.
+fn conjuncts(c: &Concept) -> Vec<Concept> {
+    let mut out = Vec::new();
+    let mut stack = vec![c.clone()];
+    while let Some(x) = stack.pop() {
+        match x {
+            Concept::And(cs) => stack.extend(cs),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// The most left-hand-side cases one conjunction may be split into by
+/// distributing its unions. Past this the axiom stays whole.
+const MAX_DISTRIBUTED_CASES: usize = 32;
+
+/// Whether the conjunction `c` has a union among its conjuncts and few enough
+/// cases that distributing all of them stays small.
+fn distributable(c: &Concept) -> bool {
+    let mut cases = 1usize;
+    let mut any = false;
+    for part in conjuncts(c) {
+        if let Concept::Or(ds) = &part {
+            if ds.is_empty() {
+                return false;
+            }
+            any = true;
+            cases = cases.saturating_mul(ds.len());
+        }
+    }
+    any && cases <= MAX_DISTRIBUTED_CASES
+}
+
+/// `A ⊓ (B₁ ⊔ … ⊔ Bₙ)` as the cases `A ⊓ B₁`, …, `A ⊓ Bₙ`, splitting on its
+/// first union. `(A ⊓ (B₁ ⊔ B₂)) ⊑ D` holds exactly when `A ⊓ B₁ ⊑ D` and
+/// `A ⊓ B₂ ⊑ D` do, and each case can absorb into a binary rule on its named
+/// conjuncts instead of leaving `¬A ⊔ D ⊔ (¬B₁ ⊓ ¬B₂)` on every `A` node.
+fn distribute_first_union(c: &Concept) -> Vec<Concept> {
+    let parts = conjuncts(c);
+    let Some(at) = parts.iter().position(|p| matches!(p, Concept::Or(ds) if !ds.is_empty())) else {
+        return vec![c.clone()];
+    };
+    let Concept::Or(ds) = &parts[at] else { unreachable!() };
+    ds.iter()
+        .map(|d| {
+            let mut case = parts.clone();
+            case[at] = d.clone();
+            Concept::And(case)
+        })
+        .collect()
+}
+
 /// Whether `c` mentions one of the `atoms`, positively or negated.
 fn concept_mentions_any(c: &Concept, atoms: &HashSet<u32>) -> bool {
     match c {
@@ -2015,6 +2100,15 @@ impl ProcessedTBox {
         // The first is what hqdm.owl needs: `abstract_object ≡ class ⊔
         // relationship` produces a disjunctive left-hand side that kept the
         // whole ontology undecidable within budget.
+        //
+        // The first applies inside a conjunction too, `A ⊓ (C₁ ⊔ C₂) ⊑ D`
+        // into `A ⊓ C₁ ⊑ D` and `A ⊓ C₂ ⊑ D`, while the cases stay few. Left
+        // whole, the axiom absorbs into `A` as `D ⊔ (¬C₁ ⊓ ¬C₂)`, a choice on
+        // every `A` node that tries `D` first. Pizza's `Country ≡
+        // DomainConcept ⊓ {America, England, France, Germany, Italy}` put
+        // that choice on every `DomainConcept` node, each of which first
+        // became a `Country`, then one of the five countries through the
+        // o-rule, and clashed back.
         let mut work: Vec<(Concept, Concept)> = axioms.to_vec();
         let mut absorbed: Vec<(Concept, Concept)> = Vec::new();
         let mut guard = 0usize;
@@ -2033,6 +2127,11 @@ impl ProcessedTBox {
                 (_, Concept::And(parts)) if !parts.is_empty() => {
                     for part in parts {
                         work.push((sub.clone(), part.clone()));
+                    }
+                }
+                (Concept::And(_), _) if distributable(&sub) => {
+                    for case in distribute_first_union(&sub) {
+                        work.push((case, sup.clone()));
                     }
                 }
                 _ => absorbed.push((sub, sup)),
@@ -3922,6 +4021,20 @@ impl Tableau {
                         // and since the bound is never marked processed the rule
                         // looks again on every pass, so a later neighbour is
                         // not missed. The merging part of the ≤-rule runs below.
+                        //
+                        // At a nominal node the wait does not hold for a
+                        // blockable neighbour that is not its child, an edge
+                        // from the tree into the nominal. The model unravelled
+                        // from a blocked node has a copy of that neighbour for
+                        // every copy of the path to it, so a few neighbours in
+                        // the graph can be unboundedly many in the model. Such
+                        // a neighbour gets its choice at once, as in the
+                        // ?-rule of Horrocks and Sattler (JAR 39, 2007), and
+                        // the NN-rule then sees the ones that chose `C`. With
+                        // the wait, `{o} ⊑ ≤3 r⁻.(∃q.D)` and a chain of
+                        // pairwise-distinct `r`-predecessors in `∃q.(D ⊓ E)`
+                        // left three of them undecided, and the blocked graph
+                        // was returned as a model that breaks the bound.
                         Concept::MaxCard(role, n, filler) => {
                             let role = *role;
                             let n = *n as usize;
@@ -3936,7 +4049,13 @@ impl Tableau {
                                 .filter(|s| self.nodes.get(s).is_some_and(|y| !y.labels.contains(&negated)))
                                 .collect();
                             if open.len() <= n {
-                                continue;
+                                if self.blockable(nid) {
+                                    continue;
+                                }
+                                open.retain(|&y| self.blockable(y) && self.nodes[&y].parent != Some(nid));
+                                if open.is_empty() {
+                                    continue;
+                                }
                             }
                             open.sort_unstable();
                             let mut sides = vec![filler.clone(), negated];
@@ -4563,6 +4682,9 @@ pub struct DlReasoner {
     /// How many number restrictions on a universal role are read only
     /// approximately. See `ProcessedTBox::universal_counts`.
     universal_counts: u64,
+    /// How many statements say an individual differs from itself. See
+    /// `ParseResult::self_differences`.
+    self_differences: u64,
     /// Every individual, with the atom of its nominal. See
     /// `ParseResult::nominals`.
     nominals: std::collections::BTreeMap<u32, u32>,
@@ -4768,6 +4890,7 @@ impl DlReasoner {
             non_simple_cardinalities: non_simple_cardinalities as u64,
             abox_in_every_test,
             universal_counts: universal_counts.len() as u64,
+            self_differences: result.self_differences,
             tbox,
             named_classes: result.named_classes,
             thing_id: result.thing_id,
@@ -5529,14 +5652,20 @@ impl DlReasoner {
                         if !self.role_matches(r, *role) {
                             return false;
                         }
-                        // nominal: the filler names the object itself
+                        // nominal: the filler is the object's own nominal atom
                         // class filler: the object is typed by it, by a named
                         // type or by a named conjunct of an anonymous one.
                         // `has_type` holds for a set when it holds for one
                         // member, so the two sources are checked separately and
                         // the object's type set is never copied per edge.
-                        o == target
-                            || self.nominal_individual.get(&target) == Some(&o)
+                        //
+                        // The object is never compared with the filler itself.
+                        // A filler atom is a class, and under punning a class
+                        // and an individual share an IRI: with `:a :r :X`, the
+                        // class `X` matched the individual `X`, and `a` was
+                        // inferred into `∃r.X` though nothing puts the
+                        // individual `X` in the class `X`.
+                        self.nominal_individual.get(&target) == Some(&o)
                             || self
                                 .individual_types
                                 .get(&o)
@@ -7663,6 +7792,9 @@ impl DlReasoner {
         let made_one = self.tbox.literals_made_one.lock().unwrap_or_else(|e| e.into_inner()).len();
         if made_one > 0 {
             found.push(("identity of literals with different lexical forms".to_string(), made_one as u64));
+        }
+        if self.self_differences > 0 {
+            found.push(("an individual different from itself".to_string(), self.self_differences));
         }
         found
     }

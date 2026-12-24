@@ -70,6 +70,23 @@ fn owl_dl_within(body: &str, budget: usize) -> serde_json::Value {
     serde_json::from_str(&out.expect("the run was still going after 60 s")).unwrap()
 }
 
+/// Pizza's whole `owl-dl` run, clocks off, under `budget` steps per tableau.
+fn pizza_within(budget: usize) -> serde_json::Value {
+    let _guard: MutexGuard<'static, ()> = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    open_ontologies::runtime::set_tableaux_test_timeout_ms(0);
+    open_ontologies::runtime::set_classify_timeout_ms(0);
+    open_ontologies::runtime::set_tableaux_max_steps(budget);
+    let store = Arc::new(GraphStore::new());
+    store.load_file("benchmark/reference/pizza-reference.owl").unwrap();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(Reasoner::run(&store, "owl-dl", false).unwrap());
+    });
+    let out = rx.recv_timeout(Duration::from_secs(120));
+    open_ontologies::runtime::set_tableaux_max_steps(0);
+    serde_json::from_str(&out.expect("the run was still going after 120 s")).unwrap()
+}
+
 fn local(s: &str) -> String {
     s.trim_start_matches('<').trim_end_matches('>').trim_start_matches("http://example.org/").to_string()
 }
@@ -259,6 +276,80 @@ fn a_blocked_chain_into_a_nominal_is_never_answered_with_a_model() {
     }
 }
 
+/// The NN-rule case with the bound's filler `∃q.D` met only in the model:
+/// every `B` has a `q`-successor in `D ⊓ E`, so it is in `∃q.D` without
+/// either `∃q.D` or its negation in its label. With `individual`, `i` is an
+/// `A`.
+fn hidden_filler_case(n: u32, individual: bool) -> String {
+    let i = if individual { ":i a :A ." } else { "" };
+    format!(
+        r#"
+        :r a owl:ObjectProperty . :q a owl:ObjectProperty .
+        :s a owl:ObjectProperty , owl:InverseFunctionalProperty .
+        :o a owl:NamedIndividual . :D a owl:Class . :E a owl:Class .
+        :B a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ,
+            [ a owl:Restriction ; owl:onProperty :r ; owl:hasValue :o ] ,
+            [ a owl:Restriction ; owl:onProperty :q ;
+              owl:someValuesFrom [ a owl:Class ; owl:intersectionOf ( :D :E ) ] ] .
+        :A a owl:Class ; rdfs:subClassOf :B ,
+            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :s ] ;
+              owl:maxCardinality "0"^^xsd:nonNegativeInteger ] .
+        [ a owl:Class ; owl:oneOf ( :o ) ] rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :r ] ;
+              owl:maxQualifiedCardinality "{n}"^^xsd:nonNegativeInteger ;
+              owl:onClass [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom :D ] ] .
+        {i}
+        "#
+    )
+}
+
+/// HermiT: consistent, `A` unsatisfiable, for `n` = 3 and 4. The `s`-chain
+/// of `B`s from an `A` has infinitely many different elements, each an
+/// `r`-predecessor of `o` in `∃q.D`, against `o`'s bound of `n`. The choose
+/// rule waited for more than `n` undecided neighbours of `o`, and the blocked
+/// graph held only `n`, so none was put in `∃q.D`, the NN-rule never saw
+/// one, and `A` was reported satisfiable, `complete: true`. A nominal node's
+/// blockable predecessors now get their choice at once.
+#[test]
+fn a_nominal_s_bound_decides_every_blockable_predecessor() {
+    for n in [3, 4] {
+        let v = owl_dl(&hidden_filler_case(n, false));
+        complete(&v);
+        assert_eq!(v["consistent"], true, "n = {n}: {v}");
+        assert_eq!(unsat(&v), set(&["A"]), "n = {n}");
+    }
+}
+
+/// HermiT: inconsistent, for `n` = 3 and 4, since `i` is an `A`. It was
+/// reported consistent, `complete: true`, with `A` and `B` in the same
+/// report's unsatisfiable classes.
+#[test]
+fn an_individual_in_a_class_a_nominal_s_bound_empties_is_an_inconsistency() {
+    for n in [3, 4] {
+        let v = owl_dl(&hidden_filler_case(n, true));
+        complete(&v);
+        assert_eq!(v["consistent"], false, "n = {n}: {v}");
+    }
+}
+
+/// Pizza, with its nominals, is decided and complete inside 400 steps a
+/// tableau. Its answers are HermiT's (`pizza_classifies_exactly_as_hermit_does`
+/// in `tests/tableaux_classification_test.rs`). `Country ≡ DomainConcept ⊓
+/// {America, England, France, Germany, Italy}` absorbed its reverse half as a
+/// choice on every `DomainConcept` node, which tried `Country` first, then one
+/// of the five countries through the o-rule, and clashed back. Each test
+/// needed between 3,200 and 6,400 steps, and the debug build ran past the
+/// 10 s phase budget on four threads. With the union split before absorption
+/// the run needs between 150 and 200 steps a tableau and tests 176 pairs
+/// instead of 322.
+#[test]
+fn pizza_is_decided_within_four_hundred_steps_a_tableau() {
+    let v = pizza_within(400);
+    complete(&v);
+    assert!(v["unsatisfiable_classes"].as_array().unwrap().len() == 2, "{}", v["unsatisfiable_classes"]);
+}
+
 /// HermiT: inconsistent. `o` has two different `r`-successors in `C`, each
 /// of which has an `s`-edge to `o2`, and `o2` has at most one
 /// `s`-predecessor. The two successors carry the same label under the same
@@ -332,6 +423,53 @@ fn a_punned_iri_s_class_and_individual_stay_two_entities() {
     complete(&v);
     assert_eq!(v["consistent"], true, "{v}");
     assert_eq!(unsat(&v), set(&["X"]));
+}
+
+/// The inferred types of individual `name` in a run's ABox section.
+fn inferred_types(v: &serde_json::Value, name: &str) -> BTreeSet<String> {
+    v["abox"]["inferred"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["individual"].as_str().map(local).as_deref() == Some(name))
+        .flat_map(|row| row["inferred_types"].as_array().unwrap().iter().map(|t| local(t.as_str().unwrap())))
+        .collect()
+}
+
+const PUNNED_FILLER: &str = r#"
+:r a owl:ObjectProperty .
+:X a owl:Class , owl:NamedIndividual .
+:C a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :X ] .
+:a a owl:NamedIndividual ; :r :X .
+"#;
+
+/// HermiT: `a : C` is not entailed (the ontology stays consistent with `a`
+/// typed `¬C`). `:X` names a class and an individual, and `C` is `∃r.X` over
+/// the class. Realization compared the edge's object, the individual `X`,
+/// with the filler, the class `X`, by id, and inferred `a : C` from the
+/// shared IRI alone.
+#[test]
+fn a_punned_iri_s_individual_is_not_taken_for_its_class() {
+    let v = owl_dl(PUNNED_FILLER);
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
+    assert!(!inferred_types(&v, "a").contains("C"), "{}", v["abox"]);
+}
+
+/// HermiT: inconsistent once the individual `X` is in the class `X` and `a`
+/// is typed `¬C`, and without the `¬C`, `a : C` is entailed. A subject
+/// declared a class was never read as an individual, even when it was also
+/// declared `owl:NamedIndividual`, so `:X a :X` was dropped and the first
+/// came back consistent, `complete: true`.
+#[test]
+fn a_punned_iri_s_individual_keeps_its_own_types() {
+    let v = owl_dl(&format!("{PUNNED_FILLER} :X a :X . :a a [ a owl:Class ; owl:complementOf :C ] ."));
+    complete(&v);
+    assert_eq!(v["consistent"], false, "{v}");
+    let v = owl_dl(&format!("{PUNNED_FILLER} :X a :X ."));
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
+    assert!(inferred_types(&v, "a").contains("C"), "{}", v["abox"]);
 }
 
 const HAS_VALUE_TYPE: &str = r#"
