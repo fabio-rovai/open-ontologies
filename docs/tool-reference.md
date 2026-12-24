@@ -71,6 +71,30 @@ it. A size typed here would be a second copy of a number nothing derives.
 Selecting a profile and calling `onto_status` reports the one in force and what
 it withheld.
 
+## Safety labels
+
+Each tool sends MCP annotations with its definition, so a client can decide when
+to ask a person first.
+
+- `readOnlyHint: true`: the call leaves the store, the state database and the
+  file system as they were.
+- `readOnlyHint: false`, `destructiveHint: false`: the call writes, and adds
+  rather than replaces. Tools that write certificates are here. They use fixed
+  file names in the directory you give them, so a second run into the same
+  directory replaces the evidence of the first.
+- `readOnlyHint: false`, `destructiveHint: true`: the call can replace or remove
+  something, such as the loaded store, a saved record, or the file at a path you
+  name. `onto_plan` and `onto_certify_action` are here because the server keeps
+  the last 100 plans, so saving a new one can delete the oldest.
+- `openWorldHint: true`: the call can reach another machine.
+
+A label describes the most a tool can do with any arguments. `onto_convert` is
+marked destructive because of its `output` path, and changes nothing without one.
+
+The labels are hints for the client. `--tools-allow` and `--tools-deny` are what
+stop a call. The labels are defined in `src/toolfilter.rs`, beside the groups,
+and `tests/tool_annotations_test.rs` fails if a registered tool has none.
+
 ## Every tool
 
 

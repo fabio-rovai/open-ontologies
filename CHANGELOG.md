@@ -110,6 +110,13 @@ All notable changes to Open Ontologies are documented here.
   Property Inspector in jsdom. The three Undo and inspector defects fixed in
   #520 will not be able to come back unseen. `jsdom`, `@testing-library/react`
   and `@testing-library/dom` are new dev dependencies of `studio/`.
+- **Every tool now tells the client whether it reads, adds or can overwrite.**
+  No tool carried MCP annotations, so by the protocol's defaults `onto_stats`
+  looked as risky as `onto_clear`. Each tool now sends `readOnlyHint` and
+  `openWorldHint`, and a tool that writes also sends `destructiveHint`. The
+  lists are in `src/toolfilter.rs`, and `tests/tool_annotations_test.rs` fails if
+  a registered tool is in none of them or in two. The operator's groups, and
+  which tools they expose, are unchanged.
 
 ### Changed
 
