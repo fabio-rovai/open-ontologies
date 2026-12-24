@@ -6,6 +6,11 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **A test set for whether a model picks the right tool (#508).**
+  `benchmark/tool_choice` holds 40 requests in plain language, most written
+  around tools that are easy to confuse, and a runner that scores a model's
+  first call against the server's own tool list. It compares two runs, so a
+  change to a description can be measured. No model results are included.
 - **`onto_support_verdict` records who judged a claim and which copy of the
   source they read (#568).** The engine now supports a support verdict that can
   include the name of the judge (`judge`) and the SHA-256 of the copy of the
@@ -120,6 +125,13 @@ All notable changes to Open Ontologies are documented here.
   Property Inspector in jsdom. The three Undo and inspector defects fixed in
   #520 will not be able to come back unseen. `jsdom`, `@testing-library/react`
   and `@testing-library/dom` are new dev dependencies of `studio/`.
+- **Every tool now tells the client whether it reads, adds or can overwrite.**
+  No tool carried MCP annotations, so by the protocol's defaults `onto_stats`
+  looked as risky as `onto_clear`. Each tool now sends `readOnlyHint` and
+  `openWorldHint`, and a tool that writes also sends `destructiveHint`. The
+  lists are in `src/toolfilter.rs`, and `tests/tool_annotations_test.rs` fails if
+  a registered tool is in none of them or in two. The operator's groups, and
+  which tools they expose, are unchanged.
 
 ### Changed
 
@@ -381,6 +393,18 @@ All notable changes to Open Ontologies are documented here.
   includes the coverage fixtures (#533).** Its audit named the five equality
   fixtures for firing more than one rule, which cannot be avoided. The audit
   now allows them the rules of their own family, as the test already did.
+- **`onto_induce` keeps letters that are not ASCII in the names it makes.**
+  It dropped them, so Korean headers became `column`, `column_` and so on, and
+  every Korean file name became the class `Row`. Two such sheets loaded into
+  one store were merged into one class with shared properties. `고객.csv` with
+  a column `이름` now gives `:고객` and `:이름`, and `straße` is no longer cut
+  to `straE`. A sheet with such names gets new IRIs when it is induced again.
+- **A failed tool call now carries `isError: true`.** Every tool returns a string,
+  and the MCP library marks any string as a success, so a client was told the
+  call worked while the text said `{"error": ...}`. The server now sets the flag
+  on any result whose top-level `error` is a string. The text is unchanged, and
+  a check that ran and found problems is still a success. Clients that branch on
+  `isError` will start to take that branch.
 
 ## [2.2.0] - 2026-12-20
 

@@ -1,0 +1,311 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "syntax-check",
+      "task": "Is the file /data/fleet.ttl valid Turtle? Don't load it anywhere yet.",
+      "accept": [
+        "onto_validate"
+      ],
+      "why": "Checking syntax changes nothing; loading does."
+    },
+    {
+      "id": "load-file",
+      "task": "Bring /data/fleet.ttl into the store so I can ask questions about it.",
+      "accept": [
+        "onto_load"
+      ]
+    },
+    {
+      "id": "convert-format",
+      "task": "I have /data/fleet.owl and my colleague needs it as JSON-LD at /data/fleet.jsonld.",
+      "accept": [
+        "onto_convert"
+      ],
+      "why": "A file-to-file conversion does not need the store."
+    },
+    {
+      "id": "save-store",
+      "task": "Write what is loaded right now to /data/out.ttl.",
+      "accept": [
+        "onto_save"
+      ],
+      "why": "onto_convert works on a file; this is the store."
+    },
+    {
+      "id": "snapshot",
+      "task": "Before I touch anything, keep a copy of the current state that I can go back to. Call it pre-merge.",
+      "accept": [
+        "onto_version"
+      ],
+      "why": "onto_save writes a file; onto_rollback needs a saved version."
+    },
+    {
+      "id": "undo",
+      "task": "That change was a mistake. Put it back to the version I saved as pre-merge.",
+      "accept": [
+        "onto_rollback"
+      ]
+    },
+    {
+      "id": "start-over",
+      "task": "Empty the store. I'm starting on a different ontology.",
+      "accept": [
+        "onto_clear",
+        "onto_unload"
+      ]
+    },
+    {
+      "id": "count-classes",
+      "task": "How many classes and properties are loaded?",
+      "accept": [
+        "onto_stats"
+      ],
+      "why": "A query would work and is more than the question needs."
+    },
+    {
+      "id": "competency-query",
+      "task": "Using the loaded ontology, list every class that is a subclass of Vehicle.",
+      "accept": [
+        "onto_query"
+      ]
+    },
+    {
+      "id": "missing-labels",
+      "task": "Which classes in /data/fleet.ttl have no label or comment?",
+      "accept": [
+        "onto_lint"
+      ]
+    },
+    {
+      "id": "contradictions-before-data",
+      "task": "The ontology is loaded and has no data in it yet. Do any of its own declarations contradict each other?",
+      "accept": [
+        "onto_defects"
+      ],
+      "why": "onto_dl_check asks about one pair of classes; onto_shacl needs data and shapes."
+    },
+    {
+      "id": "infer-facts",
+      "task": "The ontology has been checked and is clean. Work out everything that follows from the subclass and domain statements.",
+      "accept": [
+        "onto_reason"
+      ]
+    },
+    {
+      "id": "infer-a-few-more",
+      "task": "We already ran reasoning. I'm adding three new facts and want only what follows from those, without redoing it all.",
+      "accept": [
+        "onto_reason_incremental"
+      ],
+      "why": "onto_reason recomputes the whole closure."
+    },
+    {
+      "id": "what-reasoning-misses",
+      "task": "Before I trust the reasoning result, which of my axioms did the rules have no way of reading?",
+      "accept": [
+        "onto_dlp_boundary"
+      ],
+      "why": "onto_defects finds contradictions, a different question."
+    },
+    {
+      "id": "why-this-conclusion",
+      "task": "The reasoner says Tomato is a Vehicle. Exactly which statements are responsible? I want the smallest set.",
+      "accept": [
+        "onto_justify"
+      ],
+      "why": "onto_provenance computes a value and does not confirm the set is minimal."
+    },
+    {
+      "id": "how-many-ways",
+      "task": "In how many different ways can the fact that Tomato is a Vehicle be derived?",
+      "accept": [
+        "onto_provenance"
+      ],
+      "why": "onto_justify returns minimal sets; it does not count proofs."
+    },
+    {
+      "id": "what-to-drop",
+      "task": "Some classes can't have any instances. What is the cheapest set of statements to remove to fix that?",
+      "accept": [
+        "onto_repair"
+      ],
+      "why": "onto_justify says which axioms are responsible and does not choose."
+    },
+    {
+      "id": "subclass-pair",
+      "task": "Is Truck necessarily a kind of Vehicle, by description-logic reasoning?",
+      "accept": [
+        "onto_dl_check"
+      ]
+    },
+    {
+      "id": "why-unsatisfiable",
+      "task": "Class AmphibiousCar can't have any members. Show me the clash.",
+      "accept": [
+        "onto_dl_explain"
+      ]
+    },
+    {
+      "id": "data-against-shapes",
+      "task": "Every Vehicle must have exactly one plate number. The rule is in /data/shapes.ttl. Does the loaded data follow it?",
+      "accept": [
+        "onto_shacl"
+      ]
+    },
+    {
+      "id": "shapes-only",
+      "task": "I wrote new SHACL shapes. Before running them, do they refer to classes and properties that exist?",
+      "accept": [
+        "onto_shacl_check"
+      ],
+      "why": "onto_shacl would run them against the data."
+    },
+    {
+      "id": "made-up-terms",
+      "task": "A model generated /data/generated.ttl. Did it use any classes or properties our ontology doesn't define?",
+      "accept": [
+        "onto_vocab_check"
+      ],
+      "why": "SHACL passes over terms it has no shape for."
+    },
+    {
+      "id": "check-a-trace",
+      "task": "Another agent sent me its reasoning as a list of steps with the rules it used. Can I believe each step?",
+      "accept": [
+        "onto_trace_label"
+      ]
+    },
+    {
+      "id": "prove-contradiction",
+      "task": "Hand the loaded ontology to a theorem prover and re-check whatever refutation comes back.",
+      "accept": [
+        "onto_fol_prove"
+      ],
+      "why": "onto_fol_export only writes the files."
+    },
+    {
+      "id": "example-world",
+      "task": "I want a concrete example world showing that this ontology can be satisfied.",
+      "accept": [
+        "onto_fol_model"
+      ],
+      "why": "A prover shows contradictions; a model shows satisfiability."
+    },
+    {
+      "id": "files-for-z3",
+      "task": "I just need the ontology as an SMT-LIB file so I can run Z3 myself.",
+      "accept": [
+        "onto_fol_export"
+      ],
+      "why": "onto_fol_model would run the solver."
+    },
+    {
+      "id": "extract-lossless",
+      "task": "Give me a smaller ontology about Truck and Engine that loses no logical consequence about those two.",
+      "accept": [
+        "onto_module_extract"
+      ],
+      "why": "onto_segment_retrieve can lose consequences."
+    },
+    {
+      "id": "context-for-a-model",
+      "task": "Pull the area around Truck, two hops out, so I can paste it into a prompt as context.",
+      "accept": [
+        "onto_segment_retrieve"
+      ],
+      "why": "onto_module_extract gives a guarantee nobody asked for here."
+    },
+    {
+      "id": "slice-supports-claims",
+      "task": "I retrieved a slice and wrote three claims from it. Does the slice still support them?",
+      "accept": [
+        "graph_projection_entailment_check"
+      ],
+      "why": "onto_closure_diff compares everything, with no claims given."
+    },
+    {
+      "id": "safe-to-extend",
+      "task": "If I add the axioms in /data/extension.ttl, does anything the ontology already said change?",
+      "accept": [
+        "onto_conservative_check"
+      ],
+      "why": "onto_plan reads what it is given as the whole new ontology, so an extension alone looks like a deletion of everything else."
+    },
+    {
+      "id": "preview-change",
+      "task": "I want to replace the production ontology with /data/v2.ttl. Show me what would change and how risky it is, but don't do it.",
+      "accept": [
+        "onto_plan"
+      ],
+      "why": "onto_diff compares two files with no risk or locks."
+    },
+    {
+      "id": "apply-change",
+      "task": "The plan looks good. Go ahead and make the change.",
+      "accept": [
+        "onto_apply"
+      ]
+    },
+    {
+      "id": "protect-term",
+      "task": "Nobody should be able to remove the class Vehicle from now on.",
+      "accept": [
+        "onto_lock"
+      ]
+    },
+    {
+      "id": "compare-files",
+      "task": "What triples differ between /data/v1.ttl and /data/v2.ttl?",
+      "accept": [
+        "onto_diff"
+      ],
+      "why": "onto_drift looks for renames and speed of change."
+    },
+    {
+      "id": "find-renames",
+      "task": "Between /data/v1.ttl and /data/v2.ttl, which terms were probably renamed?",
+      "accept": [
+        "onto_drift"
+      ]
+    },
+    {
+      "id": "true-in-may",
+      "task": "Which of the dated graphs applied on 1 May 2026, and why didn't the others?",
+      "accept": [
+        "onto_temporal_snapshot"
+      ],
+      "why": "onto_temporal_query answers a pattern, not which graphs apply."
+    },
+    {
+      "id": "owner-in-may",
+      "task": "Who owned truck 14 on 1 May 2026, going by the dated graphs?",
+      "accept": [
+        "onto_temporal_query"
+      ],
+      "why": "onto_query has no idea of time."
+    },
+    {
+      "id": "load-spreadsheet",
+      "task": "We have an ontology loaded and a mapping ready. Add the rows from /data/trucks.csv.",
+      "accept": [
+        "onto_ingest"
+      ],
+      "why": "onto_induce invents a new ontology from the sheet."
+    },
+    {
+      "id": "sheet-to-ontology",
+      "task": "All I have is /data/trucks.csv. Turn it into an ontology.",
+      "accept": [
+        "onto_induce"
+      ]
+    },
+    {
+      "id": "find-standard",
+      "task": "Is there an existing standard ontology for provenance I can install instead of writing my own?",
+      "accept": [
+        "onto_marketplace"
+      ]
+    }
+  ]
+}

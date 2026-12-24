@@ -38,6 +38,7 @@ use serde::Deserialize;
 use std::collections::HashSet;
 
 use rmcp::handler::server::tool::ToolRouter;
+use rmcp::model::ToolAnnotations;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -580,6 +581,108 @@ pub fn expand_group(name: &str) -> &'static [&'static str] {
             "onto_sql_ingest",
         ],
         _ => &[],
+    }
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Safety labels
+// ───────────────────────────────────────────────────────────────────────────
+//
+// Three lists that together name every registered tool once. They label and do
+// not filter: the groups in [`expand_group`] are an operator's allowlist, and
+// changing those would change what an existing deployment exposes.
+
+/// Tools that leave nothing changed after the call: not the store, not the
+/// state database, not a file. Temporary files the call removes, and caches it
+/// can rebuild, do not count.
+pub const READ_ONLY_TOOLS: &[&str] = &[
+    "borderline_partition", "eval_rag", "eval_rag_mmrag",
+    "graph_projection_lossy_check", "onto_action_applicable", "onto_action_list",
+    "onto_align_flora", "onto_align_fuzzy", "onto_cache_list", "onto_cache_status",
+    "onto_classify_el", "onto_coevolve_dependency_graph", "onto_communities",
+    "onto_cq_run", "onto_cq_verdicts_list", "onto_crosswalk", "onto_defects",
+    "onto_diff", "onto_dl_check", "onto_dl_explain", "onto_dlp_boundary",
+    "onto_eval_alignment", "onto_extract_scaffold", "onto_extract_validate",
+    "onto_history", "onto_invariant_check", "onto_invariant_list", "onto_lineage",
+    "onto_lint", "onto_owl_shacl_coevolve_check", "onto_owl_shacl_coevolve_incremental",
+    "onto_plan_compile_pddl", "onto_plan_validate", "onto_plugin_call",
+    "onto_plugin_list", "onto_policy_check", "onto_policy_list", "onto_query",
+    "onto_repo_list", "onto_search", "onto_segment_retrieve", "onto_shacl",
+    "onto_shacl_check", "onto_shape_combinatorics", "onto_shape_induce",
+    "onto_similarity", "onto_sql_sync_state", "onto_sql_sync_states_list", "onto_stats",
+    "onto_status", "onto_support_check", "onto_support_report",
+    "onto_temporal_conflicts", "onto_temporal_query", "onto_temporal_snapshot",
+    "onto_validate", "onto_validate_clinical", "onto_vocab_check",
+];
+
+/// Tools that write, and add rather than replace: triples, a new record, or
+/// evidence files with fixed names (`asserted.tsv`, `derivations.tsv`, …) in a
+/// directory the caller names. A second run into the same directory replaces
+/// the evidence of the first.
+pub const ADDITIVE_TOOLS: &[&str] = &[
+    "borderline_record_verdict", "graph_projection_entailment_check", "onto_align",
+    "onto_align_feedback", "onto_closure_diff", "onto_conservative_check",
+    "onto_default_apply", "onto_drift", "onto_enforce", "onto_enforce_feedback",
+    "onto_enrich", "onto_extend", "onto_fol_export", "onto_fol_model",
+    "onto_fol_prove", "onto_import", "onto_import_schema", "onto_induce",
+    "onto_ingest", "onto_justify", "onto_lint_feedback", "onto_marketplace",
+    "onto_module_extract", "onto_ossie_import", "onto_provenance", "onto_pull",
+    "onto_reason", "onto_trace_label", "onto_verify_cq", "onto_version",
+];
+
+/// Tools that can replace or remove something already there: the store's
+/// contents, a saved record, a remote dataset, or whatever file is at the exact
+/// path the caller names. `onto_monitor_clear` is here because it lifts a safety
+/// block. `onto_plan` and `onto_certify_action` are here because each saves a
+/// plan, and saving one past the retention limit deletes the oldest.
+/// `onto_sql_ingest` runs whatever SQL it is given, and `onto_plan_classical`
+/// runs whatever program `fast_downward_bin` names.
+pub const DESTRUCTIVE_TOOLS: &[&str] = &[
+    "onto_action_apply", "onto_action_apply_concurrent", "onto_action_register",
+    "onto_apply", "onto_cache_remove", "onto_certify_action", "onto_clear",
+    "onto_compile_exceptions", "onto_convert", "onto_default_register", "onto_embed",
+    "onto_hnsw_build", "onto_invariant_register", "onto_invariant_remove", "onto_load",
+    "onto_lock", "onto_map", "onto_monitor", "onto_monitor_clear", "onto_pack",
+    "onto_plan", "onto_plan_classical", "onto_policy_register", "onto_push",
+    "onto_reason_incremental", "onto_recompile", "onto_repair", "onto_repo_load",
+    "onto_rollback", "onto_rules_import", "onto_save", "onto_sql_ingest",
+    "onto_sql_sync_reset", "onto_support_verdict", "onto_unload", "onto_unpack",
+];
+
+/// Tools that can reach another machine through a URL, a database connection, an
+/// embedding provider or a watcher's webhook. `onto_apply` is here because it
+/// runs the watchers, and `onto_plan_classical` because the program it runs is
+/// the caller's to name. The operator's own governance webhook is not counted,
+/// since a caller can neither choose nor change where it goes.
+pub const OPEN_WORLD_TOOLS: &[&str] = &[
+    "onto_apply", "onto_embed", "onto_import", "onto_import_schema", "onto_marketplace",
+    "onto_monitor", "onto_plan_classical", "onto_pull", "onto_push", "onto_search",
+    "onto_sql_ingest",
+];
+
+/// The MCP annotations for one tool, or `None` when nobody has classified it.
+///
+/// A client can use these to decide when to ask a person first. With none set,
+/// the protocol's defaults apply and every tool, `onto_stats` included, reads as
+/// one that writes and may destroy. They are hints and not a control: the
+/// operator's filter is what stops a call.
+pub fn annotations_for(tool: &str) -> Option<ToolAnnotations> {
+    let hints = if READ_ONLY_TOOLS.contains(&tool) {
+        ToolAnnotations::new().read_only(true)
+    } else if ADDITIVE_TOOLS.contains(&tool) {
+        ToolAnnotations::new().read_only(false).destructive(false)
+    } else if DESTRUCTIVE_TOOLS.contains(&tool) {
+        ToolAnnotations::new().read_only(false).destructive(true)
+    } else {
+        return None;
+    };
+    Some(hints.open_world(OPEN_WORLD_TOOLS.contains(&tool)))
+}
+
+/// Label every tool in the router with [`annotations_for`].
+pub fn annotate<S>(router: &mut ToolRouter<S>) {
+    for (name, route) in router.map.iter_mut() {
+        route.attr.annotations = annotations_for(name);
     }
 }
 

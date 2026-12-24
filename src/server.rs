@@ -10,7 +10,7 @@ use rmcp::{
     prompt, prompt_handler, prompt_router,
     handler::server::{tool::ToolRouter, router::prompt::PromptRouter, wrapper::Parameters},
     model::{
-        Implementation, ServerCapabilities, ServerConfig, Tool,
+        CallToolRequestParams, CallToolResponse, Implementation, ServerCapabilities, ServerConfig, Tool,
         PromptMessage, Role, GetPromptResult, ProtocolVersion,
     },
 };
@@ -147,6 +147,7 @@ impl OpenOntologiesServer {
         // behind a Cargo feature whose absence turns every call into
         // "Compiled without X feature". See `toolfilter::FEATURE_GATED_TOOLS`.
         let mut tool_router = Self::tool_router();
+        crate::toolfilter::annotate(&mut tool_router);
         let compiled_in = tool_router.list_all().len();
         let unavailable = crate::toolfilter::remove_unavailable(&mut tool_router);
         if !unavailable.is_empty() {
@@ -3727,6 +3728,31 @@ impl ServerHandler for OpenOntologiesServer {
         std::borrow::Cow::Borrowed(ProtocolVersion::known_up_to(
             &ProtocolVersion::LATEST_WITH_INITIALIZE,
         ))
+    }
+
+    /// Run a tool, and flag the result when the tool failed.
+    ///
+    /// Every tool returns a `String`, and rmcp turns any `String` into a
+    /// result with `isError: false`. A failed call therefore reached the client
+    /// marked as a success, with the failure readable only in the text. This is
+    /// the one place every call passes through, so the flag is set here and a
+    /// new tool gets it without doing anything. The text is not changed.
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<CallToolResponse, rmcp::ErrorData> {
+        let call = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
+        let mut response = self.tool_router.call(call).await?;
+        if let CallToolResponse::Complete(result) = &mut response
+            && result
+                .content
+                .iter()
+                .any(|c| c.as_text().is_some_and(|t| crate::output::is_failure(&t.text)))
+        {
+            result.is_error = Some(true);
+        }
+        Ok(response)
     }
 
     /// The instructions string states the count it MEASURES.

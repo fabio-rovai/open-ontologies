@@ -149,6 +149,21 @@ pub fn has_human_renderer(command: &str) -> bool {
     renderer_for(command).is_some() || PRINTS_ITS_OWN_TEXT.contains(&command)
 }
 
+/// Whether a tool's text is a failure: a JSON object whose `error` is a string.
+///
+/// This is the convention every tool here already follows, and the rule
+/// [`render_human_for`] uses. It reads the top level only, and only a string,
+/// so a report that counts findings by severity (`{"error": 0, "warning": 2}`)
+/// is a result and not a failure. A check that ran and found problems is also a
+/// result: `{"ok": false, "errors": [...]}` does not match.
+pub fn is_failure(text: &str) -> bool {
+    // The substring test keeps a large successful result from being parsed twice.
+    text.trim_start().starts_with('{')
+        && text.contains("\"error\"")
+        && serde_json::from_str::<Value>(text)
+            .is_ok_and(|v| v.get("error").is_some_and(Value::is_string))
+}
+
 /// Render a result as human-readable text, by the command that produced it.
 ///
 /// `None` means the producer did not say what it was, which no path in this
