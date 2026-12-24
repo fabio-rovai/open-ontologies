@@ -188,7 +188,8 @@ rules.
 | `outside_the_fragment` | the axiom is not a Horn rule over triple patterns and no implementation makes it one. Disjunction in the consequent, existential in the head, cardinality restriction, negation in the antecedent | rewriting the ontology, or a different reasoner family |
 | `inside_the_fragment_but_a_rule_is_not_implemented` | the axiom IS Horn and OWL 2 RL has a rule for it. This engine does not run that rule | a patch to `src/reason.rs`. Nothing about the ontology is wrong |
 | `partially_inside_the_fragment` | part of it splits off soundly and is seen. `A ⊑ B ⊓ Out` keeps `A ⊑ B`; `A ≡ ∃r.B` keeps the direction `cls-svf1` evaluates | depends on which half you needed |
-| `inside_the_fragment_but_a_property_is_a_blank_node` | the axiom IS Horn and this engine runs its rules, but a property in it is a blank node, as in `[ owl:inverseOf :r ] rdfs:subPropertyOf :t`. Each row names the rules that need that node as a predicate | naming the inverse property in the ontology. Nothing about the engine is missing a rule |
+| `inside_the_fragment_but_a_property_is_a_blank_node` | the axiom IS Horn and this engine runs its rules, but a property in it is a blank node the run does not name: one that is the inverse of nothing, as in `:q rdfs:subPropertyOf [ ]`, or an inverse whose reserved IRI the store already uses. Each row names the rules that need that node as a predicate | naming the property in the ontology. Nothing about the engine is missing a rule |
+| `inside_the_fragment_through_an_anonymous_inverse` | NOT a failure. The axiom uses an inverse property expression, as in `[ owl:inverseOf :r ] rdfs:subPropertyOf :t`, and the run names the blank node for itself (decision 0022). Its rules fire and it counts as seen. Each row gives the IRI under `named_for_the_run_as` | nothing |
 
 `not_fully_seen_by_the_rule_table` is the headline. It counts each axiom once
 and also has one figure for each of the four causes. One axiom can have two
@@ -196,12 +197,19 @@ causes, so the four figures can add up to more than the headline. The four
 causes are fixed in different places and are not merged.
 
 The OWL 2 mapping writes an inverse property expression, `ObjectInverseOf(:r)`,
-as a blank node with `owl:inverseOf`. The rules for an axiom over it are
-implemented but cannot fire. They need the blank node as the predicate of a
-triple, and RDF does not allow one. The engine refuses the triple and
-`onto_reason` counts it in `skipped_unserialisable`. To fix this, name the
-inverse. [#528](https://github.com/fabio-rovai/open-ontologies/issues/528)
-tracks keeping such a triple as a premise.
+as a blank node with `owl:inverseOf`. Since
+[#528](https://github.com/fabio-rovai/open-ontologies/issues/528) a reasoning run
+gives each such node an IRI under a reserved genid path, reasons and certifies
+over that copy, and writes back with the store's own blank node. A conclusion
+with that IRI as its predicate is used as a premise and certified. It is never
+written to the store. Decision
+[0022](decisions/0022-an-anonymous-inverse-is-named-for-the-run-and-spelled-blank-in-the-store.md)
+has the details.
+
+What stays in the blank property bucket is a blank node used as a property that
+is the inverse of nothing, which has no OWL 2 reading, and an inverse whose IRI
+the store already uses. The engine refuses those and counts them in
+`skipped_unserialisable`.
 
 `owl:InverseFunctionalProperty` and `owl:maxCardinality` are two examples: both
 are Horn, OWL 2 RL has `prp-ifp` and `cls-maxc2` for them, and this engine has
