@@ -240,12 +240,29 @@ impl SupportChecker {
         .to_string())
     }
 
-    /// Record a verdict for one claim.
+    /// Record a verdict for one claim, with no judge and no source copy named.
     pub fn record_verdict(
         &self,
         claim_id: &str,
         verdict: &str,
         note: Option<&str>,
+    ) -> anyhow::Result<String> {
+        self.record_judged_verdict(claim_id, verdict, note, None, None)
+    }
+
+    /// Record a verdict for one claim, with who judged it and the SHA-256 of
+    /// the copy of the source they read (#568).
+    ///
+    /// The engine reads no source document, so it cannot hash one: the hash is
+    /// the caller's, checked for shape and recorded as given. A verdict that
+    /// replaces an earlier one replaces it whole, judge and copy included.
+    pub fn record_judged_verdict(
+        &self,
+        claim_id: &str,
+        verdict: &str,
+        note: Option<&str>,
+        judge: Option<&str>,
+        source_sha256: Option<&str>,
     ) -> anyhow::Result<String> {
         let verdict = verdict.trim().to_lowercase();
         if !["supported", "refuted", "unrelated"].contains(&verdict.as_str()) {
@@ -254,13 +271,40 @@ impl SupportChecker {
             })
             .to_string());
         }
+        let judge = match judge.map(str::trim) {
+            Some("") => {
+                return Ok(serde_json::json!({
+                    "error": "judge, when given, must name who judged: a person or a model id"
+                })
+                .to_string());
+            }
+            other => other,
+        };
+        let source_sha256 = match source_sha256.map(|h| h.trim().to_ascii_lowercase()) {
+            Some(h) if h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                return Ok(serde_json::json!({
+                    "error": "source_sha256, when given, must be the SHA-256 of the copy of the \
+                              source that was read: 64 hexadecimal characters"
+                })
+                .to_string());
+            }
+            other => other,
+        };
         let conn = self.db.conn();
         conn.execute(
-            "INSERT OR REPLACE INTO support_verdicts (claim_id, verdict, note, timestamp) \
-             VALUES (?1, ?2, ?3, datetime('now'))",
-            rusqlite::params![claim_id, verdict, note],
+            "INSERT OR REPLACE INTO support_verdicts \
+             (claim_id, verdict, note, timestamp, judge, source_sha256) \
+             VALUES (?1, ?2, ?3, datetime('now'), ?4, ?5)",
+            rusqlite::params![claim_id, verdict, note, judge, source_sha256],
         )?;
-        Ok(serde_json::json!({"ok": true, "claim_id": claim_id, "verdict": verdict}).to_string())
+        Ok(serde_json::json!({
+            "ok": true,
+            "claim_id": claim_id,
+            "verdict": verdict,
+            "judge": judge,
+            "source_sha256": source_sha256,
+        })
+        .to_string())
     }
 
     /// The two-axis picture: how much of the graph is sourced, and of the
@@ -280,6 +324,12 @@ impl SupportChecker {
         }
         let judged: i64 = counts.values().sum();
         let supported = *counts.get("supported").unwrap_or(&0);
+        let (without_judge, without_source): (i64, i64) = conn.query_row(
+            "SELECT COALESCE(SUM(judge IS NULL), 0), COALESCE(SUM(source_sha256 IS NULL), 0) \
+             FROM support_verdicts",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
 
         Ok(serde_json::json!({
             "ok": true,
@@ -288,11 +338,16 @@ impl SupportChecker {
             "unsourced_rate": check.get("unsourced_rate"),
             "verdicts": counts,
             "judged": judged,
+            "verdicts_without_judge": without_judge,
+            "verdicts_without_source_sha256": without_source,
             "support_rate": if judged > 0 {
                 (supported as f64 / judged as f64 * 1000.0).round() / 1000.0
             } else { 0.0 },
             "note": "unsourced_rate is computed from the graph. support_rate covers only \
-                     the claims judged so far, so read it alongside judged, not alone.",
+                     the claims judged so far, so read it alongside judged, not alone. \
+                     verdicts_without_judge and verdicts_without_source_sha256 count the \
+                     verdicts that name no judge or no copy of the source, which cannot be \
+                     traced to who decided or to what they read.",
         })
         .to_string())
     }
