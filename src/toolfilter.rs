@@ -621,28 +621,29 @@ pub const READ_ONLY_TOOLS: &[&str] = &[
 /// the evidence of the first.
 pub const ADDITIVE_TOOLS: &[&str] = &[
     "borderline_record_verdict", "graph_projection_entailment_check", "onto_align",
-    "onto_align_feedback", "onto_certify_action", "onto_closure_diff",
-    "onto_conservative_check", "onto_default_apply", "onto_drift", "onto_enforce",
-    "onto_enforce_feedback", "onto_enrich", "onto_extend", "onto_fol_export",
-    "onto_fol_model", "onto_fol_prove", "onto_import", "onto_import_schema",
-    "onto_induce", "onto_ingest", "onto_justify", "onto_lint_feedback",
-    "onto_marketplace", "onto_module_extract", "onto_ossie_import", "onto_plan",
-    "onto_provenance", "onto_pull", "onto_reason", "onto_trace_label", "onto_verify_cq",
-    "onto_version",
+    "onto_align_feedback", "onto_closure_diff", "onto_conservative_check",
+    "onto_default_apply", "onto_drift", "onto_enforce", "onto_enforce_feedback",
+    "onto_enrich", "onto_extend", "onto_fol_export", "onto_fol_model",
+    "onto_fol_prove", "onto_import", "onto_import_schema", "onto_induce",
+    "onto_ingest", "onto_justify", "onto_lint_feedback", "onto_marketplace",
+    "onto_module_extract", "onto_ossie_import", "onto_provenance", "onto_pull",
+    "onto_reason", "onto_trace_label", "onto_verify_cq", "onto_version",
 ];
 
 /// Tools that can replace or remove something already there: the store's
 /// contents, a saved record, a remote dataset, or whatever file is at the exact
 /// path the caller names. `onto_monitor_clear` is here because it lifts a safety
-/// block. `onto_sql_ingest` runs whatever SQL it is given, and
-/// `onto_plan_classical` runs whatever program `fast_downward_bin` names.
+/// block. `onto_plan` and `onto_certify_action` are here because each saves a
+/// plan, and saving one past the retention limit deletes the oldest.
+/// `onto_sql_ingest` runs whatever SQL it is given, and `onto_plan_classical`
+/// runs whatever program `fast_downward_bin` names.
 pub const DESTRUCTIVE_TOOLS: &[&str] = &[
     "onto_action_apply", "onto_action_apply_concurrent", "onto_action_register",
-    "onto_apply", "onto_cache_remove", "onto_clear", "onto_compile_exceptions",
-    "onto_convert", "onto_default_register", "onto_embed", "onto_hnsw_build",
-    "onto_invariant_register", "onto_invariant_remove", "onto_load", "onto_lock",
-    "onto_map", "onto_monitor", "onto_monitor_clear", "onto_pack",
-    "onto_plan_classical", "onto_policy_register", "onto_push",
+    "onto_apply", "onto_cache_remove", "onto_certify_action", "onto_clear",
+    "onto_compile_exceptions", "onto_convert", "onto_default_register", "onto_embed",
+    "onto_hnsw_build", "onto_invariant_register", "onto_invariant_remove", "onto_load",
+    "onto_lock", "onto_map", "onto_monitor", "onto_monitor_clear", "onto_pack",
+    "onto_plan", "onto_plan_classical", "onto_policy_register", "onto_push",
     "onto_reason_incremental", "onto_recompile", "onto_repair", "onto_repo_load",
     "onto_rollback", "onto_rules_import", "onto_save", "onto_sql_ingest",
     "onto_sql_sync_reset", "onto_support_verdict", "onto_unload", "onto_unpack",
@@ -650,11 +651,13 @@ pub const DESTRUCTIVE_TOOLS: &[&str] = &[
 
 /// Tools that can reach another machine through a URL, a database connection, an
 /// embedding provider or a watcher's webhook. `onto_apply` is here because it
-/// runs the watchers. The operator's own governance webhook is not counted,
+/// runs the watchers, and `onto_plan_classical` because the program it runs is
+/// the caller's to name. The operator's own governance webhook is not counted,
 /// since a caller can neither choose nor change where it goes.
 pub const OPEN_WORLD_TOOLS: &[&str] = &[
     "onto_apply", "onto_embed", "onto_import", "onto_import_schema", "onto_marketplace",
-    "onto_monitor", "onto_pull", "onto_push", "onto_search", "onto_sql_ingest",
+    "onto_monitor", "onto_plan_classical", "onto_pull", "onto_push", "onto_search",
+    "onto_sql_ingest",
 ];
 
 /// The MCP annotations for one tool, or `None` when nobody has classified it.

@@ -84,7 +84,8 @@ to ask a person first.
   directory replaces the evidence of the first.
 - `readOnlyHint: false`, `destructiveHint: true`: the call can replace or remove
   something, such as the loaded store, a saved record, or the file at a path you
-  name.
+  name. `onto_plan` and `onto_certify_action` are here because the server keeps
+  the last 100 plans, so saving a new one can delete the oldest.
 - `openWorldHint: true`: the call can reach another machine.
 
 A label describes the most a tool can do with any arguments. `onto_convert` is

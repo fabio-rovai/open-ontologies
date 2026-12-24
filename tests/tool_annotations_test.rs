@@ -11,7 +11,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use open_ontologies::civex::{ActionFrame, certify_action};
 use open_ontologies::graph::GraphStore;
+use open_ontologies::plan::Planner;
 use open_ontologies::server::OpenOntologiesServer;
 use open_ontologies::state::StateDb;
 use open_ontologies::toolfilter::{
@@ -102,4 +104,46 @@ fn the_server_sends_the_labels() {
     assert_eq!(sent("onto_version")["destructiveHint"], false);
     assert_eq!(sent("onto_clear")["destructiveHint"], true);
     assert_eq!(sent("onto_pull")["openWorldHint"], true);
+}
+
+/// Saving a plan past the retention limit deletes the oldest one, and a caller
+/// may still hold its id. So every tool that saves a plan is destructive.
+#[test]
+fn a_tool_that_trims_saved_plans_is_destructive() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = StateDb::open(&tmp.path().join("state.db")).unwrap();
+    let graph = Arc::new(GraphStore::new());
+    let ttl = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n<http://example.org/A> a owl:Class .";
+    let first_plan_is_kept = || {
+        db.conn()
+            .query_row("SELECT EXISTS(SELECT 1 FROM plans WHERE seq = 1)", [], |r| {
+                r.get::<_, bool>(0)
+            })
+            .unwrap()
+    };
+
+    let planner = Planner::new(db.clone(), graph.clone());
+    for _ in 0..100 {
+        planner.plan(ttl).unwrap();
+    }
+    assert!(first_plan_is_kept());
+
+    // `onto_certify_action` never mentions plans in its result, and saves one.
+    let frame: ActionFrame = serde_json::from_value(serde_json::json!({
+        "tool": "onto_apply",
+        "target_iris": ["http://example.org/A"],
+        "proposed_delta_ttl": ttl,
+        "utility_metric": "triple_count_delta",
+        "cost_threshold": 100,
+        "utility_threshold": 0.0,
+        "risk_threshold": 100,
+        "reversible": true,
+    }))
+    .unwrap();
+    certify_action(&db, &graph, &frame).unwrap();
+    assert!(!first_plan_is_kept());
+
+    for tool in ["onto_plan", "onto_certify_action"] {
+        assert!(DESTRUCTIVE_TOOLS.contains(&tool), "{tool} saves a plan");
+    }
 }
