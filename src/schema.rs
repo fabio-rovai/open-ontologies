@@ -106,7 +106,7 @@ impl SchemaIntrospector {
     /// prefixed-name local part: `PN_CHARS_U` or a digit anywhere, and the
     /// rest of `PN_CHARS` after the first character. `.` and `:` are legal in
     /// places but are encoded anyway, which keeps the rule positional only.
-    fn pn_local_char(ch: char, first: bool) -> bool {
+    pub(crate) fn pn_local_char(ch: char, first: bool) -> bool {
         let pn_chars_base = matches!(ch,
             'A'..='Z' | 'a'..='z'
             | '\u{C0}'..='\u{D6}' | '\u{D8}'..='\u{F6}' | '\u{F8}'..='\u{2FF}'
