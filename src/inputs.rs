@@ -336,9 +336,9 @@ pub struct OntoRulesImportInput {
 #[derive(Deserialize, JsonSchema)]
 pub struct OntoReasonInput {
     /// Opt in to durable evidence and derivation capture. Default false. Every
-    /// rule instance is recorded. A property chain has one per path and a key one
-    /// per choice of shared values, so the run is refused, by rule and conclusion,
-    /// when one conclusion has more than 10000 instances.
+    /// rule instance is recorded, except that a property chain and a key are
+    /// recorded in product form: one record per link reached from a start and
+    /// one per shared key value, not one per path or per choice of shared values.
     pub track_derivations: Option<bool>,
     /// Reasoning profile: rdfs (default), owl-rl
     pub profile: Option<String>,

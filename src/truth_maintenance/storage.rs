@@ -10,12 +10,33 @@ use serde::de::DeserializeOwned;
 
 const NS: &str = "https://open-ontologies.org/provenance#";
 
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Header {
     pub revision: u64,
     pub fixpoint_reached: bool,
     pub last_profile: Option<String>,
     pub records: usize,
+    /// The format of the records (#529). A header written before the field
+    /// existed is format /1, and every writer of this build writes
+    /// [`LEDGER_FORMAT`].
+    #[serde(default = "format_v1")]
+    pub format: String,
+}
+
+fn format_v1() -> String {
+    LEDGER_FORMAT_V1.into()
+}
+
+impl Default for Header {
+    fn default() -> Self {
+        Self {
+            revision: 0,
+            fixpoint_reached: false,
+            last_profile: None,
+            records: 0,
+            format: LEDGER_FORMAT.into(),
+        }
+    }
 }
 
 fn node(key: &str) -> NamedNode {
@@ -70,6 +91,12 @@ pub(crate) fn decode(quads: impl IntoIterator<Item = Quad>) -> Result<Option<Led
         match q.predicate.as_str().strip_prefix(NS) {
             Some("header") => {
                 let h: Header = value(&q)?;
+                ensure!(
+                    reads_ledger_format(&h.format),
+                    "unsupported derivation ledger format {:?}",
+                    h.format
+                );
+                ledger.format = h.format;
                 ledger.revision = h.revision;
                 ledger.fixpoint_reached = h.fixpoint_reached;
                 ledger.last_profile = h.last_profile;
@@ -137,10 +164,13 @@ fn replace(txn: &mut Transaction<'_>, h: &mut Header, q: Quad) -> Result<()> {
     Ok(())
 }
 
+/// `fact` is a triple or a [`Node`]. A `Node::Triple` hashes as its triple,
+/// because the node is untagged, so every index written by format /1 is found
+/// by the same key here.
 fn index(
     txn: &mut Transaction<'_>,
     h: &mut Header,
-    fact: &Spelled,
+    fact: &impl Serialize,
     kind: &str,
     key: &str,
 ) -> Result<()> {
@@ -197,12 +227,15 @@ pub(crate) fn publish(txn: &mut Transaction<'_>, before: &Ledger, after: &Ledger
         index(
             txn,
             &mut h,
-            &(d.rule.clone(), d.rule_pack_sha256.clone(), "rule".into()),
+            &(d.rule.clone(), d.rule_pack_sha256.clone(), String::from("rule")),
             "ruleIndex",
             &key,
         )?;
         for p in &d.premises {
             index(txn, &mut h, p, "premiseIndex", &key)?;
+        }
+        for n in &d.support {
+            index(txn, &mut h, &Node::Support(n.clone()), "premiseIndex", &key)?;
         }
     }
     for m in after.materializations.difference(&before.materializations) {
@@ -211,6 +244,7 @@ pub(crate) fn publish(txn: &mut Transaction<'_>, before: &Ledger, after: &Ledger
         index(txn, &mut h, &m.triple, "materializationIndex", &key)?;
     }
     h.revision = after.revision;
+    h.format = LEDGER_FORMAT.into();
     h.fixpoint_reached = after.fixpoint_reached;
     h.last_profile.clone_from(&after.last_profile);
     for c in after
@@ -225,7 +259,7 @@ pub(crate) fn publish(txn: &mut Transaction<'_>, before: &Ledger, after: &Ledger
 
 fn indexed<T: DeserializeOwned>(
     txn: &Transaction<'_>,
-    fact: &Spelled,
+    fact: &impl Serialize,
     index: &str,
     kind: &str,
 ) -> Result<Vec<T>> {
@@ -257,17 +291,26 @@ fn indexed<T: DeserializeOwned>(
 /// Read descendants of changed facts, and ancestors needed to decide their
 /// alternative proofs. Recursive components are grounded from evidence.
 pub(crate) fn component(txn: &Transaction<'_>, seeds: &[Spelled]) -> Result<Option<Ledger>> {
+    let seeds: Vec<Node> = seeds.iter().cloned().map(Node::Triple).collect();
+    component_of(txn, &seeds)
+}
+
+/// [`component`] from any node. A support node (#529) is walked like a
+/// triple, through the same premise and conclusion indexes, and has no
+/// evidence and no materialisation of its own.
+fn component_of(txn: &Transaction<'_>, seeds: &[Node]) -> Result<Option<Ledger>> {
     let Some(h) = header(txn)? else {
         return Ok(None);
     };
     let mut ledger = Ledger {
+        format: h.format,
         revision: h.revision,
         fixpoint_reached: h.fixpoint_reached,
         last_profile: h.last_profile,
         ..Ledger::default()
     };
     let mut downstream = BTreeSet::new();
-    let mut queue: VecDeque<_> = seeds.iter().cloned().collect();
+    let mut queue: VecDeque<Node> = seeds.iter().cloned().collect();
     while let Some(f) = queue.pop_front() {
         if !downstream.insert(f.clone()) {
             continue;
@@ -284,19 +327,24 @@ pub(crate) fn component(txn: &Transaction<'_>, seeds: &[Spelled]) -> Result<Opti
         if !visited.insert(f.clone()) {
             continue;
         }
-        for e in indexed::<Evidence>(txn, &f, "evidenceIndex", "evidence")? {
-            ledger.evidence.insert(e.id.clone(), e);
+        if let Node::Triple(triple) = &f {
+            for e in indexed::<Evidence>(txn, triple, "evidenceIndex", "evidence")? {
+                ledger.evidence.insert(e.id.clone(), e);
+            }
         }
         for d in indexed::<RecordedDerivation>(txn, &f, "conclusionIndex", "derivation")? {
             if d.enabled {
-                queue.extend(d.premises.iter().cloned());
+                queue.extend(d.premises.iter().cloned().map(Node::Triple));
+                queue.extend(d.support.iter().cloned().map(Node::Support));
             }
             ledger.derivations.insert(d.id.clone(), d);
         }
-        if downstream.contains(&f) {
+        if let Node::Triple(triple) = &f
+            && downstream.contains(&f)
+        {
             ledger.materializations.extend(indexed::<SourceQuad>(
                 txn,
-                &f,
+                triple,
                 "materializationIndex",
                 "materialization",
             )?);
@@ -378,12 +426,12 @@ pub(crate) fn invalidate(txn: &mut Transaction<'_>, rule: &str, pack: &str) -> R
     ensure!(header(txn)?.is_some(), "no durable derivations recorded");
     let records = indexed::<RecordedDerivation>(
         txn,
-        &(rule.into(), pack.into(), "rule".into()),
+        &(rule.to_string(), pack.to_string(), String::from("rule")),
         "ruleIndex",
         "derivation",
     )?;
     let seeds: Vec<_> = records.iter().map(|d| d.conclusion.clone()).collect();
-    let before = component(txn, &seeds)?.context("no durable derivations recorded")?;
+    let before = component_of(txn, &seeds)?.context("no durable derivations recorded")?;
     let mut after = before.clone();
     for record in records {
         if let Some(d) = after.derivations.get_mut(&record.id) {

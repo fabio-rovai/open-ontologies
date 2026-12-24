@@ -109,6 +109,158 @@ pub struct RuleInstance {
     pub premises: Vec<Spelled>,
 }
 
+/// A node of the derivation graph that is not a triple of the closure (#529).
+///
+/// `prp-key` and `prp-spo2` have, for one conclusion, as many instances as
+/// there are ways to choose a shared value at every key property or a path
+/// through the chain. A tracked run records them through these nodes instead,
+/// so the record count is a sum where the instance count is a product.
+///
+/// Each node is a fact about the closure that a rule instance reads part of:
+///
+/// * `SharedValue`: `x` and `y` have at least one value of `property` in
+///   common. One record per shared value `z` concludes it from `x property z`
+///   and `y property z`, and a `prp-key` record concludes `x owl:sameAs y`
+///   from the key axiom, its list, the two typings and one of these nodes per
+///   key property.
+/// * `ChainPrefix`: `end` is reached from `start` along the first `links`
+///   members of the chain `property owl:propertyChainAxiom list`. The node
+///   for one link is concluded from that link, the node for `k + 1` links from
+///   the node for `k` and one more link, and a `prp-spo2` record concludes
+///   `start property end` from the axiom, its list and the node for every link.
+///
+/// Expanding the nodes gives back exactly the instances the expanded form
+/// records, which [`expand_product`] does for one choice at a time.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "node", rename_all = "snake_case")]
+pub enum SupportNode {
+    SharedValue {
+        property: String,
+        x: String,
+        y: String,
+    },
+    ChainPrefix {
+        property: String,
+        list: String,
+        links: usize,
+        start: String,
+        end: String,
+    },
+}
+
+/// What a support record concludes: a triple of the closure, or a
+/// [`SupportNode`]. Untagged, so a triple serialises as the three-string array
+/// it always did and a ledger record that concludes one is byte-identical to
+/// one written before this type existed.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum Node {
+    Triple(Spelled),
+    Support(SupportNode),
+}
+
+/// A triple node equals its triple, so code that compared a recorded
+/// conclusion with a triple before support nodes existed still compiles and
+/// still means the same.
+impl PartialEq<Spelled> for Node {
+    fn eq(&self, other: &Spelled) -> bool {
+        matches!(self, Node::Triple(t) if t == other)
+    }
+}
+
+/// One hyperedge of the product form (#529): a rule, what it concludes, the
+/// triples it reads and the support nodes it reads. It holds when all of them
+/// do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SupportRecord {
+    pub rule: &'static str,
+    pub concludes: Node,
+    pub premises: Vec<Spelled>,
+    pub support: Vec<SupportNode>,
+}
+
+/// The triple premises and the support nodes of one record that concludes a
+/// support node, as [`expand_product`] asks for them.
+pub type SupportWitness = (Vec<Spelled>, Vec<SupportNode>);
+
+/// The premises of ONE instance of a product-form conclusion, in the order the
+/// checker reads that rule's premises (`lean/OOCert/Rules.lean`).
+///
+/// `premises` and `support` are those of the record that concludes the triple.
+/// `witness` names, for a support node, the triple premises and support nodes
+/// of one record that concludes it; the caller decides which, and must pick a
+/// record whose own support it can answer for in turn. `None` when a node has
+/// no witness or the record is not of a shape a product-form rule writes.
+///
+/// * `prp-key`: the record reads `c owl:hasKey l`, the cells of `l`,
+///   `x rdf:type c` and `y rdf:type c`, and one `SharedValue` node per key
+///   member, each witnessed by `x m z` and `y m z`. The instance reads the
+///   axiom and the cells, then `x rdf:type c` and the `x` side of every
+///   witness, then `y rdf:type c` and the `y` side.
+/// * `prp-spo2`: the record reads `p owl:propertyChainAxiom l`, the cells of
+///   `l` and one `ChainPrefix` node for the whole chain, witnessed by the last
+///   link and the node one link shorter, down to the first link. The instance
+///   reads the axiom, the cells and the links in path order.
+pub fn expand_product(
+    rule: &str,
+    premises: &[Spelled],
+    support: &[SupportNode],
+    witness: &mut dyn FnMut(&SupportNode) -> Option<SupportWitness>,
+) -> Option<Vec<Spelled>> {
+    match rule {
+        "prp-key" => {
+            let m = premises.len();
+            if m < 4 || support.is_empty() {
+                return None;
+            }
+            let mut xs = Vec::with_capacity(support.len());
+            let mut ys = Vec::with_capacity(support.len());
+            for node in support {
+                let SupportNode::SharedValue { .. } = node else { return None };
+                let (two, below) = witness(node)?;
+                if two.len() != 2 || !below.is_empty() {
+                    return None;
+                }
+                let mut two = two.into_iter();
+                xs.push(two.next()?);
+                ys.push(two.next()?);
+            }
+            let mut out = Vec::with_capacity(m + 2 * support.len());
+            out.extend_from_slice(&premises[..m - 2]);
+            out.push(premises[m - 2].clone());
+            out.extend(xs);
+            out.push(premises[m - 1].clone());
+            out.extend(ys);
+            Some(out)
+        }
+        "prp-spo2" => {
+            let [node] = support else { return None };
+            let mut links = Vec::new();
+            let mut at = node.clone();
+            loop {
+                let SupportNode::ChainPrefix { .. } = &at else { return None };
+                let (link, below) = witness(&at)?;
+                let [link] = <[Spelled; 1]>::try_from(link).ok()?;
+                links.push(link);
+                match <[SupportNode; 1]>::try_from(below) {
+                    Ok([next]) => at = next,
+                    Err(rest) if rest.is_empty() => break,
+                    Err(_) => return None,
+                }
+            }
+            links.reverse();
+            let mut out = premises.to_vec();
+            out.extend(links);
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
+/// The rules a tracked run records in product form (#529). Every other rule is
+/// recorded one instance at a time, as before.
+pub const PRODUCT_FORM_RULES: &[&str] = &["prp-key", "prp-spo2"];
+
 /// One way the closure contradicts itself, spelled out for a consumer that has
 /// no interner.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,7 +293,18 @@ pub struct DerivationGraph {
     /// found each one. That order is topological: a rule read its premises out
     /// of the closure as it stood at the START of the round, so every premise
     /// was concluded in a strictly earlier round or asserted.
+    ///
+    /// From [`Reasoner::derivation_graph`] this is every instance of every
+    /// rule. From [`Reasoner::tracked_derivation_graph`], which is what a
+    /// tracked run records, it holds no instance of the
+    /// [`PRODUCT_FORM_RULES`]: those are in `supports`.
     pub instances: Vec<RuleInstance>,
+    /// The [`PRODUCT_FORM_RULES`] in product form (#529), in the order the
+    /// fixpoint first found each record. Empty from
+    /// [`Reasoner::derivation_graph`]. `instances` and `supports` together
+    /// are the derivation DAG: unfolding every [`SupportNode`] gives back
+    /// every instance the expanded form records.
+    pub supports: Vec<SupportRecord>,
     /// False when the run stopped at the iteration cap instead of a fixpoint.
     /// The closure is then a LOWER BOUND and every answer computed from it is
     /// an answer about a partial closure.
@@ -169,41 +332,71 @@ impl DerivationGraph {
 }
 
 /// The most instances of ONE conclusion a derivation capture records for a
-/// rule whose instances multiply (#518).
+/// rule whose instances multiply, when it records them expanded (#518).
 ///
-/// A capture records every instance of a rule, because the ledger retracts by
-/// asking which recorded instances still stand and an instance it never saw is
-/// a support it cannot count. For `prp-spo2` and `prp-key` the instances of one
-/// conclusion are a PRODUCT: one per path through the chain, one per choice of
-/// a shared value at every key property. Eight values at each of six key
-/// properties is 262,144 instances of one `owl:sameAs`, in each direction, from
-/// a graph of 52 lines, and that run did not come back.
+/// [`Reasoner::derivation_graph`] records every instance of a rule, because
+/// the provenance and justification tools read every instance. For `prp-spo2`
+/// and `prp-key` the instances of one conclusion are a PRODUCT: one per path
+/// through the chain, one per choice of a shared value at every key property.
+/// Eight values at each of six key properties is 262,144 instances of one
+/// `owl:sameAs`, in each direction, from a graph of 52 lines, and that run did
+/// not come back.
 ///
-/// Past this many the run stops and says which rule, which conclusion and what
-/// multiplied. Recording some of them is not an option: a ledger holding part
-/// of a conclusion's support would withdraw the conclusion while an unrecorded
-/// instance still stood. The figure is a few seconds of recording on a debug
-/// build, which measured about a millisecond an instance.
+/// Past this many the capture stops and says which rule, which conclusion and
+/// what multiplied. Recording some of them is not an option: a support held in
+/// part is a false statement about where the conclusion came from. The figure
+/// is a few seconds of recording on a debug build, which measured about a
+/// millisecond an instance.
+///
+/// A tracked run (`--track-derivations`) no longer meets this limit. It
+/// records the two rules in product form ([`SupportNode`], #529), where the
+/// count is a sum, and records every other rule expanded, none of which
+/// multiplies like this.
 pub const MAX_CAPTURED_INSTANCES_OF_ONE_CONCLUSION: u64 = 10_000;
 
-/// What a run says when a capture would pass the limit above.
+/// What a capture says when it would pass the limit above.
 fn capture_would_multiply(rule: &str, conclusion: &str, instances: &str, of_what: &str) -> anyhow::Error {
     anyhow::anyhow!(
-        "this run records every instance of every rule, and {rule} has one instance for \
-         {of_what}: {instances} of them conclude {conclusion}, past the limit of \
+        "this derivation graph records every instance of every rule, and {rule} has one \
+         instance for {of_what}: {instances} of them conclude {conclusion}, past the limit of \
          {MAX_CAPTURED_INSTANCES_OF_ONE_CONCLUSION} for one conclusion. The count is a product, \
          so it grows with every link of the chain or property of the key. Nothing was written. \
-         Run the same reasoning without --track-derivations, which keeps one derivation of each \
-         conclusion and is not affected; a ledger that held only some of these instances would \
-         withdraw the conclusion while another instance still stood"
+         A tool that reads every instance (provenance, justification) cannot answer over this \
+         graph. Reasoning with --track-derivations records these two rules in product form and \
+         is not affected, and reasoning without it keeps one derivation of each conclusion"
     )
 }
+
+/// A [`SupportNode`] over interned ids, before it is spelled.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Held {
+    /// `SupportNode::SharedValue`: property, x, y.
+    Shared(u32, u32, u32),
+    /// `SupportNode::ChainPrefix`: property, list head, links, start, end.
+    Prefix(u32, u32, u32, u32, u32),
+}
+
+/// What a product-form record concludes, over interned ids.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Concludes {
+    Fact(Fact),
+    Node(Held),
+}
+
+/// One record of the product form over interned ids: rule, conclusion, triple
+/// premises, support nodes.
+type HeldRecord = (&'static str, Concludes, Vec<Fact>, Vec<Held>);
 
 /// Collector threaded through the fixpoint when a caller asked for the DAG.
 #[derive(Default)]
 struct Capture {
+    /// Record the [`PRODUCT_FORM_RULES`] in product form (#529) and not one
+    /// instance at a time. A tracked run sets it; `derivation_graph` does not.
+    product: bool,
     seen: HashSet<(&'static str, Fact, Vec<Fact>)>,
     instances: Vec<(&'static str, Fact, Vec<Fact>)>,
+    supports_seen: HashSet<HeldRecord>,
+    supports: Vec<HeldRecord>,
     out: Option<DerivationGraph>,
 }
 
@@ -1907,7 +2100,36 @@ impl Reasoner {
                  DAG to explain from; run rdfs, owl-rl or owl-rl-ext"
             );
         }
-        let mut cap = Capture::default();
+        Self::capture_derivation_graph(graph, profile, false)
+    }
+
+    /// The derivation DAG a tracked run records (#529): every rule instance
+    /// expanded as [`derivation_graph`](Self::derivation_graph) gives it,
+    /// except the [`PRODUCT_FORM_RULES`], which are in
+    /// [`DerivationGraph::supports`] in product form. The closure is the same.
+    /// Nothing is materialised and nothing is recorded in the store.
+    pub fn tracked_derivation_graph(
+        graph: &Arc<GraphStore>,
+        profile: &str,
+    ) -> anyhow::Result<DerivationGraph> {
+        if profile == "owl-dl" {
+            anyhow::bail!(
+                "the owl-dl tableaux path records no rule applications, so there is no derivation \
+                 DAG to record; run rdfs, owl-rl or owl-rl-ext"
+            );
+        }
+        Self::capture_derivation_graph(graph, profile, true)
+    }
+
+    fn capture_derivation_graph(
+        graph: &Arc<GraphStore>,
+        profile: &str,
+        product: bool,
+    ) -> anyhow::Result<DerivationGraph> {
+        let mut cap = Capture {
+            product,
+            ..Capture::default()
+        };
         Self::run_scoped_capturing(
             graph,
             profile,
@@ -2379,17 +2601,26 @@ impl Reasoner {
         // disconnected nodes wearing the word "derivation".
         // Durable capture is opt-in; ordinary materialisation keeps the
         // original rule loop and does not allocate provenance instances.
-        let mut durable_capture = Capture::default();
+        // A tracked run records prp-key and prp-spo2 in product form (#529).
+        let mut durable_capture = Capture {
+            product: true,
+            ..Capture::default()
+        };
         let mut capture = if track_derivations && capture.is_none() {
             Some(&mut durable_capture)
         } else {
             capture
         };
         let certify = certificate_dir.is_some() || capture.is_some();
-        // A capture wants every rule instance, and prp-spo2 has one per path.
-        // Nothing else does, and the rule follows each path once when this is
-        // false.
+        // A capture wants every rule instance. Without one, the equality
+        // rules skip an identity the closure already holds.
         let every_instance = capture.is_some();
+        // prp-spo2 has one instance per path and prp-key one per witness
+        // tuple, and the two rules follow each path once and take one witness
+        // unless a capture records them expanded. A capture in product form
+        // records the product beside that walk instead, below (#529).
+        let product_form = capture.as_ref().is_some_and(|c| c.product);
+        let expand_products = every_instance && !product_form;
         let mut derivations: Vec<Derivation> = Vec::new();
         let mut recorded: HashSet<Fact> = HashSet::new();
 
@@ -2527,6 +2758,10 @@ impl Reasoner {
             // rule added later gets the guard without its author remembering.
             // Deriving less is the sound direction, and the count is reported
             // rather than swallowed.
+            // The product-form records this round's prp-key and prp-spo2
+            // sites found, kept apart from `emit` and handed to the capture
+            // once the round's rules have run.
+            let mut round_supports: Vec<HeldRecord> = Vec::new();
             let interner_ref = &interner;
             let refused_ref = &mut refused;
             let samples_ref = &mut skipped_samples;
@@ -2589,7 +2824,14 @@ impl Reasoner {
                 // derived is the whole point: it is a second justification and
                 // a second monomial, and a log that keeps only firsts cannot
                 // see either.
-                if let Some(cap) = cap_ref.as_mut() {
+                //
+                // A capture in product form takes prp-key and prp-spo2 from
+                // the records their sites push to `round_supports`, and not
+                // from here: the instance fired here is the one witness the
+                // closure needs, and the records already hold it.
+                if let Some(cap) = cap_ref.as_mut()
+                    && !(cap.product && PRODUCT_FORM_RULES.contains(&rule))
+                {
                     let key = (rule, t, premises.clone());
                     if cap.seen.insert(key.clone()) {
                         cap.instances.push(key);
@@ -3021,6 +3263,92 @@ impl Reasoner {
                         // Never taken: a list with no member is not kept. An
                         // empty chain has no first link to start a path from.
                         let Some(&first) = members.first() else { continue };
+                        // The product form (#529), the usual binarisation of a
+                        // chain rule. From each start `u1` there is one record
+                        // per link it reaches, concluding the node "the end of
+                        // this link is reached from u1 along the first k
+                        // members" from the link and the node one link shorter,
+                        // and one record per end concluding `u1 p end` from the
+                        // axiom, its list and the node for all n links. The
+                        // count is bounded by starts times links times n, where
+                        // the paths are the fan-out to the power n.
+                        //
+                        // `finish[k]` holds the nodes a path along members k..
+                        // leaves from, so a link is recorded only when it lies
+                        // on a path that reaches an end. Unfolding the records
+                        // then gives every path the walk below follows when
+                        // it records every instance, and none that stops short.
+                        //
+                        // A path whose link at some position is the conclusion
+                        // itself is left out of the walk, and here it is not:
+                        // the node it passes through is the same node other
+                        // paths do. Its records need the conclusion to ground
+                        // the conclusion, which grounds nothing, so the ledger
+                        // keeps what it would have kept without them.
+                        if product_form {
+                            let mut finish: Vec<HashSet<u32>> = vec![HashSet::new(); n];
+                            for k in (0..n).rev() {
+                                let mut leaves = HashSet::new();
+                                for &(s, o) in &links[&members[k]] {
+                                    if k + 1 == n || finish[k + 1].contains(&o) {
+                                        leaves.insert(s);
+                                    }
+                                }
+                                finish[k] = leaves;
+                            }
+                            let ends_here = |k: usize, w: u32| k == n || finish[k].contains(&w);
+                            let fixed: Vec<Fact> = std::iter::once((*p, owl_chain, *head))
+                                .chain(chain.iter().copied())
+                                .collect();
+                            for run in links[&first].chunk_by(|a, b| a.0 == b.0) {
+                                let u1 = run[0].0;
+                                if !finish[0].contains(&u1)
+                                    || !writable_triple(interner.resolve(u1), interner.resolve(*p))
+                                {
+                                    continue;
+                                }
+                                let prefix = |k: usize, v: u32| Held::Prefix(*p, *head, k as u32, u1, v);
+                                let mut level: Vec<u32> = Vec::new();
+                                for &(_, u2) in run {
+                                    if ends_here(1, u2) {
+                                        round_supports.push((
+                                            "prp-spo2",
+                                            Concludes::Node(prefix(1, u2)),
+                                            vec![(u1, first, u2)],
+                                            Vec::new(),
+                                        ));
+                                        level.push(u2);
+                                    }
+                                }
+                                for (k, &m) in members.iter().enumerate().skip(1) {
+                                    let mut next: Vec<u32> = Vec::new();
+                                    for &v in &level {
+                                        for &(_, w) in from(m, v) {
+                                            if ends_here(k + 1, w) {
+                                                round_supports.push((
+                                                    "prp-spo2",
+                                                    Concludes::Node(prefix(k + 1, w)),
+                                                    vec![(v, m, w)],
+                                                    vec![prefix(k, v)],
+                                                ));
+                                                next.push(w);
+                                            }
+                                        }
+                                    }
+                                    next.sort_unstable();
+                                    next.dedup();
+                                    level = next;
+                                }
+                                for &w in &level {
+                                    round_supports.push((
+                                        "prp-spo2",
+                                        Concludes::Fact((u1, *p, w)),
+                                        fixed.clone(),
+                                        vec![prefix(n, w)],
+                                    ));
+                                }
+                            }
+                        }
                         // `nodes` is u1 ... uk+1 for the k links chosen so far.
                         // Frame j holds the candidates for link j + 2 and how
                         // many of them have been tried. An explicit stack, so a
@@ -3057,7 +3385,7 @@ impl Reasoner {
                                     let own_link = (0..n).any(|i| {
                                         members[i] == *p && nodes[i] == u1 && nodes[i + 1] == nodes[n]
                                     });
-                                    if !own_link && every_instance {
+                                    if !own_link && expand_products {
                                         let found = paths_to.entry(nodes[n]).or_insert(0);
                                         *found += 1;
                                         if *found > MAX_CAPTURED_INSTANCES_OF_ONE_CONCLUSION {
@@ -3091,7 +3419,7 @@ impl Reasoner {
                                         };
                                         emit(Fired::Chained("prp-spo2", t, &premises));
                                     }
-                                } else if every_instance || expanded.insert((k, nodes[k])) {
+                                } else if expand_products || expanded.insert((k, nodes[k])) {
                                     frames.push((from(members[k], nodes[k]), 0));
                                 }
                                 // The next candidate of the deepest frame that
@@ -3297,7 +3625,74 @@ impl Reasoner {
                                     };
                                     emit(Fired::Chained("prp-key", (x, owl_sameas, y), &premises));
                                 };
-                                if !every_instance {
+                                if !expand_products {
+                                    // The product form (#529): one record per
+                                    // key position and shared value, concluding
+                                    // the node "x and y share a value of this
+                                    // property", and one record concluding the
+                                    // identity from the axiom, its list, the two
+                                    // typings and one such node per position.
+                                    // The count is the sum of the shared values
+                                    // where the instances are their product.
+                                    //
+                                    // A value that is `y` itself at an
+                                    // `owl:sameAs` position is the instance
+                                    // `cites_itself` leaves out, and it is left
+                                    // out here for the same reason. The node is
+                                    // only ever read by a record concluding
+                                    // `x owl:sameAs y`, so a tuple avoids citing
+                                    // itself exactly when every value in it
+                                    // does, and unfolding the records gives the
+                                    // instances the expanded form records.
+                                    if product_form {
+                                        let mut tied = true;
+                                        for k in 0..n {
+                                            let (a, b) = (values[i * n + k], values[j * n + k]);
+                                            shared[k].clear();
+                                            let (mut ia, mut ib) = (0, 0);
+                                            while ia < a.len() && ib < b.len() {
+                                                match a[ia].2.cmp(&b[ib].2) {
+                                                    std::cmp::Ordering::Less => ia += 1,
+                                                    std::cmp::Ordering::Greater => ib += 1,
+                                                    std::cmp::Ordering::Equal => {
+                                                        let z = a[ia].2;
+                                                        if !(members[k] == owl_sameas && z == y) {
+                                                            shared[k].push(z);
+                                                        }
+                                                        ia += 1;
+                                                        ib += 1;
+                                                    }
+                                                }
+                                            }
+                                            if shared[k].is_empty() {
+                                                tied = false;
+                                                break;
+                                            }
+                                        }
+                                        if tied {
+                                            for (k, &m) in members.iter().enumerate() {
+                                                for &z in &shared[k] {
+                                                    round_supports.push((
+                                                        "prp-key",
+                                                        Concludes::Node(Held::Shared(m, x, y)),
+                                                        vec![(x, m, z), (y, m, z)],
+                                                        Vec::new(),
+                                                    ));
+                                                }
+                                            }
+                                            let mut fixed = Vec::with_capacity(chain.len() + 3);
+                                            fixed.push((*c, owl_has_key, *head));
+                                            fixed.extend(chain.iter().copied());
+                                            fixed.push((x, rdf_type, *c));
+                                            fixed.push((y, rdf_type, *c));
+                                            round_supports.push((
+                                                "prp-key",
+                                                Concludes::Fact((x, owl_sameas, y)),
+                                                fixed,
+                                                members.iter().map(|&m| Held::Shared(m, x, y)).collect(),
+                                            ));
+                                        }
+                                    }
                                     for k in 0..n {
                                         let Some(z) =
                                             least_shared(values[i * n + k], values[j * n + k])
@@ -3704,6 +4099,17 @@ impl Reasoner {
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // The round's product-form records, each kept once. A record found
+            // in an earlier round is found again in every later one, because
+            // the closure only grows, so the last round has them all.
+            if let Some(cap) = capture.as_mut() {
+                for record in round_supports {
+                    if cap.supports_seen.insert(record.clone()) {
+                        cap.supports.push(record);
                     }
                 }
             }
@@ -4298,11 +4704,40 @@ impl Reasoner {
                     premises: ps.iter().map(&spell).collect(),
                 })
                 .collect();
+            let term = |id: u32| inverses.unname(interner.resolve(id)).to_string();
+            let node = |h: &Held| match *h {
+                Held::Shared(property, x, y) => SupportNode::SharedValue {
+                    property: term(property),
+                    x: term(x),
+                    y: term(y),
+                },
+                Held::Prefix(property, list, links, start, end) => SupportNode::ChainPrefix {
+                    property: term(property),
+                    list: term(list),
+                    links: links as usize,
+                    start: term(start),
+                    end: term(end),
+                },
+            };
+            let supports: Vec<SupportRecord> = cap
+                .supports
+                .iter()
+                .map(|(rule, concludes, premises, support)| SupportRecord {
+                    rule,
+                    concludes: match concludes {
+                        Concludes::Fact(f) => Node::Triple(spell(f)),
+                        Concludes::Node(h) => Node::Support(node(h)),
+                    },
+                    premises: premises.iter().map(&spell).collect(),
+                    support: support.iter().map(node).collect(),
+                })
+                .collect();
             cap.out = Some(DerivationGraph {
                 profile_used: profile_used.to_string(),
                 asserted: facts.iter().map(&spell).collect(),
                 closure: triple_set.iter().map(&spell).collect(),
                 instances,
+                supports,
                 fixpoint_reached,
                 iterations,
                 clashes: clashes
