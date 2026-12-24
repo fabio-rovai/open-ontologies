@@ -6,6 +6,11 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **A test set for whether a model picks the right tool (#508).**
+  `benchmark/tool_choice` holds 40 requests in plain language, most written
+  around tools that are easy to confuse, and a runner that scores a model's
+  first call against the server's own tool list. It compares two runs, so a
+  change to a description can be measured. No model results are included.
 - **There is now a bridge between Graphiti and Open Ontologies.** This bridge
   will build the entity types, edge types and edge type map for Graphiti from
   an OWL ontology. The bridge will also write the nodes and edges that were
