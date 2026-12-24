@@ -135,6 +135,19 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **The `owl-rl` and `owl-rl-ext` profiles now conclude through an anonymous
+  inverse property (#528).** An anonymous inverse is a blank node written with
+  `owl:inverseOf`. In the run, each such blank node is assigned a reserved IRI,
+  so the conclusion through the blank node is certified by the existing
+  checkers. The store keeps the blank node. A conclusion with a reserved IRI as
+  its predicate is used but never written. Each certificate gains a file,
+  `skolem.tsv`, that maps each reserved IRI to its blank node, and packs carry
+  it. Decision 0022 provides a written argument explaining why the naming is
+  sound. This argument has not been machine-checked. `onto_dlp_boundary` now
+  lists these axioms in a new group,
+  `inside_the_fragment_through_an_anonymous_inverse`. A derivation ledger
+  recorded before this change will refuse export because the hash of the
+  built-in rules has changed.
 - **Realization no longer takes a punned individual for the class of the same
   name.** One IRI can name both a class and an individual. In the owl-dl
   profile, realization treated the two as the same thing, and therefore an

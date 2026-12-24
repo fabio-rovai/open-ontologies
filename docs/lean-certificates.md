@@ -86,6 +86,10 @@ inside one.
 - `refutation.tsv`, only when the run found a contradiction it can certify: the line `oo-refute/1`,
   then the derivation steps that reached the clash in the same spelling as `derivations.tsv`, then
   one `refute TAB rule` line with the clash rule's premises. See the refutation section below.
+- `skolem.tsv`: a file that is created when the run names an anonymous inverse property
+  ([decision 0022](decisions/0022-an-anonymous-inverse-is-named-for-the-run-and-spelled-blank-in-the-store.md)).
+  This file contains one line for each blank node that is named. The line contains the blank node,
+  a tab, and the IRI that was assigned to the blank node by the run.
 
 ## Carrying a certificate inside a pack
 
@@ -97,9 +101,9 @@ without trusting the engine that wrote the pack. See
 [decision 0017](decisions/0017-a-pack-carries-its-own-proof.md).
 
 **Which files travel.** Only the names a run of this engine writes: `asserted.tsv`,
-`asserted.sha256`, `derivations.tsv`, `horn.tsv`, `rules.tsv`, `scope.tsv` and `refutation.tsv`. The
-list is a whitelist in both directions. At pack time it stops whatever an earlier run left in the
-directory going under the digest; at unpack time the names come from the sender, and a pack naming
+`asserted.sha256`, `derivations.tsv`, `horn.tsv`, `rules.tsv`, `scope.tsv`, `refutation.tsv` and
+`skolem.tsv`. The list is a whitelist in both directions. At pack time it stops whatever an
+earlier run left in the directory going under the digest; at unpack time the names come from the sender, and a pack naming
 `../../.ssh/authorized_keys` would otherwise be written wherever the receiver's scratch directory
 resolves that to. The files travel as TEXT, not base64, so a pack stays diffable for the same reason
 the graph is sorted.
@@ -982,9 +986,12 @@ Stated rather than discovered later.
   `skipped_unserialisable` and `skipped_examples`. This is reachable from ordinary OWL: `:p
   rdfs:subPropertyOf [ owl:inverseOf :q ]` is what the OWL 2 mapping to RDF produces for
   `SubObjectPropertyOf(:p ObjectInverseOf(:q))`, and it makes `rdfs7` conclude a triple with a
-  blank node in predicate position. `onto_dlp_boundary` lists the axioms that this blocks, under
-  `inside_the_fragment_but_a_property_is_a_blank_node`. Giving the inverse property a name avoids
-  it. Issue #528 tracks keeping such a triple as a premise.
+  blank node in predicate position. Since #528 the engine names a blank node that is the subject
+  or object of an asserted `owl:inverseOf` triple before the run. `SubObjectPropertyOf(:p
+  ObjectInverseOf(:q))` now concludes through the inverse. `asserted.tsv` and `derivations.tsv`
+  contain the names, and `skolem.tsv` maps each name back to its blank node. Decision
+  [0022](decisions/0022-an-anonymous-inverse-is-named-for-the-run-and-spelled-blank-in-the-store.md)
+  rests on a renaming argument that has not been machine-checked.
 - **The rule table is this engine's, not W3C's.** `by_rule` describes what this engine did. It is
   not an OWL 2 RL conformance claim, and the engine does not implement every rule in the profile.
 - **The Rust and Python reasoners are NOT independent, so their agreement is worth less than it
