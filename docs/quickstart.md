@@ -62,7 +62,7 @@ open-ontologies validate pizza.ttl
   open-ontologies load pizza.ttl
   open-ontologies query "PREFIX owl: <http://www.w3.org/2002/07/owl#> SELECT ?class WHERE { ?class a owl:Class }" --pretty
 
-  # Run SHIQ tableaux reasoning against the same graph.
+  # Run SHOIQ tableaux reasoning against the same graph.
   open-ontologies reason --profile owl-dl
   # Use a 30 s budget per phase for this run (overrides [reasoner] in config.toml).
   open-ontologies reason --profile owl-dl --phase-timeout-ms 30000
@@ -77,6 +77,6 @@ open-ontologies init  # on an embeddings build, downloads a 448 MB ONNX model an
 
 - [Data Pipeline](data-pipeline.md) -- ingest CSV/JSON/Parquet into your ontology
 - [Ontology Lifecycle](lifecycle.md) -- plan, enforce, apply, monitor changes
-- [SHIQ Reasoning](reasoning.md) -- native Rust SHIQ tableaux, no nominals
+- [SHOIQ Reasoning](reasoning.md) -- native Rust SHOIQ tableaux, with nominals
 - [Semantic Embeddings](embeddings.md) -- dual-space search (text + Poincare)
 - [Benchmarks](benchmarks.md) -- performance numbers and comparisons

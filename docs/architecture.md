@@ -36,7 +36,7 @@ flowchart TD
         subgraph Core2["Core Engine"]
             GraphStore["Oxigraph Triple Store\nRDF/OWL in-memory\nSPARQL 1.1"]
             SQLite["SQLite\nlineage events\nversion snapshots\nlint/enforce feedback\nembedding vectors"]
-            Reasoner["DL Reasoner\nSHIQ tableaux\nRDFS · OWL-RL"]
+            Reasoner["DL Reasoner\nSHOIQ tableaux\nRDFS · OWL-RL"]
             Embedder["Embedding Engine\ntract-onnx (ONNX)\ntext + Poincaré structural"]
         end
     end

@@ -32,6 +32,26 @@ All notable changes to Open Ontologies are documented here.
   disagreement to a small ontology. If the engine returns a wrong answer
   without flagging it as incomplete, the tool fails. How to run it is in the
   README in `benchmark/reasoner`.
+- **The `owl-dl` tableau now reads nominals, so its logic is SHOIQ.** An
+  `owl:oneOf` over individuals and an object `owl:hasValue` are read as
+  nominals. `owl:sameAs`, `owl:differentFrom` and `owl:AllDifferent` over
+  named individuals are read through their nominals too. A data
+  `owl:hasValue` or `owl:oneOf` is still flagged as not modelled. Before this
+  change an ontology with `owl:hasValue` got no answer. Against HermiT, the
+  count of wrong answers given without a flag remains at zero. No model
+  certificate is written when an axiom uses a nominal, because the Lean model
+  has no nominal. A refutation certificate is still written.
+- **A merge that clashes is not tried again in another order.** When two
+  nodes are merged in the tableau and the merge clashes, that proves the two
+  nodes are different. The merges tried after it now carry that inequality,
+  so the search does not try the same merge again in another order. A test
+  with a functional role and seven successors used to run out of its budget.
+  It now completes in 0.04 seconds.
+- **A union inside a conjunction is split before absorption.** A union inside
+  a conjunction on the left of an axiom is now split into separate axioms, one
+  per case, up to 32 cases. The change does not affect the meaning of the
+  ontology. Without this change, reading the nominals in Pizza made its
+  classification about ten times slower.
 - **The tableau reads the top and bottom properties.** The tableau now reads
   `owl:topObjectProperty` as the universal role, and `owl:bottomObjectProperty`
   and `owl:bottomDataProperty` as relating nothing. An individual typed
@@ -128,6 +148,23 @@ All notable changes to Open Ontologies are documented here.
   `inside_the_fragment_through_an_anonymous_inverse`. A derivation ledger
   recorded before this change will refuse export because the hash of the
   built-in rules has changed.
+- **Realization no longer takes a punned individual for the class of the same
+  name.** One IRI can name both a class and an individual. In the owl-dl
+  profile, realization treated the two as the same thing, and therefore an
+  individual could be given a type that does not follow from the ontology. No
+  longer is this the case.
+- **A punned individual keeps its own types.** A subject typed owl:Class was
+  never read as an individual, even when it was also declared
+  owl:NamedIndividual, so its own type assertions were dropped. An
+  inconsistent ontology could then come back consistent. A subject declared
+  owl:NamedIndividual is now read as an individual even when it also names a
+  class.
+- **The DL differential files an answer withheld outside OWL 2 DL as
+  OUTSIDE_DL.** `tools/dl_differential.py` compares the `owl-dl` tableau with
+  HermiT. In the past, when the engine would not give an answer because the
+  ontology was outside OWL 2 DL, the script reported this as TIMEOUT. The
+  script now reports it as OUTSIDE_DL. When the engine runs out of budget, it
+  still reports TIMEOUT.
 - **Studio Undo no longer drops a version when the project file cannot be
   saved.** The failed save was only logged, so the undone edit came back at
   the next start. Undo now shows a message, restores the version it was

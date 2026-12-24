@@ -46,6 +46,11 @@ VERDICTS, per difference, in order of severity:
   UNSUPPORTED     our answer is missing or wrong, and our output said
                   `complete: false` and named a construct under
                   `constructs_not_modelled`. Flagged, so not blocking.
+  OUTSIDE_DL      our answer is missing or differs, nothing ran out and no
+                  construct was flagged, and our report says the graph is
+                  outside OWL 2 DL (`owl2_dl.in_owl2_dl: false`), which is why
+                  `consistent: true` was withheld. Not blocking. It used to be
+                  filed under TIMEOUT, which read as a search that ran out.
   TIMEOUT         either side ran out: our `budget_exhausted_in` or an
                   undetermined class, or HermiT's timeout. Not blocking.
   HERMIT_UNSUPPORTED  HermiT refused a datatype outside the OWL 2 datatype map
@@ -178,7 +183,7 @@ W3C_URL = "https://www.w3.org/2009/11/owl-test/all.rdf"
 W3C_SHA256 = "5383f1ddf4cf2f03703a2f886f41d4e5bc375633a1cfa94a03254fd89330f8bb"
 
 SEVERITY = ["WRONG_POSITIVE", "WRONG_NEGATIVE", "PARSE_DIFFERS", "HERMIT_UNSUPPORTED", "UNSUPPORTED",
-             "TIMEOUT", "NOT_COMPARED", "AGREE"]
+             "OUTSIDE_DL", "TIMEOUT", "NOT_COMPARED", "AGREE"]
 BLOCKING = ("WRONG_POSITIVE", "WRONG_NEGATIVE")
 
 # The engine's own words for what it does not model, as `constructs_not_modelled`
@@ -353,6 +358,7 @@ def engine_view(r):
         "search_finished": r.get("search_finished"),
         "flags": sorted({c.get("construct") for c in r.get("constructs_not_modelled") or []}),
         "budget": list(r.get("budget_exhausted_in") or []),
+        "outside_dl": (r.get("owl2_dl") or {}).get("in_owl2_dl") is False,
         "unsat": unsat,
         "undet": undet,
         "pairs": pairs,
@@ -364,7 +370,8 @@ def engine_view(r):
 
 
 def ctx_of(view):
-    return {"complete": view["complete"], "flags": view["flags"], "budget": view["budget"]}
+    return {"complete": view["complete"], "flags": view["flags"], "budget": view["budget"],
+            "outside_dl": view.get("outside_dl", False)}
 
 
 # ---------------------------------------------------------------------------
@@ -491,16 +498,22 @@ def judge(o_pos, h_pos, ctx, committed):
     if h_pos is None:
         return "TIMEOUT"
     if o_pos is None:
-        if ctx["budget"] or not ctx["flags"]:
+        if ctx["budget"]:
             return "TIMEOUT"
-        return "UNSUPPORTED"
+        if ctx["flags"]:
+            return "UNSUPPORTED"
+        return "OUTSIDE_DL" if ctx.get("outside_dl") else "TIMEOUT"
     if o_pos == h_pos:
         return None
     if not o_pos:
         return "WRONG_NEGATIVE"
     if committed or ctx["complete"] is True:
         return "WRONG_POSITIVE"
-    return "UNSUPPORTED" if ctx["flags"] else "TIMEOUT"
+    if ctx["flags"]:
+        return "UNSUPPORTED"
+    if ctx.get("outside_dl") and not ctx["budget"]:
+        return "OUTSIDE_DL"
+    return "TIMEOUT"
 
 
 WORD = {
@@ -2016,6 +2029,16 @@ def comparator_checks():
          {**H, "weakened": True}, "HERMIT_UNSUPPORTED"),
         ("missed unsat, weakened oracle", view(pairs={("x:A", "x:B")}), {**H, "weakened": True},
          "WRONG_POSITIVE"),
+        ("consistency withheld outside OWL 2 DL", view(consistent=None, complete=False, outside_dl=True,
+                                                       unsat={"x:X"}, pairs={("x:A", "x:B")}), H, "OUTSIDE_DL"),
+        ("missed unsat outside OWL 2 DL", view(pairs={("x:A", "x:B")}, complete=False, outside_dl=True), H,
+         "OUTSIDE_DL"),
+        ("missed unsat outside OWL 2 DL, budget", view(pairs={("x:A", "x:B")}, complete=False, outside_dl=True,
+                                                       budget=["satisfiability"]), H, "TIMEOUT"),
+        ("missed unsat outside OWL 2 DL, flagged", view(pairs={("x:A", "x:B")}, complete=False, outside_dl=True,
+                                                        flags=["owl:oneOf"]), H, "UNSUPPORTED"),
+        ("missed unsat outside OWL 2 DL, complete", view(pairs={("x:A", "x:B")}, outside_dl=True), H,
+         "WRONG_POSITIVE"),
     ]
     for name, ours, herm, want in cases:
         got = case_verdict(compare_query(ours, herm))
@@ -2139,9 +2162,10 @@ def write_report(args, meta, controls, corpora, repros):
         diff_counts = collections.Counter(d["verdict"] for r in rows for d in r.get("diffs") or [])
         how = collections.Counter(
             "{} ({})".format(d["verdict"], "abstained" if d["ours"] == "UNKNOWN" else "answered wrongly")
-            for r in rows for d in r.get("diffs") or [] if d["verdict"] in ("UNSUPPORTED", "TIMEOUT"))
+            for r in rows for d in r.get("diffs") or [] if d["verdict"] in ("UNSUPPORTED", "OUTSIDE_DL", "TIMEOUT"))
         flagged_wrong_cases = sum(1 for r in rows if any(
-            d["verdict"] in ("UNSUPPORTED", "TIMEOUT") and d["ours"] != "UNKNOWN" for d in r.get("diffs") or []))
+            d["verdict"] in ("UNSUPPORTED", "OUTSIDE_DL", "TIMEOUT") and d["ours"] != "UNKNOWN"
+            for d in r.get("diffs") or []))
         summary[cname] = {
             "cases": len(rows),
             "case_verdicts": dict(collections.Counter(r["verdict"] for r in rows)),
@@ -2251,7 +2275,7 @@ def markdown(rep):
     L.append("")
     L.append("## Cases that were not compared\n")
     for c, rows in rep["cases"].items():
-        nc = [r for r in rows if r["verdict"] in ("NOT_COMPARED", "TIMEOUT", "PARSE_DIFFERS")]
+        nc = [r for r in rows if r["verdict"] in ("NOT_COMPARED", "OUTSIDE_DL", "TIMEOUT", "PARSE_DIFFERS")]
         if not nc:
             continue
         L.append("### {} ({})\n".format(c, len(nc)))
