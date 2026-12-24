@@ -441,7 +441,7 @@ not arrive.
 - The parser and the file format (`lean/OOCert/Parse.lean`, `lean/Main.lean`). A parse error
   rejects.
 - Anything outside the forward-chaining family: the SHACL validator (the pyshacl differential in
-  `tools/shacl_differential.py` is its gate), the SHIQ tableaux reasoner, the RDF parsers.
+  `tools/shacl_differential.py` is its gate), the SHOIQ tableaux reasoner, the RDF parsers.
 - Datatype semantics. Two spellings of one literal value are two terms. No rule compares literals
   by value, so nothing is lost, but do not read `Entails` as datatype-aware.
 
@@ -615,7 +615,7 @@ two disjoint makes `:Lion` unsatisfiable, and until something is asserted to BE 
 rule-based route has nothing to fire on. That is a boundary of forward chaining, not a defect in the
 producer.
 
-The SHIQ tableau (`--profile owl-dl`, `src/tableaux.rs`) does see it, and reports
+The SHOIQ tableau (`--profile owl-dl`, `src/tableaux.rs`) does see it, and reports
 `unsatisfiable_classes`. **What the command returns carries no certificate**, which its own report
 already states (`"not_covered": "unsatisfiability and inconsistency carry no certificate"`). No
 `oo-refute/1` refutation is emitted from it, and the obstruction is precise rather than a matter of

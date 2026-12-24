@@ -7,6 +7,11 @@ found that triggers the behaviour.
 
 **Found:** 2026-07-27, while repairing the LUBM benchmark harness.
 
+**Fixed** by the nominals stage. The file is now read with nominals. The answer
+is consistent and complete in a tenth of a second. The engine before that stage
+returned at once without an answer and flagged hasValue.
+The rest of this entry describes the engine before that stage.
+
 `owl:hasValue` introduces a nominal (`∃R.{o}`), the "O" in SHOIQ. This
 reasoner has no nominal constructor: `Concept` in `src/tableaux.rs` has no such
 variant, and `parse_restriction` approximates `owl:hasValue` as `∃R.A` where `A`

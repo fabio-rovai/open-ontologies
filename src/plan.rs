@@ -265,7 +265,7 @@ impl Planner {
         use crate::defects::{Defects, Finding};
 
         let checked_by = "defects: the eight TBox self-defect kinds, proposed graph against the \
-                          store; owl-dl tableaux (SHIQ): consistency of the proposed graph, and of \
+                          store; owl-dl tableaux (SHOIQ): consistency of the proposed graph, and of \
                           the store when the proposed graph is inconsistent, under the [reasoner] \
                           budget";
         let proposed = Arc::new(GraphStore::new());

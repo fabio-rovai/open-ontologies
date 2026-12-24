@@ -271,6 +271,7 @@ would then be wrong.
 | `WRONG_POSITIVE` | we said satisfiable, consistent, not subsumed or not entailed, HermiT says the opposite, and our output said `complete: true` or a committed `consistent: true` | yes |
 | `WRONG_NEGATIVE` | we said unsatisfiable, inconsistent, subsumed or entailed and HermiT disagrees | yes |
 | `UNSUPPORTED` | our answer is missing or wrong and we said `complete: false` and named the construct under `constructs_not_modelled` | no |
+| `OUTSIDE_DL` | our answer is missing or differs, nothing ran out, no construct was flagged, and our report says the graph is outside OWL 2 DL (`owl2_dl.in_owl2_dl: false`) | no |
 | `TIMEOUT` | our `budget_exhausted_in` or undetermined classes, or HermiT's timeout or out-of-memory error | no |
 | `HERMIT_UNSUPPORTED` | HermiT reasoned with `ignoreUnsupportedDatatypes` and so over a weaker ontology, and our answer is the negative one | no |
 | `PARSE_DIFFERS` | one side could not read what the other read, or the class sets differ | no |

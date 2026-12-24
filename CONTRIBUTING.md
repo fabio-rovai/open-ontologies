@@ -51,7 +51,7 @@ The codebase is organized into domain modules under `src/`:
 | `ontology.rs` | Core RDF operations (validate, load, diff, lint) |
 | `state.rs` | SQLite state database (versions, feedback, locks) |
 | `config.rs` | TOML configuration loading |
-| `tableaux.rs` | SHIQ tableaux reasoner |
+| `tableaux.rs` | SHOIQ tableaux reasoner |
 | `align.rs` | Cross-ontology alignment (7 weighted signals) |
 | `reason.rs` | RDFS/OWL-RL inference |
 | `ingest.rs` | Data format parsing (CSV, JSON, XLSX, Parquet, etc.) |
