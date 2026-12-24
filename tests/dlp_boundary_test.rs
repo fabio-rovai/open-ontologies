@@ -901,53 +901,145 @@ fn all_triples(ttl: &str) -> (Arc<GraphStore>, Vec<(String, String, String)>) {
     (graph, triples)
 }
 
-/// The rows of the blank-property bucket with the given axiom type.
-fn blank_property_rows<'a>(v: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json::Value> {
-    v[BLANK_PROPERTY]["axioms"]
+/// The bucket of axioms over an anonymous inverse the run names (#528).
+const NAMED_INVERSE: &str = "inside_the_fragment_through_an_anonymous_inverse";
+
+/// The rows of `bucket` with the given axiom type.
+fn rows_in<'a>(v: &'a serde_json::Value, bucket: &str, kind: &str) -> Vec<&'a serde_json::Value> {
+    v[bucket]["axioms"]
         .as_array()
-        .unwrap_or_else(|| panic!("{BLANK_PROPERTY} has no axiom list in {v}"))
+        .unwrap_or_else(|| panic!("{bucket} has no axiom list in {v}"))
         .iter()
         .filter(|a| a["axiom_type"] == kind)
         .collect()
 }
 
-/// #512. `SubObjectPropertyOf(ObjectInverseOf(:r) :t)` reaches RDF as a blank
-/// node carrying `owl:inverseOf`, and every rule that would carry `:b :r :a`
-/// to `:a :t :b` needs that blank node as the predicate of a triple. The
-/// engine refuses such a triple and says so in the run. The report used to
-/// count both axioms as fully seen, on the strength of the rules being
-/// implemented, which is true of the rules and not of this axiom.
+/// The rows of the blank-property bucket with the given axiom type.
+fn blank_property_rows<'a>(v: &'a serde_json::Value, kind: &str) -> Vec<&'a serde_json::Value> {
+    rows_in(v, BLANK_PROPERTY, kind)
+}
+
+/// #512. A blank node where a property goes, and nothing says what it is the
+/// inverse of: `:q rdfs:subPropertyOf _:p` has no OWL 2 reading, and `prp-spo1`
+/// would conclude `:A _:p :A`, which no RDF triple can be. The engine refuses
+/// it and says so, and the report does not count the axiom as fully seen on
+/// the strength of the rule being implemented.
 #[test]
-fn an_axiom_over_an_anonymous_inverse_is_not_reported_as_fully_seen() {
+fn an_axiom_over_a_bare_blank_property_is_not_reported_as_fully_seen() {
+    let ttl = format!("{PREFIXES}\n:q rdfs:subPropertyOf _:p .\n:A :q :A .\n");
+    let v = report(&ttl);
+
+    assert_eq!(v[BLANK_PROPERTY]["count"], 1, "{v}");
+    let rows = blank_property_rows(&v, "rdfs:subPropertyOf");
+    assert_eq!(rows.len(), 1, "{}", v[BLANK_PROPERTY]);
+    let props = rows[0]["anonymous_properties"].as_array().expect("a list");
+    assert_eq!(props.len(), 1, "{}", rows[0]);
+    assert!(props[0]["node"].as_str().unwrap().starts_with("_:"), "{}", props[0]);
+    assert_eq!(props[0]["position"], "object");
+    assert!(props[0]["inverse_of"].is_null(), "{}", props[0]);
+    // The key is there and says no, so a reader can tell "not named" from a
+    // report that never asked.
+    assert_eq!(
+        props[0].get("named_for_the_run_as"),
+        Some(&serde_json::Value::Null),
+        "{}",
+        props[0]
+    );
+    let row = kind_row(&v, "rdfs:subPropertyOf");
+    assert_eq!(row["inside_and_every_rule_implemented"], 0, "{row}");
+    assert_eq!(row["inside_but_a_property_is_a_blank_node"], 1, "{row}");
+    assert_eq!(v["not_fully_seen_by_the_rule_table"]["inside_but_a_property_is_a_blank_node"], 1);
+    assert_eq!(v[NAMED_INVERSE]["count"], 0, "{}", v[NAMED_INVERSE]);
+
+    // The engine and the report agree: the run refuses the triple the axiom
+    // needed and writes nothing with a blank predicate.
+    let (graph, _) = all_triples(&ttl);
+    let run: serde_json::Value = serde_json::from_str(
+        &open_ontologies::reason::Reasoner::run(&graph, "owl-rl", true).expect("the run completes"),
+    )
+    .expect("the result is JSON");
+    assert_eq!(run["skipped_unserialisable"], 1, "{run}");
+    assert!(run.get("anonymous_inverse_properties").is_none(), "{run}");
+}
+
+/// #512 and #528. `SubObjectPropertyOf(ObjectInverseOf(:r) :t)` reaches RDF as
+/// a blank node carrying `owl:inverseOf`, and every rule that would carry
+/// `:b :r :a` to `:a :t :b` needs that blank node as the predicate of a
+/// triple. Since decision 0022 the run names the node with a reserved IRI, so
+/// both axioms are seen, and the report lists them apart with the IRI rather
+/// than in the blank-node bucket.
+#[test]
+fn an_axiom_over_an_anonymous_inverse_is_seen_because_the_run_names_it() {
     let ttl = format!("{PREFIXES}\n[ owl:inverseOf :r ] rdfs:subPropertyOf :t .\n:b :r :a .\n");
     let v = report(&ttl);
 
-    assert_eq!(v[BLANK_PROPERTY]["count"], 2, "{v}");
+    assert_eq!(v[BLANK_PROPERTY]["count"], 0, "{}", v[BLANK_PROPERTY]);
+    assert_eq!(v[NAMED_INVERSE]["count"], 2, "{v}");
     for kind in ["owl:inverseOf", "rdfs:subPropertyOf"] {
-        let rows = blank_property_rows(&v, kind);
-        assert_eq!(rows.len(), 1, "one {kind} axiom in {}", v[BLANK_PROPERTY]);
+        let rows = rows_in(&v, NAMED_INVERSE, kind);
+        assert_eq!(rows.len(), 1, "one {kind} axiom in {}", v[NAMED_INVERSE]);
         let props = rows[0]["anonymous_properties"].as_array().expect("a list");
         assert_eq!(props.len(), 1, "{}", rows[0]);
-        assert!(props[0]["node"].as_str().unwrap().starts_with("_:"), "{}", props[0]);
+        let node = props[0]["node"].as_str().unwrap();
+        assert!(node.starts_with("_:"), "{}", props[0]);
         assert_eq!(props[0]["position"], "subject");
         assert_eq!(props[0]["inverse_of"], "<http://e/r>");
+        assert_eq!(
+            props[0]["named_for_the_run_as"],
+            format!(
+                "<https://open-ontologies.org/.well-known/genid/inverse/{}>",
+                &node[2..]
+            ),
+            "{}",
+            props[0]
+        );
         let row = kind_row(&v, kind);
-        assert_eq!(row["inside_and_every_rule_implemented"], 0, "{row}");
-        assert_eq!(row["inside_but_a_property_is_a_blank_node"], 1, "{row}");
+        assert_eq!(row["inside_and_every_rule_implemented"], 1, "{row}");
+        assert_eq!(row["inside_but_a_property_is_a_blank_node"], 0, "{row}");
+        assert_eq!(row["inside_through_an_anonymous_inverse"], 1, "{row}");
     }
     let headline = &v["not_fully_seen_by_the_rule_table"];
-    assert_eq!(headline["axioms"], 2, "{headline}");
-    assert_eq!(headline["inside_but_a_property_is_a_blank_node"], 2, "{headline}");
+    assert_eq!(headline["axioms"], 0, "{headline}");
+    assert_eq!(headline["inside_but_a_property_is_a_blank_node"], 0, "{headline}");
 
-    // The engine and the report agree. The run concludes nothing and names
-    // the triple it refused, and that triple is the one the axiom needed.
+    // The engine and the report agree: the run concludes `:a :t :b`.
     let (graph, _) = all_triples(&ttl);
     let run: serde_json::Value = serde_json::from_str(
-        &open_ontologies::reason::Reasoner::run(&graph, "owl-rl", false).expect("the run completes"),
+        &open_ontologies::reason::Reasoner::run(&graph, "owl-rl", true).expect("the run completes"),
     )
     .expect("the result is JSON");
-    assert_eq!(run["inferred_count"], 0, "{run}");
-    assert_eq!(run["skipped_unserialisable"], 1, "{run}");
+    assert!(run.get("skipped_unserialisable").is_none(), "{run}");
+    assert_eq!(run["anonymous_inverse_properties"]["named"], 1, "{run}");
+    let after = graph.all_triples().expect("the store reads back");
+    assert!(
+        after
+            .iter()
+            .any(|(s, p, o)| s == "<http://e/a>" && p == "<http://e/t>" && o == "<http://e/b>"),
+        "the run did not conclude :a :t :b: {run}"
+    );
+}
+
+/// An inverse whose reserved IRI the store already uses is left blank by the
+/// run, so the report keeps it in the blank-node bucket. N-Triples, so the
+/// label is the one written here.
+#[test]
+fn an_inverse_whose_name_is_in_use_stays_in_the_blank_node_bucket() {
+    let nt = "_:inv <http://www.w3.org/2002/07/owl#inverseOf> <http://e/r> .\n\
+              _:inv <http://www.w3.org/2000/01/rdf-schema#subPropertyOf> <http://e/t> .\n\
+              <https://open-ontologies.org/.well-known/genid/inverse/inv> <http://e/p> <http://e/o> .\n";
+    let graph = Arc::new(GraphStore::new());
+    graph.load_ntriples(nt).expect("N-Triples parses");
+    let v: serde_json::Value =
+        serde_json::from_str(&DlpBoundary::check(&graph).expect("the report is built")).unwrap();
+    assert_eq!(v[BLANK_PROPERTY]["count"], 2, "{}", v[BLANK_PROPERTY]);
+    assert_eq!(v[NAMED_INVERSE]["count"], 0, "{}", v[NAMED_INVERSE]);
+    let props = &blank_property_rows(&v, "rdfs:subPropertyOf")[0]["anonymous_properties"];
+    assert_eq!(props[0]["node"], "_:inv");
+    assert_eq!(
+        props[0].get("named_for_the_run_as"),
+        Some(&serde_json::Value::Null),
+        "{props}"
+    );
 }
 
 /// Every rule the blank-property bucket can name is an OWL 2 RL rule. A typo
@@ -961,12 +1053,14 @@ fn every_rule_that_needs_a_property_as_a_predicate_is_a_real_rule() {
         assert!(known.contains(name), "{name} is not an OWL 2 RL rule");
         assert!(!name.starts_with("scm-"), "{name} joins schema triples only");
     }
-    // The row for #512's axiom names the two rules it blocks and not scm-spo,
-    // which still reads `_:x rdfs:subPropertyOf :t` as a schema triple.
+    // The row for #512's axiom names the two rules that need the node as a
+    // predicate and not scm-spo, which reads `_:x rdfs:subPropertyOf :t` as a
+    // schema triple. Since #528 the run names the node and the row is in the
+    // bucket of axioms seen through a named inverse.
     let v = report(&format!("{PREFIXES}\n[ owl:inverseOf :r ] rdfs:subPropertyOf :t .\n"));
-    let sub = blank_property_rows(&v, "rdfs:subPropertyOf");
+    let sub = rows_in(&v, NAMED_INVERSE, "rdfs:subPropertyOf");
     assert_eq!(sub[0]["anonymous_properties"][0]["rules_that_need_it_as_a_predicate"], serde_json::json!(["prp-spo1"]));
-    let inv = blank_property_rows(&v, "owl:inverseOf");
+    let inv = rows_in(&v, NAMED_INVERSE, "owl:inverseOf");
     assert_eq!(
         inv[0]["anonymous_properties"][0]["rules_that_need_it_as_a_predicate"],
         serde_json::json!(["prp-inv1", "prp-inv2"])
@@ -1000,11 +1094,23 @@ fn a_named_inverse_is_fully_seen_and_the_engine_concludes_through_it() {
     );
 }
 
-/// Every place a property stands in an axiom this report classifies. One
-/// position left unread is one axiom shape still reported as fully seen.
+/// Every place a property stands in an axiom this report classifies, for both
+/// kinds of blank property. One position left unread is one axiom shape still
+/// reported as fully seen, or one inverse the run names reported as blocked.
 #[test]
 fn a_blank_node_is_found_in_every_property_position() {
-    let inverse = "[ owl:inverseOf :q ]";
+    // A blank node that is the inverse of nothing is blocked; an inverse the
+    // run names is not (#528).
+    for (inverse, bucket, inverse_of) in [
+        ("_:p", BLANK_PROPERTY, serde_json::Value::Null),
+        ("[ owl:inverseOf :q ]", NAMED_INVERSE, serde_json::json!("<http://e/q>")),
+    ] {
+        every_property_position(inverse, bucket, &inverse_of);
+    }
+}
+
+fn every_property_position(inverse: &str, bucket: &str, inverse_of: &serde_json::Value) {
+    let named = bucket == NAMED_INVERSE;
     let cases: [(&str, String, &str, &str); 15] = [
         ("a sub-property", format!("{inverse} rdfs:subPropertyOf :t ."), "rdfs:subPropertyOf", "subject"),
         ("a super-property", format!(":p rdfs:subPropertyOf {inverse} ."), "rdfs:subPropertyOf", "object"),
@@ -1069,18 +1175,30 @@ fn a_blank_node_is_found_in_every_property_position() {
     ];
     for (what, axiom, kind, position) in cases {
         let v = report(&format!("{PREFIXES}\n{axiom}\n"));
-        let rows = blank_property_rows(&v, kind);
-        assert_eq!(rows.len(), 1, "{what}: no {kind} row in {}", v[BLANK_PROPERTY]);
+        let rows = rows_in(&v, bucket, kind);
+        assert_eq!(rows.len(), 1, "{what} ({inverse}): no {kind} row in {}", v[bucket]);
         let props = rows[0]["anonymous_properties"].as_array().expect("a list");
         assert!(
-            props.iter().any(|p| p["position"] == position && p["inverse_of"] == "<http://e/q>"),
-            "{what}: {position} not named in {}",
+            props.iter().any(|p| {
+                p["position"] == position
+                    && &p["inverse_of"] == inverse_of
+                    && p["named_for_the_run_as"].is_string() == named
+            }),
+            "{what} ({inverse}): {position} not found in {}",
             rows[0]
         );
-        assert_eq!(
-            kind_row(&v, kind)["inside_and_every_rule_implemented"], 0,
-            "{what}: still counted as fully seen"
-        );
+        let row = kind_row(&v, kind);
+        if named {
+            assert_eq!(
+                row["inside_but_a_property_is_a_blank_node"], 0,
+                "{what}: a named inverse is still reported as blocked"
+            );
+        } else {
+            assert_eq!(
+                row["inside_and_every_rule_implemented"], 0,
+                "{what}: still counted as fully seen"
+            );
+        }
     }
 }
 

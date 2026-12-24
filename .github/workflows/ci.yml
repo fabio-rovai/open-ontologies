@@ -747,6 +747,11 @@ jobs:
         # run `oo-cert` and `oo-refute` over certificates the engine wrote and
         # over forged ones, and would skip without lake.
         run: OO_REQUIRE_FIXTURES=1 cargo test --test same_as_rules_test -- --nocapture
+      - name: Check the anonymous inverse through the proved checkers
+        # #528, decision 0022. One test runs `oo-cert` and `oo-refute` over
+        # certificates that conclude through a named inverse, and would skip
+        # without lake.
+        run: OO_REQUIRE_FIXTURES=1 cargo test --test anonymous_inverse_test -- --nocapture
       - name: Check the verified SHACL Core evaluator against the W3C suite
         # This job used to run a bare `lake build` while `Shacl` was not a
         # default target, so the SHACL proofs did not compile at the commit

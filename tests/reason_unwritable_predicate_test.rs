@@ -41,6 +41,16 @@
 //! (`writable_triple` in `src/reason.rs`). A refused conclusion is not
 //! materialised, not certified, and not available as a premise, and the run
 //! reports how many it refused.
+//!
+//! # Since #528
+//!
+//! A blank node on either side of an asserted `owl:inverseOf` triple is an
+//! inverse property expression, and the run names it with a reserved IRI
+//! before the fixpoint (decision 0022, `src/anonymous_inverse.rs`). The
+//! conclusions through such a node are ordinary triples to the guard, so the
+//! OWL 2 idioms below conclude what OWL 2 RL says instead of being refused. A
+//! blank node that is a property and the inverse of nothing, and a literal
+//! where a property or a subject goes, are refused exactly as before.
 
 use std::sync::Arc;
 
@@ -56,6 +66,8 @@ fn scratch(name: &str) -> std::path::PathBuf {
 const TYPE: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
 const SUBCLASS: &str = "<http://www.w3.org/2000/01/rdf-schema#subClassOf>";
 const SUBPROP: &str = "<http://www.w3.org/2000/01/rdf-schema#subPropertyOf>";
+/// Where a run's names for anonymous inverse properties live (#528).
+const GENID: &str = "https://open-ontologies.org/.well-known/genid/inverse/";
 
 /// The shrunken counterexample, exactly as proptest reported it.
 #[test]
@@ -83,7 +95,9 @@ fn a_blank_node_super_property_does_not_break_the_run() {
 /// The realistic route in. `SubObjectPropertyOf(:p ObjectInverseOf(:q))` maps to
 /// RDF as `:p rdfs:subPropertyOf [ owl:inverseOf :q ]`, which is a blank node in
 /// exactly the position that breaks `rdfs7`. An ordinary OWL 2 ontology was
-/// enough to make `reason` fail.
+/// enough to make `reason` fail, and after the guard it concluded nothing.
+/// Since #528 it concludes `:b :q :a`, through `:a _:x :b`, which is certified
+/// with the node's reserved IRI and never written to the store.
 #[test]
 fn the_owl_anonymous_inverse_property_idiom_reasons() {
     let ttl = r#"
@@ -99,8 +113,25 @@ fn the_owl_anonymous_inverse_property_idiom_reasons() {
     let out = Reasoner::run_full(&g, "owl-rl", true, InferenceTarget::DefaultGraph, Some(&dir))
         .expect("a standard OWL 2 ontology must not make the reasoner fail");
     let json: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(json["skipped_unserialisable"], 1, "{out}");
-    assert!(dir.join("derivations.tsv").is_file());
+    assert!(json["skipped_unserialisable"].is_null(), "{out}");
+    let all = g.all_triples().unwrap();
+    assert!(
+        all.contains(&(
+            "<http://e/b>".to_string(),
+            "<http://e/q>".to_string(),
+            "<http://e/a>".to_string()
+        )),
+        "{out}"
+    );
+    assert!(
+        all.iter().all(|(_, p, _)| p.starts_with('<') && !p.contains(GENID)),
+        "a generalised triple or a reserved IRI reached the store: {all:?}"
+    );
+    let derivations = std::fs::read_to_string(dir.join("derivations.tsv")).unwrap();
+    assert!(
+        derivations.lines().any(|l| l.starts_with("rdfs7\t") && l.contains(GENID)),
+        "{derivations}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -119,6 +150,11 @@ fn the_owl_anonymous_inverse_property_idiom_reasons() {
 /// `prp-symp` and `prp-trp` are NOT reachable and are here to say so: both
 /// require their property to already be the predicate of a stored triple, so it
 /// is an IRI by construction.
+///
+/// Since #528 the four inverse cases are named before the fixpoint and are not
+/// refused: each rule concludes its step through the reserved IRI, nothing is
+/// skipped, and nothing with a blank or reserved predicate reaches the store.
+/// `cls-avf` is a literal subject and is refused as before.
 #[test]
 fn every_rule_that_can_reach_the_defect_is_covered() {
     let prefixes = "@prefix : <http://e/> .\n\
@@ -151,12 +187,29 @@ fn every_rule_that_can_reach_the_defect_is_covered() {
             Reasoner::run_full(&g, "owl-rl-ext", true, InferenceTarget::DefaultGraph, Some(&dir))
                 .unwrap_or_else(|e| panic!("{rule}: legal RDF made the reasoner fail: {e}"));
         let json: serde_json::Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(json["skipped_unserialisable"], 1, "{rule}: {out}");
-        assert!(
-            json["skipped_examples"][0].as_str().unwrap().contains(&format!("(by {rule})")),
-            "{rule}: {out}"
-        );
         assert!(dir.join("asserted.tsv").is_file(), "{rule}: no certificate");
+        if rule == "cls-avf" {
+            assert_eq!(json["skipped_unserialisable"], 1, "{rule}: {out}");
+            assert!(
+                json["skipped_examples"][0].as_str().unwrap().contains(&format!("(by {rule})")),
+                "{rule}: {out}"
+            );
+        } else {
+            assert!(json["skipped_unserialisable"].is_null(), "{rule}: {out}");
+            let derivations = std::fs::read_to_string(dir.join("derivations.tsv")).unwrap();
+            assert!(
+                derivations.lines().any(|l| {
+                    let f: Vec<&str> = l.split('\t').collect();
+                    f[0] == rule && f[2].contains(GENID)
+                }),
+                "{rule}: no step concludes through the named inverse:\n{derivations}"
+            );
+            let all = g.all_triples().unwrap();
+            assert!(
+                all.iter().all(|(_, p, _)| p.starts_with('<') && !p.contains(GENID)),
+                "{rule}: a generalised triple or a reserved IRI reached the store"
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

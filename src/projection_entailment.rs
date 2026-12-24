@@ -128,6 +128,18 @@ pub fn skolemise(g: &Arc<GraphStore>) -> anyhow::Result<(Arc<GraphStore>, BTreeM
     skolemise_with_prefix(g, SKOLEM_PREFIX)
 }
 
+/// The Skolem IRI `prefix` gives the blank node `term`, in N-Triples spelling,
+/// or `None` when `term` is not a blank node.
+///
+/// The ONE place a blank node label becomes a Skolem IRI. [`skolemise_with_prefix`]
+/// renames every blank node of a store with it, `crate::provenance::skolem_term`
+/// renames one term with it, and `crate::anonymous_inverse` names the blank
+/// nodes a reasoning run treats as properties with it (#528). The name is a
+/// function of the label alone, so one store gives one name on every run.
+pub fn skolem_iri_with_prefix(term: &str, prefix: &str) -> Option<String> {
+    term.strip_prefix("_:").map(|label| format!("<{prefix}{label}>"))
+}
+
 /// [`skolemise`] under a caller-chosen prefix.
 ///
 /// Two graphs skolemised SEPARATELY under the same prefix can collide: the map
@@ -148,8 +160,7 @@ pub fn skolemise_with_prefix(
     // A copied derived triple must not become a fresh axiom of the proof.
     for (s, p, o) in g.triples_in_scope(&crate::graph::ReadScope::AllGraphs)?.0 {
         let mut one = |term: &str| -> String {
-            if let Some(label) = term.strip_prefix("_:") {
-                let iri = format!("<{prefix}{label}>");
+            if let Some(iri) = skolem_iri_with_prefix(term, prefix) {
                 map.insert(iri.clone(), term.to_string());
                 iri
             } else {
@@ -456,6 +467,14 @@ impl CertKind {
 /// One run's certificate, indexed for lookup and slicing.
 ///
 /// Raw lines are kept so a slice is byte-identical to what the emitter wrote.
+///
+/// Every triple the index HANDS OUT is in the store's spelling. A profile run
+/// that named an anonymous inverse property (#528) wrote its certificate over
+/// the named copy and left `skolem.tsv` beside it, and the index reads that
+/// map back and spells each such IRI with its blank node again. Without that a
+/// goal asked in the store's spelling would miss, and two certificates over
+/// graphs that name different sets of nodes would disagree about triples they
+/// share. The raw lines, which the checker reads, keep the IRIs.
 pub struct CertificateIndex {
     dir: PathBuf,
     kind: CertKind,
@@ -470,6 +489,20 @@ pub struct CertificateIndex {
 impl CertificateIndex {
     pub fn read(dir: &Path) -> anyhow::Result<Self> {
         let kind = if dir.join("horn.tsv").exists() { CertKind::OoHorn } else { CertKind::OoCert };
+        let map_path = dir.join(crate::anonymous_inverse::MAP_FILE);
+        let names = match std::fs::read_to_string(&map_path) {
+            Ok(text) => crate::anonymous_inverse::AnonymousInverses::from_tsv(&text)
+                .map_err(|e| anyhow::anyhow!("{}: {e}", map_path.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+            Err(e) => anyhow::bail!("cannot read {}: {e}", map_path.display()),
+        };
+        let spell = |a: &str, b: &str, c: &str| -> Spelled {
+            (
+                names.unname(a).to_string(),
+                names.unname(b).to_string(),
+                names.unname(c).to_string(),
+            )
+        };
         let asserted_text = std::fs::read_to_string(dir.join("asserted.tsv"))
             .map_err(|e| anyhow::anyhow!("cannot read {}: {e}", dir.join("asserted.tsv").display()))?;
         let mut asserted = HashSet::new();
@@ -479,7 +512,7 @@ impl CertificateIndex {
             }
             let f: Vec<&str> = line.split('\t').collect();
             if f.len() >= 3 {
-                asserted.insert((f[0].to_string(), f[1].to_string(), f[2].to_string()));
+                asserted.insert(spell(f[0], f[1], f[2]));
             }
         }
         let dpath = dir.join(kind.derivations_file());
@@ -516,7 +549,7 @@ impl CertificateIndex {
             }
             let terms: Vec<Spelled> = f[start..]
                 .chunks(3)
-                .map(|c| (c[0].to_string(), c[1].to_string(), c[2].to_string()))
+                .map(|c| spell(c[0], c[1], c[2]))
                 .collect();
             let idx = lines.len();
             let conclusion = terms[0].clone();

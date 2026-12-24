@@ -47,7 +47,7 @@ Each of those five blind spots is a property below.
 
 | path | entry point | files written | checker |
 |---|---|---|---|
-| built-in forward chaining | `Reasoner::run_full` (`src/reason.rs`) | `asserted.tsv`, `derivations.tsv`, `scope.tsv` | `oo-cert` |
+| built-in forward chaining | `Reasoner::run_full` (`src/reason.rs`) | `asserted.tsv`, `derivations.tsv`, `scope.tsv`, and `skolem.tsv` when the run names an anonymous inverse (decision 0022) | `oo-cert` |
 | supplied Horn rules | `Reasoner::run_horn` (`src/reason.rs`) | `rules.tsv`, `asserted.tsv`, `horn.tsv`, `scope.tsv` | `oo-horn` |
 | DL model certificate | `DlReasoner::write_model_certificate` (`src/tableaux.rs`) | `axioms.tsv`, `model.tsv` | `oo-dlmodel` |
 | SHACL | no Rust emission | N-Triples handed to the Lean evaluator | `oo-shacl` |
@@ -481,6 +481,11 @@ Six fixtures, all legal RDF, made the unfixed engine return a parser error: `rdf
 deciding both positions and shared with `run_horn`, which was the only path that already refused
 either. Pinned by `tests/reason_unwritable_predicate_test.rs`, which also pins that `prp-symp` and
 `prp-trp` cannot reach it.
+
+Since #528, the OWL 2 route no longer reaches the guard. A blank node on either side of an asserted
+`owl:inverseOf` triple gets a reserved IRI before the run, unless the store already uses that IRI.
+`rdfs7`, `prp-inv1`, `prp-inv2` and `cls-hv1` conclude ordinary triples. A bare blank node as a
+property, an inverse whose IRI is in use and a literal subject are still refused.
 
 The lesson is the one this document is for. The 30 August fix was four targeted guards at the sites
 its author had found, and the sites its author had not found stayed broken for two weeks. The
