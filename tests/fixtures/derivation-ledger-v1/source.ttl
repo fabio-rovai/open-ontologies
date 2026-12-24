@@ -1,0 +1,12 @@
+@prefix : <http://example.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+:C owl:hasKey ( :k ) .
+:x a :C ; :k :v1 , :v2 .
+:y a :C ; :k :v1 , :v2 .
+:t owl:propertyChainAxiom ( :r :r ) .
+:a :r :m1 , :m2 .
+:m1 :r :z .
+:m2 :r :z .
+:A rdfs:subClassOf :B .
+:w a :A .

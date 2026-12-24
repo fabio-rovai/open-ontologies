@@ -319,9 +319,9 @@ fn withdrawing_the_edge_withdraws_the_conclusion_through_the_inverse() {
         ledger
             .derivations
             .values()
-            .all(|d| ![&d.conclusion.0, &d.conclusion.1, &d.conclusion.2]
-                .iter()
-                .any(|x| x.contains(GENID))),
+            // A conclusion is a triple or, since #529, a support node: either
+            // way none of its terms may be a reserved name.
+            .all(|d| !serde_json::to_string(&d.conclusion).unwrap().contains(GENID)),
         "the ledger holds a reserved name"
     );
 

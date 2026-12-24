@@ -95,13 +95,17 @@ N-Quads dataset dump was about 328 MB for 126,760 data triples. These are
 workload-specific measurements, not fixed overhead ratios or performance
 guarantees. Rule applications and alternative supports determine ledger size.
 
-Tracking records every instance of a rule. A property chain (`prp-spo2`) has one
-instance per path and a key (`prp-key`) has one per choice of shared values, so
-the count for one conclusion is a product. A run is refused when one conclusion
-has more than 10,000 instances of either rule. The error gives the rule and the
-conclusion, and nothing is written. Run without `--track-derivations` in that
-case. [#529](https://github.com/fabio-rovai/open-ontologies/issues/529) tracks a
-compact record.
+A property chain (`prp-spo2`) has one instance per path and a key (`prp-key`)
+has one per choice of shared values, so the count for one conclusion is a
+product. A tracked run records the key in product form. It has one record for
+each key property and each shared value, and one record that joins them. A
+property chain is also recorded in product form. It gets one record per link
+reached from a start, and one record per conclusion. The number of records is a
+sum, not a product. Withdrawal keeps exactly what the full record kept.
+`onto_provenance` and `onto_justify` still read every instance. They are refused
+when one conclusion has more than 10,000 instances, and the error names the rule
+and the conclusion. Decision 0023 gives the design
+([#529](https://github.com/fabio-rovai/open-ontologies/issues/529)).
 
 A tracked run rejects publication if a concurrent write changes its source
 generation. Retry against the current dataset in that case. Untracked runs
