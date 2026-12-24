@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 0172932ac5b3ce9e7eb4e84bc3c5570878325331a80c510ecda233cea3db3e54 # shrinks to c = Choices { key_len: 1, key_members: [2, 0], individuals: [247, 103, 16], through_sub_property: false, chain_len: 2, chain_members: [0, 0, 0], edges: [false, true, true, false, false, false, false, true, true, false, true, false, false, false, false, false, false, true, false, true, true, true, false, true, false, true, false, true, true, false, true, false] }, gone = [4185]
+cc 0f513a2451f86a7250a7f20efeaf48ae738c1b26e15cd384d7806fae36cf0b85 # shrinks to c = Choices { key_len: 2, key_members: [0, 0], individuals: [0, 5, 5], through_sub_property: false, chain_len: 1, chain_members: [0, 0, 0], edges: [false, false, false, true, false, false, true, false, false, true, false, false, false, false, false, false, false, true, true, true, false, false, false, false, true, false, true, false, true, true, true, false] }, gone = [4868]
+cc 55665e986e0647627de14e0b1063c2dac4c32847814b9fe06c9b5692bbb9cd42 # shrinks to c = Choices { key_len: 2, key_members: [0, 0], individuals: [1, 27, 254], through_sub_property: false, chain_len: 0, chain_members: [0, 0, 0], edges: [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false] }, gone = [2939]
+cc 30c94a8386b8c4aada5810e9d5cd40ca35be89b91cc3ab3b323d1592cdf31337 # shrinks to c = Choices { key_len: 0, key_members: [0, 0], individuals: [0, 0, 0], through_sub_property: false, chain_len: 1, chain_members: [0, 0, 0], edges: [false, false, true, false, false, false, true, false, true, false, false, false, false, true, false, true, true, false, false, false, true, false, false, true, true, false, false, false, true, false, true, true] }, gone = [4964]

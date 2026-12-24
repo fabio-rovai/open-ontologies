@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 0b5991e1a92b466cf99b405c801c074fb9beb3cb0356bc9780597efdf9adbf7e # shrinks to c = Choices { key_len: 2, key_members: [2, 0], individuals: [157, 21, 29], through_sub_property: false, chain_len: 2, chain_members: [0, 0, 0], edges: [false, false, true, false, false, false, false, false, false, true, false, false, true, false, false, true, false, false, true, false, true, false, false, false, false, true, true, true, false, false, false, false] }, gone = [3580]
+cc f7736c1ad116b379fc195979eeeee5a34a58497c40524982ff728e2ec4dfa189 # shrinks to c = Choices { key_len: 1, key_members: [2, 0], individuals: [0, 0, 5], through_sub_property: true, chain_len: 0, chain_members: [0, 0, 0], edges: [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false] }, gone = [0]

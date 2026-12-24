@@ -353,7 +353,10 @@ impl Schema {
                 .map(|(s, p, o)| format!("{s} {p} {o} .\n"))
                 .collect::<String>();
             schema_store.load_ntriples(&text)?;
-            Some(crate::reason::Reasoner::derivation_graph(
+            // The form a tracked run records (#529). The schema read here holds
+            // no key and no chain, so it is every instance expanded, and if it
+            // ever held one its support would be carried as a product below.
+            Some(crate::reason::Reasoner::tracked_derivation_graph(
                 &schema_store,
                 "owl-rl",
             )?)
@@ -896,11 +899,17 @@ impl IncrementalReasoner {
                     .iter()
                     .cloned(),
             );
+            let supports = schema
+                .derivations
+                .as_ref()
+                .map(|d| d.supports.clone())
+                .unwrap_or_default();
             let dag = crate::reason::DerivationGraph {
                 profile_used: "owl-rl-incremental".into(),
                 asserted,
                 closure,
                 instances,
+                supports,
                 // This DAG is the addition's support, not a replacement for a
                 // complete profile run. It must not retire other derivations.
                 fixpoint_reached: false,

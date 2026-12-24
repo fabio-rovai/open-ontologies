@@ -3,18 +3,20 @@
 
 //! **A derivation capture that would multiply is refused by name (#518).**
 //!
-//! `reason --track-derivations` records every instance of a rule, because the
-//! ledger retracts by asking which recorded instances still stand, and an
-//! instance it never recorded is a support it cannot see. For two rules the
-//! instances of ONE conclusion are a product: `prp-spo2` has one per path
-//! through a property chain and `prp-key` one per choice of a shared value at
-//! every key property. A graph of 52 lines then asked for 524,288 instances
-//! and the run did not come back.
+//! The derivation graph that provenance and justification read records every
+//! instance of a rule. For two rules the instances of ONE conclusion are a
+//! product: `prp-spo2` has one per path through a property chain and
+//! `prp-key` one per choice of a shared value at every key property. A graph
+//! of 52 lines then asked for 524,288 instances and the run did not come back.
 //!
-//! The run now stops at the first conclusion with more instances than
+//! That capture stops at the first conclusion with more instances than
 //! [`MAX_CAPTURED_INSTANCES_OF_ONE_CONCLUSION`], names the rule, the
 //! conclusion and what multiplied, and writes nothing. A product inside the
 //! limit is still recorded whole.
+//!
+//! `reason --track-derivations` refused the same graphs until #529. It now
+//! records the two rules in product form, so the same graphs are tracked and
+//! committed, and the tests below show that too.
 
 use open_ontologies::graph::GraphStore;
 use open_ontologies::reason::{
@@ -84,7 +86,8 @@ fn a_key_whose_witness_tuples_multiply_past_the_limit_is_refused_by_name() {
     let g = graph(&ttl);
     let before = g.all_triples().expect("the store reads back");
 
-    let refusal = tracked(&g, "owl-rl").expect_err("262,144 instances of one conclusion");
+    let refusal =
+        Reasoner::derivation_graph(&g, "owl-rl").expect_err("262,144 instances of one conclusion");
     let said = refusal.to_string();
     assert!(said.contains("prp-key"), "{said}");
     assert!(said.contains("262144"), "the count is the product, computed and not walked: {said}");
@@ -102,6 +105,11 @@ fn a_key_whose_witness_tuples_multiply_past_the_limit_is_refused_by_name() {
         serde_json::from_str(&Reasoner::run(&g, "owl-rl", true).expect("the run completes"))
             .expect("the result is JSON");
     assert_eq!(plain["inferred_count"], 2, "{plain}");
+
+    // And a tracked run over it, refused before #529, commits the same two.
+    let g = graph(&ttl);
+    let run = tracked(&g, "owl-rl").expect("the product form is a sum");
+    assert_eq!(run["inferred_count"], 2, "{run}");
 }
 
 #[test]
@@ -111,7 +119,8 @@ fn a_chain_with_more_paths_than_the_limit_is_refused_by_name() {
     let g = graph(&ttl);
     let before = g.all_triples().expect("the store reads back");
 
-    let refusal = tracked(&g, "owl-rl").expect_err("32,768 paths to one conclusion");
+    let refusal =
+        Reasoner::derivation_graph(&g, "owl-rl").expect_err("32,768 paths to one conclusion");
     let said = refusal.to_string();
     assert!(said.contains("prp-spo2"), "{said}");
     assert!(
@@ -125,15 +134,23 @@ fn a_chain_with_more_paths_than_the_limit_is_refused_by_name() {
         serde_json::from_str(&Reasoner::run(&g, "owl-rl", true).expect("the run completes"))
             .expect("the result is JSON");
     assert_eq!(plain["inferred_count"], 1, "{plain}");
+
+    let g = graph(&ttl);
+    let run = tracked(&g, "owl-rl").expect("the product form is a sum");
+    assert_eq!(run["inferred_count"], 1, "{run}");
 }
 
-/// The derivation graph a provenance query reads is the same capture, so it
-/// refuses the same way and for the same reason.
+/// The product form is only for a tracked run. The graph it reads is a
+/// different capture from the one provenance reads, and that one still
+/// refuses.
 #[test]
 fn the_derivation_graph_refuses_the_same_product() {
     let g = graph(&key(8));
     let refusal = Reasoner::derivation_graph(&g, "owl-rl").expect_err("the same product");
     assert!(refusal.to_string().contains("prp-key"), "{refusal}");
+    let dag = Reasoner::tracked_derivation_graph(&g, "owl-rl").expect("the product form");
+    assert!(dag.instances.iter().all(|i| i.rule != "prp-key"), "no prp-key instance expanded");
+    assert_eq!(dag.supports.iter().filter(|s| s.rule == "prp-key").count(), 2 * (6 * 8 + 1));
 }
 
 /// The control. A product inside the limit is recorded whole: every witness
@@ -152,12 +169,11 @@ fn a_product_inside_the_limit_is_recorded_whole() {
     assert_eq!(by_chain, 3usize.pow(5), "every path");
 
     // And the tracked run over the same key commits, with the ledger holding
-    // at least those instances.
+    // the product form: one record per key property and shared value and one
+    // joining record, in each direction (#529).
     let g = graph(&key(3));
-    let run = tracked(&g, "owl-rl").expect("inside the limit");
-    assert!(
-        run["truth_maintenance"]["derivations"].as_u64().unwrap_or(0) >= 2 * 3u64.pow(6),
-        "{}",
-        run["truth_maintenance"]
-    );
+    tracked(&g, "owl-rl").expect("inside the limit");
+    let ledger = g.ledger().expect("the ledger reads").expect("a tracked run left a ledger");
+    let by_key = ledger.derivations.values().filter(|d| d.rule == "prp-key").count();
+    assert_eq!(by_key, 2 * (6 * 3 + 1), "the sum of the shared values, both directions");
 }

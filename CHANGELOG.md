@@ -135,6 +135,20 @@ All notable changes to Open Ontologies are documented here.
 
 ### Changed
 
+- **`reason --track-derivations` records a key and a property chain in
+  product form (#529).** Since #518, a tracked run was refused when one
+  conclusion had more than 10,000 instances of a key or a property chain,
+  because those instances are a product. Now the run records them by their
+  factors, so the count is a sum. A key now gets one record for each key
+  property and shared value, and one record that joins them. A property chain
+  now gets one record for each link reached from a start, and one record for
+  each conclusion. A graph with a key of 6 properties and 8 shared values each
+  is now tracked in 198 records. Before this change the run was refused at
+  262,144 instances. A withdrawal keeps exactly what the full record kept. A
+  differential test compares the two records over 256 random graphs. The
+  ledger format is now `oo-derivation-ledger/2`, and a version 1 ledger can
+  still be read. `onto_provenance` and `onto_justify` still have a limit of
+  10,000. Decision 0023 gives the design.
 - **The equality rules no longer conclude again an identity the closure
   already holds.** A clique of 300 names took 24 seconds on a debug build
   and now takes 2 seconds. The closure is the same.

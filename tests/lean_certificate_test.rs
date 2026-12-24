@@ -23,6 +23,7 @@
 //! them with `OO_REQUIRE_FIXTURES=1`, which turns that skip into a failure.
 
 mod common;
+mod product_form;
 
 use open_ontologies::graph::GraphStore;
 use open_ontologies::reason::{InferenceTarget, Reasoner};
@@ -536,4 +537,60 @@ fn durable_proof_forest_checks_after_withdrawal_and_rejects_tampering() {
     std::fs::write(path, format!("{}\n", fields.join("\t"))).unwrap();
     let (ok, _) = check(dir.path());
     assert!(!ok, "checker accepted a forged durable conclusion");
+}
+
+/// A key and a chain past the 10,000 instances #518 refused, tracked in
+/// product form (#529), with one key value and one first link withdrawn. The
+/// export expands one witness for each conclusion, and the unchanged checker
+/// accepts every `prp-key` and `prp-spo2` step whole.
+#[test]
+fn durable_proof_forest_over_a_product_checks_whole_steps() {
+    if skip() {
+        return;
+    }
+    use product_form::{SAME_AS, ex, store, t, wide_chain, wide_key};
+    let mut asserted = wide_key(8);
+    asserted.extend(wide_chain(8));
+    let graph = store(&asserted);
+    Reasoner::run_scoped_with_tracking(
+        &graph,
+        "owl-rl",
+        true,
+        InferenceTarget::DefaultGraph,
+        None,
+        &open_ontologies::temporal::ScopeRequest::Unscoped,
+        true,
+    )
+    .expect("a product past the old limit is tracked");
+    graph
+        .retract_assertions(&[
+            t(&ex("x"), &ex("p0"), &ex("v0_0")),
+            t(&ex("a"), &ex("r"), &ex("m1_0")),
+        ])
+        .unwrap();
+    let held = graph.all_triples().unwrap();
+    assert!(held.contains(&t(&ex("x"), SAME_AS, &ex("y"))));
+    assert!(held.contains(&t(&ex("a"), &ex("t"), &ex("z"))));
+    let dir = tempfile::tempdir().unwrap();
+    graph
+        .ledger()
+        .unwrap()
+        .unwrap()
+        .export_certificate(dir.path())
+        .unwrap();
+    let (ok, output) = check(dir.path());
+    assert!(ok, "durable certificate over a product rejected: {output}");
+    let proof = std::fs::read_to_string(dir.path().join("derivations.tsv")).unwrap();
+    let steps = |rule: &str| {
+        proof
+            .lines()
+            .filter(|l| l.split('\t').next() == Some(rule))
+            .map(|l| (l.split('\t').count() - 1) / 3)
+            .collect::<Vec<_>>()
+    };
+    // One conclusion and 27 premises for a direction of the key (the other
+    // may come by eq-sym), and one conclusion and 19 premises for the chain.
+    let key = steps("prp-key");
+    assert!(!key.is_empty() && key.iter().all(|&n| n == 28), "{key:?}\n{proof}");
+    assert_eq!(steps("prp-spo2"), vec![20], "{proof}");
 }

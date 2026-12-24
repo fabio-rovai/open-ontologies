@@ -16,7 +16,7 @@ use oxigraph::model::{GraphName, Literal, NamedNode, Quad, Term};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::reason::{DerivationGraph, Spelled};
+use crate::reason::{DerivationGraph, Node, Spelled, SupportNode};
 
 pub(crate) mod storage;
 pub(crate) mod update;
@@ -25,6 +25,20 @@ pub(crate) mod update;
 /// scans and triple-format exports, and retained in dataset backups.
 pub const LEDGER_GRAPH: &str = "https://open-ontologies.org/graph/derivations";
 const LEDGER_PREDICATE: &str = "https://open-ontologies.org/provenance#ledger";
+
+/// The ledger format this build writes (#529, decision 0023). Version 2 adds
+/// records whose conclusion is a [`SupportNode`] or whose premises include
+/// one, which is how `prp-key` and `prp-spo2` are recorded. Every version 1
+/// record is a version 2 record, read and grounded the same way.
+pub const LEDGER_FORMAT: &str = "oo-derivation-ledger/2";
+/// The format before #529, still read. Its `prp-key` and `prp-spo2` records
+/// are one per instance, which is a sound way to hold the same support.
+pub const LEDGER_FORMAT_V1: &str = "oo-derivation-ledger/1";
+
+/// Whether this build reads a ledger written in `format`.
+pub fn reads_ledger_format(format: &str) -> bool {
+    format == LEDGER_FORMAT || format == LEDGER_FORMAT_V1
+}
 
 /// Graph identity is part of evidence identity. Equal triples in two source
 /// graphs are two independent assertions and can be withdrawn separately.
@@ -78,16 +92,41 @@ pub struct Evidence {
     pub active: bool,
 }
 
+/// One hyperedge of the ledger: it concludes `conclusion` when every premise
+/// and every support node holds.
+///
+/// A record of an expanded rule instance concludes a triple and reads triples,
+/// and serialises exactly as it did in format /1. Since /2 a record can
+/// conclude a [`SupportNode`] or read some (#529): `prp-key` and `prp-spo2`
+/// are recorded that way, and [`crate::reason::expand_product`] turns one
+/// grounded choice of them back into the instance the checker reads.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct RecordedDerivation {
     pub id: String,
     pub profile: String,
     pub rule: String,
     pub rule_pack_sha256: String,
-    pub conclusion: Spelled,
-    /// Premise order is the existing Lean certificate rule's order.
+    pub conclusion: Node,
+    /// Premise order is the existing Lean certificate rule's order for an
+    /// expanded instance, and the order `expand_product` reads for a product.
     pub premises: Vec<Spelled>,
+    /// Support nodes read beside the premises. Empty, and not written, for an
+    /// expanded instance.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub support: Vec<SupportNode>,
     pub enabled: bool,
+}
+
+impl RecordedDerivation {
+    /// Everything this record reads, each node once.
+    fn reads(&self) -> HashSet<Node> {
+        self.premises
+            .iter()
+            .cloned()
+            .map(Node::Triple)
+            .chain(self.support.iter().cloned().map(Node::Support))
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -116,7 +155,7 @@ pub struct Ledger {
 impl Default for Ledger {
     fn default() -> Self {
         Self {
-            format: "oo-derivation-ledger/1".into(),
+            format: LEDGER_FORMAT.into(),
             revision: 0,
             evidence: BTreeMap::new(),
             derivations: BTreeMap::new(),
@@ -141,8 +180,9 @@ impl Ledger {
         };
         let ledger: Self = serde_json::from_str(literal.value())?;
         ensure!(
-            ledger.format == "oo-derivation-ledger/1",
-            "unsupported derivation ledger format"
+            reads_ledger_format(&ledger.format),
+            "unsupported derivation ledger format {:?}",
+            ledger.format
         );
         Ok(ledger)
     }
@@ -252,14 +292,49 @@ impl Ledger {
                     profile: dag.profile_used.clone(),
                     rule: instance.rule.into(),
                     rule_pack_sha256: pack.clone(),
-                    conclusion: instance.conclusion.clone(),
+                    conclusion: Node::Triple(instance.conclusion.clone()),
                     premises: instance.premises.clone(),
+                    support: Vec::new(),
                     enabled: true,
                 },
             );
         }
+        // The product form (#529). The identity hashes the support as well,
+        // so a record can never share an id with an expanded instance.
+        for record in &dag.supports {
+            let id = hash(&(
+                &dag.profile_used,
+                &pack,
+                record.rule,
+                &record.concludes,
+                &record.premises,
+                &record.support,
+            ));
+            self.derivations.insert(
+                id.clone(),
+                RecordedDerivation {
+                    id,
+                    profile: dag.profile_used.clone(),
+                    rule: record.rule.into(),
+                    rule_pack_sha256: pack.clone(),
+                    conclusion: record.concludes.clone(),
+                    premises: record.premises.clone(),
+                    support: record.support.clone(),
+                    enabled: true,
+                },
+            );
+        }
+        self.format = LEDGER_FORMAT.into();
         let asserted: HashSet<_> = dag.asserted.iter().cloned().collect();
-        let conclusions: HashSet<_> = dag.instances.iter().map(|d| &d.conclusion).collect();
+        let conclusions: HashSet<_> = dag
+            .instances
+            .iter()
+            .map(|d| &d.conclusion)
+            .chain(dag.supports.iter().filter_map(|s| match &s.concludes {
+                Node::Triple(t) => Some(t),
+                Node::Support(_) => None,
+            }))
+            .collect();
         for conclusion in &dag.closure {
             let source = SourceQuad {
                 triple: conclusion.clone(),
@@ -285,24 +360,50 @@ impl Ledger {
 
     /// Least fixed point of the recorded hyperedges. Seed with evidence, never
     /// with existing inferred triples; this handles ungrounded recursive SCCs.
+    ///
+    /// The triples only. A [`SupportNode`] is grounded like a triple, by a
+    /// record whose reads are all grounded, and is never an answer.
     pub fn grounded(&self) -> BTreeSet<Spelled> {
-        let mut known: BTreeSet<_> = self
+        self.grounding(false)
+            .0
+            .into_iter()
+            .filter_map(|n| match n {
+                Node::Triple(t) => Some(t),
+                Node::Support(_) => None,
+            })
+            .collect()
+    }
+
+    /// The least fixed point over triples and support nodes alike, and, when
+    /// `first` is asked for, the record that grounded each node first. Every
+    /// read of that record was grounded before it, so following these records
+    /// down from any node ends at evidence: they choose one well-founded proof.
+    /// The order is the evidence sorted, then the records in id order, so the
+    /// choice is the same on every run.
+    fn grounding(&self, first: bool) -> (HashSet<Node>, HashMap<Node, &RecordedDerivation>) {
+        let seeds: BTreeSet<&Spelled> = self
             .evidence
             .values()
             .filter(|e| e.active)
-            .map(|e| e.source.triple.clone())
+            .map(|e| &e.source.triple)
             .collect();
-        let mut queue: VecDeque<_> = known.iter().cloned().collect();
+        let mut known: HashSet<Node> = seeds.iter().map(|t| Node::Triple((*t).clone())).collect();
+        let mut queue: VecDeque<Node> = seeds.into_iter().map(|t| Node::Triple(t.clone())).collect();
+        let mut by: HashMap<Node, &RecordedDerivation> = HashMap::new();
         let rules: Vec<_> = self.derivations.values().filter(|d| d.enabled).collect();
         let mut remaining = Vec::with_capacity(rules.len());
-        let mut dependents: HashMap<Spelled, Vec<usize>> = HashMap::new();
+        let mut dependents: HashMap<Node, Vec<usize>> = HashMap::new();
         for (i, rule) in rules.iter().enumerate() {
-            let premises: HashSet<_> = rule.premises.iter().cloned().collect();
-            remaining.push(premises.len());
-            for premise in premises {
-                dependents.entry(premise).or_default().push(i);
+            let reads = rule.reads();
+            remaining.push(reads.len());
+            let empty = reads.is_empty();
+            for read in reads {
+                dependents.entry(read).or_default().push(i);
             }
-            if rule.premises.is_empty() && known.insert(rule.conclusion.clone()) {
+            if empty && known.insert(rule.conclusion.clone()) {
+                if first {
+                    by.insert(rule.conclusion.clone(), rule);
+                }
                 queue.push_back(rule.conclusion.clone());
             }
         }
@@ -310,11 +411,32 @@ impl Ledger {
             for &index in dependents.get(&fact).into_iter().flatten() {
                 remaining[index] -= 1;
                 if remaining[index] == 0 && known.insert(rules[index].conclusion.clone()) {
+                    if first {
+                        by.insert(rules[index].conclusion.clone(), rules[index]);
+                    }
                     queue.push_back(rules[index].conclusion.clone());
                 }
             }
         }
-        known
+        (known, by)
+    }
+
+    /// One instance, in the checker's premise order, of a product-form record
+    /// that concludes a triple: each support node expanded through the record
+    /// that grounded it first. `None` when the record is not grounded.
+    fn witness_of(
+        record: &RecordedDerivation,
+        known: &HashSet<Node>,
+        first: &HashMap<Node, &RecordedDerivation>,
+    ) -> Option<Vec<Spelled>> {
+        if !record.reads().iter().all(|r| known.contains(r)) {
+            return None;
+        }
+        crate::reason::expand_product(&record.rule, &record.premises, &record.support, &mut |node| {
+            first
+                .get(&Node::Support(node.clone()))
+                .map(|r| (r.premises.clone(), r.support.clone()))
+        })
     }
 
     /// Physical changes needed to align the RDF view with active support.
@@ -364,64 +486,103 @@ impl Ledger {
 
     /// Persisted explanation for a fact, including withdrawn sources. This
     /// complements the existing algebraic explanation without re-running it.
+    ///
+    /// The derivations listed are every record in the target's support,
+    /// product-form records and the support nodes under them included (#529).
+    /// For each grounded product-form record that concludes a triple,
+    /// `witnesses` gives one concrete instance of its rule: every premise a
+    /// triple, in the order the checker reads them, each support node expanded
+    /// through the record that grounded it first. The key is absent when the
+    /// support holds no such record.
     pub fn explain(&self, target: Option<&Spelled>) -> serde_json::Value {
-        let known = self.grounded();
-        let mut wanted = BTreeSet::new();
+        let (known_nodes, first) = self.grounding(true);
+        let grounded_fact_count = known_nodes
+            .iter()
+            .filter(|n| matches!(n, Node::Triple(_)))
+            .count();
+        let mut concluding: HashMap<&Node, Vec<&RecordedDerivation>> = HashMap::new();
+        for d in self.derivations.values() {
+            concluding.entry(&d.conclusion).or_default().push(d);
+        }
+        let mut wanted: BTreeSet<Node> = BTreeSet::new();
         let mut queue = VecDeque::new();
         if let Some(t) = target {
-            queue.push_back(t.clone());
+            queue.push_back(Node::Triple(t.clone()));
         }
         while let Some(t) = queue.pop_front() {
             if !wanted.insert(t.clone()) {
                 continue;
             }
-            for d in self.derivations.values().filter(|d| d.conclusion == t) {
-                queue.extend(d.premises.iter().cloned());
+            for d in concluding.get(&t).into_iter().flatten() {
+                queue.extend(d.premises.iter().cloned().map(Node::Triple));
+                queue.extend(d.support.iter().cloned().map(Node::Support));
             }
         }
         let evidence: Vec<_> = self
             .evidence
             .values()
-            .filter(|e| target.is_none() || wanted.contains(&e.source.triple))
+            .filter(|e| target.is_none() || wanted.contains(&Node::Triple(e.source.triple.clone())))
             .collect();
         let derivations: Vec<_> = self
             .derivations
             .values()
             .filter(|d| target.is_none() || wanted.contains(&d.conclusion))
             .collect();
+        let witnesses: Vec<_> = derivations
+            .iter()
+            .filter(|d| d.enabled && !d.support.is_empty())
+            .filter_map(|d| {
+                let Node::Triple(conclusion) = &d.conclusion else { return None };
+                let premises = Self::witness_of(d, &known_nodes, &first)?;
+                Some(serde_json::json!({
+                    "rule": d.rule, "conclusion": conclusion, "premises": premises,
+                    "record": d.id,
+                }))
+            })
+            .collect();
         let state = target.map(|t| {
+            let t_node = Node::Triple(t.clone());
             if self
                 .evidence
                 .values()
                 .any(|e| e.active && &e.source.triple == t)
             {
                 "asserted"
-            } else if known.contains(t) {
+            } else if known_nodes.contains(&t_node) {
                 "derived"
             } else if self
                 .derivations
                 .values()
-                .any(|d| !d.enabled && &d.conclusion == t)
+                .any(|d| !d.enabled && d.conclusion == t_node)
             {
                 "stale"
             } else {
                 "retracted_or_untracked"
             }
         });
-        serde_json::json!({
+        let mut out = serde_json::json!({
             "revision": self.revision, "state": state, "evidence": evidence,
             "derivations": derivations, "history": self.history,
-            "grounded_fact_count": known.len(),
+            "grounded_fact_count": grounded_fact_count,
             "fixpoint_reached": self.fixpoint_reached,
             "completeness_profile": self.last_profile,
             "semantics": "Durable support under the recorded rule versions. Source truth is not certified."
-        })
+        });
+        if !witnesses.is_empty() {
+            out["witnesses"] = serde_json::json!(witnesses);
+        }
+        out
     }
 
     /// Export a proof forest in the EXISTING oo-cert format. Grounding order
     /// selects one valid proof per conclusion without pretending the complete
     /// dependency graph is acyclic. All alternatives remain in ledger.json.
     /// Semantic soundness is checked by oo-cert, not by hashes in this module.
+    ///
+    /// A support node (#529) is grounded in the same order and writes no step.
+    /// The record that grounds it first is its witness, and a product-form
+    /// step is written expanded through those witnesses, so `oo-cert` reads a
+    /// whole `prp-key` or `prp-spo2` instance as it always has.
     pub fn export_certificate(&self, directory: &Path) -> Result<serde_json::Value> {
         std::fs::create_dir_all(directory)?;
         let pack = builtin_rule_pack_hash();
@@ -439,11 +600,17 @@ impl Ledger {
         let inverses = crate::anonymous_inverse::AnonymousInverses::of(&evidence);
         let asserted = crate::reason::asserted_bytes(&inverses.name_all(evidence))?;
         let mut steps = Vec::new();
+        let mut witnessed: HashMap<&SupportNode, &RecordedDerivation> = HashMap::new();
         loop {
             let mut progress = false;
             for rule in self.derivations.values().filter(|d| d.enabled) {
-                if known.contains(&rule.conclusion)
+                let concluded = match &rule.conclusion {
+                    Node::Triple(t) => known.contains(t),
+                    Node::Support(n) => witnessed.contains_key(n),
+                };
+                if concluded
                     || !rule.premises.iter().all(|p| known.contains(p))
+                    || !rule.support.iter().all(|n| witnessed.contains_key(n))
                 {
                     continue;
                 }
@@ -451,12 +618,35 @@ impl Ledger {
                     rule.rule_pack_sha256 == pack,
                     "rule pack differs from this binary; replay with the recorded engine version"
                 );
+                let conclusion = match &rule.conclusion {
+                    Node::Triple(t) => t,
+                    Node::Support(n) => {
+                        witnessed.insert(n, rule);
+                        progress = true;
+                        continue;
+                    }
+                };
+                let premises: std::borrow::Cow<'_, [Spelled]> = if rule.support.is_empty() {
+                    std::borrow::Cow::Borrowed(&rule.premises)
+                } else {
+                    std::borrow::Cow::Owned(
+                        crate::reason::expand_product(
+                            &rule.rule,
+                            &rule.premises,
+                            &rule.support,
+                            &mut |n| witnessed.get(n).map(|w| (w.premises.clone(), w.support.clone())),
+                        )
+                        .with_context(|| {
+                            format!("a {} record of the ledger does not expand to an instance", rule.rule)
+                        })?,
+                    )
+                };
                 ensure!(
                     !rule.rule.contains(['\t', '\n', '\r']),
                     "invalid rule identifier"
                 );
                 steps.extend_from_slice(rule.rule.as_bytes());
-                for (s, p, o) in std::iter::once(&rule.conclusion).chain(rule.premises.iter()) {
+                for (s, p, o) in std::iter::once(conclusion).chain(premises.iter()) {
                     crate::boundary_core::push_triple_fields_bytes(
                         &mut steps,
                         inverses.name(s).as_bytes(),
@@ -468,7 +658,7 @@ impl Ledger {
                     })?;
                 }
                 steps.push(b'\n');
-                known.insert(rule.conclusion.clone());
+                known.insert(conclusion.clone());
                 progress = true;
             }
             if !progress {
