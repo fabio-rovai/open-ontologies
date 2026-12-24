@@ -6,6 +6,16 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **`onto_support_verdict` records who judged a claim and which copy of the
+  source they read (#568).** The engine now supports a support verdict that can
+  include the name of the judge (`judge`) and the SHA-256 of the copy of the
+  source that was read (`source_sha256`). The engine reads no source, so it
+  records the hash as given, and it will refuse a hash that is not 64
+  hexadecimal characters. The support report now counts the verdicts that name
+  no judge and those with no source hash (`verdicts_without_judge`,
+  `verdicts_without_source_sha256`). The existing databases are now upgraded
+  (state schema version 4) and their existing verdicts are retained, with
+  neither field filled in.
 - **There is now a bridge between Graphiti and Open Ontologies.** This bridge
   will build the entity types, edge types and edge type map for Graphiti from
   an OWL ontology. The bridge will also write the nodes and edges that were
