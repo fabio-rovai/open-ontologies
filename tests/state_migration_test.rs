@@ -255,3 +255,51 @@ fn adds_the_model_fingerprint_columns_and_keeps_the_rows() {
     assert_eq!(count, 1);
     assert_eq!(fp, None);
 }
+
+/// Migration 4: who judged a support verdict, and the hash of the copy of the
+/// source they read (#568).
+///
+/// The fixture is a hand-written v3 database holding one verdict, with the
+/// `support_verdicts` DDL copied from the schema as it stood.
+#[test]
+fn adds_the_verdict_judge_and_source_hash_columns_and_keeps_the_verdicts() {
+    let (_dir, path) = staged("v3-pre-verdict-judge.db");
+
+    {
+        let raw = Connection::open(&path).unwrap();
+        let v: i64 = raw.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, 3, "fixture should start at user_version 3");
+        let cols = columns(&raw, "support_verdicts");
+        assert!(!cols.contains(&"judge".to_string()), "fixture should predate the column");
+        assert!(!cols.contains(&"source_sha256".to_string()));
+    }
+
+    let db = StateDb::open(&path).unwrap();
+    assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
+
+    let conn = db.conn();
+    let cols = columns(&conn, "support_verdicts");
+    assert!(cols.contains(&"judge".to_string()));
+    assert!(cols.contains(&"source_sha256".to_string()));
+
+    // The old verdict survives as it was, and nothing claims to know who
+    // judged it or which copy they read.
+    let row: (String, Option<String>, String, Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT verdict, note, timestamp, judge, source_sha256 FROM support_verdicts \
+             WHERE claim_id = 'legacy-claim'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        row,
+        (
+            "supported".to_string(),
+            Some("an old verdict".to_string()),
+            "2026-12-01 10:00:00".to_string(),
+            None,
+            None
+        )
+    );
+}

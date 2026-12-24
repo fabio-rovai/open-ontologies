@@ -93,7 +93,9 @@ CREATE TABLE IF NOT EXISTS support_verdicts (
     claim_id TEXT PRIMARY KEY,
     verdict TEXT NOT NULL,
     note TEXT,
-    timestamp TEXT NOT NULL DEFAULT (datetime('now'))
+    timestamp TEXT NOT NULL DEFAULT (datetime('now')),
+    judge TEXT,
+    source_sha256 TEXT
 );
 
 CREATE TABLE IF NOT EXISTS tool_feedback (
@@ -234,10 +236,26 @@ const MIGRATIONS: &[Migration] = &[
             },
         ],
     },
+    Migration {
+        version: 4,
+        description: "who judged a support verdict and the hash of the source copy read (#568)",
+        columns: &[
+            ColumnAddition {
+                table: "support_verdicts",
+                column: "judge",
+                ddl: "ALTER TABLE support_verdicts ADD COLUMN judge TEXT",
+            },
+            ColumnAddition {
+                table: "support_verdicts",
+                column: "source_sha256",
+                ddl: "ALTER TABLE support_verdicts ADD COLUMN source_sha256 TEXT",
+            },
+        ],
+    },
 ];
 
 /// Schema version a freshly-opened database is brought up to.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 /// Modelling-buffer vault: surrogate to original mappings, per session.
 ///
