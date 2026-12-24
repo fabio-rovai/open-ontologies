@@ -999,6 +999,11 @@ pub fn asserted_digest(
     use sha2::{Digest, Sha256};
     let (scope, _) = crate::temporal::resolve(graph, request)?;
     let (triples, _) = graph.triples_in_scope(&scope)?;
+    // Named the way a profile run names them, or a certificate over an
+    // anonymous inverse would never be about the store it came from (#528). A
+    // `--rules` run does not name them; `certificate_binds_to_store` tells the
+    // two apart by the `skolem.tsv` the profile run leaves.
+    let triples = crate::anonymous_inverse::certificate_triples(triples);
     let bytes = asserted_bytes(&triples)?;
     let mut h = Sha256::new();
     h.update(&bytes);
@@ -1083,6 +1088,17 @@ pub fn certificate_binds_to_store(
         None => (crate::temporal::resolve(graph, request)?.0, "caller"),
     };
     let (triples, _) = graph.triples_in_scope(&scope)?;
+    // A profile run that named an anonymous inverse wrote `skolem.tsv` beside
+    // its certificate and hashed the named copy, so the store's selection is
+    // named the same way before it is hashed (#528). A certificate without the
+    // file (a `--rules` run, or one written before #528) hashed the store's
+    // own spelling and is compared with that.
+    let names_inverses = dir.join(crate::anonymous_inverse::MAP_FILE).exists();
+    let triples = if names_inverses {
+        crate::anonymous_inverse::certificate_triples(triples)
+    } else {
+        triples
+    };
     let bytes = asserted_bytes(&triples)?;
     let mut h = Sha256::new();
     h.update(&bytes);
@@ -1141,6 +1157,7 @@ pub fn certificate_binds_to_store(
              Nothing here checks what the run actually read"
         },
         "asserted_in_certificate": in_cert.len(),
+        "anonymous_inverses_named": names_inverses,
         "in_store_only": extra.len(),
         "in_certificate_only": missing.len(),
         "sample_in_store_only": extra.iter().take(3).collect::<Vec<_>>(),
@@ -2103,6 +2120,15 @@ impl Reasoner {
             Vec::new()
         };
         let (raw_triples, graphs_read) = graph.triples_in_scope(scope)?;
+        // #528, decision 0022. A blank node on either side of an asserted
+        // `owl:inverseOf` triple is an inverse property expression, and the
+        // rules need it as the predicate of a triple. Named here, it is an IRI
+        // for the whole run: the fixpoint, `asserted.tsv` and every certificate
+        // line read the named copy, and everything this run writes back to the
+        // store goes through `inverses.unname` first. A graph with no such node
+        // is the input it always was, byte for byte.
+        let inverses = crate::anonymous_inverse::AnonymousInverses::of(&raw_triples);
+        let raw_triples = inverses.name_all(raw_triples);
         let mut interner = Interner::new();
         let mut facts: Vec<(u32, u32, u32)> = Vec::with_capacity(raw_triples.len());
         for (s, p, o) in &raw_triples {
@@ -3711,7 +3737,13 @@ impl Reasoner {
             .filter(|t| !original.contains(t))
             .filter(|&&(_, p, _)| p == rdf_type)
             .take(10)
-            .map(|&(s, _, o)| format!("{} a {}", interner.resolve(s), interner.resolve(o)))
+            .map(|&(s, _, o)| {
+                format!(
+                    "{} a {}",
+                    inverses.unname(interner.resolve(s)),
+                    inverses.unname(interner.resolve(o))
+                )
+            })
             .collect();
 
         let mut result = serde_json::json!({
@@ -3763,6 +3795,34 @@ impl Reasoner {
                  holding an arbitrary, run-dependent prefix of the inferences with no certificate \
                  covering any of them"
             );
+        }
+        // A conclusion whose predicate is a named inverse. It is in the closure
+        // and in the certificate, because a later step cites it, and it is
+        // never written to the store: spelled with the store's blank node it is
+        // the generalised triple again.
+        let through_a_named_inverse = |t: &Fact| inverses.is_name(interner.resolve(t.1));
+        if !inverses.is_empty() || !inverses.left_blank_because_the_iri_is_in_use().is_empty() {
+            let with_one_as_predicate = triple_set
+                .iter()
+                .filter(|t| !original.contains(t) && through_a_named_inverse(t))
+                .count();
+            result["anonymous_inverse_properties"] = serde_json::json!({
+                "named": inverses.named(),
+                "prefix": crate::anonymous_inverse::INVERSE_SKOLEM_PREFIX,
+                "left_blank_because_the_iri_is_in_use":
+                    inverses.left_blank_because_the_iri_is_in_use().len(),
+                "conclusions_with_one_as_predicate": with_one_as_predicate,
+                "means": "a blank node on either side of an asserted owl:inverseOf triple is an \
+                          inverse property expression (the OWL 2 mapping to RDF writes \
+                          ObjectInverseOf(:r) as `_:x owl:inverseOf :r`). This run gave each \
+                          such node an IRI under `prefix`, reasoned and certified over that \
+                          copy, and wrote back to the store with the store's own blank nodes. \
+                          A conclusion whose predicate is one of those IRIs is in the closure \
+                          and the certificate and is not materialised, because with the blank \
+                          node in its place it has no RDF spelling. A node whose IRI the store \
+                          already uses keeps its blank node and its rules do not fire. Decision \
+                          0022, issue #528",
+            });
         }
 
         if let Some(dir) = certificate_dir {
@@ -3836,6 +3896,15 @@ impl Reasoner {
             // state that existed. This file is what tells them apart.
             std::fs::write(dir.join("scope.tsv"), manifest.to_tsv())?;
 
+            // Which blank node each minted IRI in these files stands for
+            // (#528). Only when the run named one, and a map an earlier run
+            // left here goes first, for the reason the stale refutation does.
+            let map_path = dir.join(crate::anonymous_inverse::MAP_FILE);
+            let _ = std::fs::remove_file(&map_path);
+            if !inverses.is_empty() {
+                std::fs::write(&map_path, inverses.to_tsv())?;
+            }
+
             result["certificate"] = serde_json::json!({
                 "dir": dir.display().to_string(),
                 "format": "oo-cert/1",
@@ -3863,6 +3932,16 @@ impl Reasoner {
                                 graphs were read; a reader who cares whether this answer is \
                                 about a state that existed has to read it.",
             });
+            if !inverses.is_empty() {
+                result["certificate"]["skolem_file"] =
+                    serde_json::json!(map_path.display().to_string());
+                result["certificate"]["skolem_means"] = serde_json::json!(
+                    "asserted.tsv and derivations.tsv spell each blank node that is an inverse \
+                     property expression with the IRI skolem.tsv gives it, one `_:label TAB <iri>` \
+                     line per node. The checkers read those IRIs as IRIs. Replace each IRI with its \
+                     blank node and asserted.tsv is the store's own selection again (decision 0022)"
+                );
+            }
         }
 
         // ── Inconsistency ───────────────────────────────────────────────────
@@ -3874,9 +3953,9 @@ impl Reasoner {
         if !clashes.is_empty() {
             let show = |t: &Fact| {
                 serde_json::json!([
-                    interner.resolve(t.0),
-                    interner.resolve(t.1),
-                    interner.resolve(t.2)
+                    inverses.unname(interner.resolve(t.0)),
+                    inverses.unname(interner.resolve(t.1)),
+                    inverses.unname(interner.resolve(t.2))
                 ])
             };
             let mut by_rule: std::collections::BTreeMap<&str, usize> =
@@ -4198,11 +4277,16 @@ impl Reasoner {
         // rather than in the loop so that `clashes` and the fixpoint flag are
         // the ones the run finished with.
         if let Some(cap) = capture.as_mut() {
+            // In the store's spelling, because every consumer of the DAG holds
+            // the store: the ledger matches its premises against stored
+            // triples, and `justify` rebuilds a store from its leaves. A step
+            // through a named inverse therefore reads `:a _:x :b` here, which
+            // the ledger records as support and never writes out (#528).
             let spell = |f: &Fact| {
                 (
-                    interner.resolve(f.0).to_string(),
-                    interner.resolve(f.1).to_string(),
-                    interner.resolve(f.2).to_string(),
+                    inverses.unname(interner.resolve(f.0)).to_string(),
+                    inverses.unname(interner.resolve(f.1)).to_string(),
+                    inverses.unname(interner.resolve(f.2)).to_string(),
                 )
             };
             let instances: Vec<RuleInstance> = cap
@@ -4242,14 +4326,17 @@ impl Reasoner {
         }
 
         if materialize && !track_derivations {
+            // In the store's spelling, and without the conclusions whose
+            // predicate is a named inverse: those have no RDF spelling once the
+            // blank node is back in place.
             let inferred: Vec<_> = triple_set
                 .iter()
-                .filter(|t| !original.contains(t))
+                .filter(|t| !original.contains(t) && !through_a_named_inverse(t))
                 .map(|t| {
                     (
-                        interner.resolve(t.0).to_string(),
-                        interner.resolve(t.1).to_string(),
-                        interner.resolve(t.2).to_string(),
+                        inverses.unname(interner.resolve(t.0)).to_string(),
+                        inverses.unname(interner.resolve(t.1)).to_string(),
+                        inverses.unname(interner.resolve(t.2)).to_string(),
                     )
                 })
                 .collect();

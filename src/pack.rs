@@ -68,6 +68,8 @@ const CERTIFICATE_FILES: &[&str] = &[
     "rules.tsv",
     "scope.tsv",
     "refutation.tsv",
+    // The names a profile run gave its anonymous inverse properties (#528).
+    "skolem.tsv",
 ];
 
 /// A certificate directory, carried inside a pack.
@@ -537,6 +539,16 @@ fn coverage(
     kind: CertKind,
 ) -> anyhow::Result<Coverage> {
     let (triples, _) = graph.triples_in_scope(&ReadScope::AllGraphs)?;
+    // A certificate that named its anonymous inverses (#528) spells them as
+    // IRIs, so the graph is named the same way before the two are compared. A
+    // conclusion whose predicate is one of those IRIs is never materialised,
+    // so it is not counted as missing from the pack.
+    let inverses = if files.contains_key(crate::anonymous_inverse::MAP_FILE) {
+        crate::anonymous_inverse::AnonymousInverses::of(&triples)
+    } else {
+        crate::anonymous_inverse::AnonymousInverses::default()
+    };
+    let triples = inverses.name_all(triples);
     let bytes = crate::reason::asserted_bytes(&triples)?;
     let in_graph: BTreeSet<String> = String::from_utf8_lossy(&bytes)
         .lines()
@@ -549,7 +561,11 @@ fn coverage(
         .collect();
     let (concl, unparsed) = conclusions_of(files, kind);
     let missing_premises: Vec<String> = in_cert.difference(&in_graph).cloned().collect();
-    let missing_conclusions: Vec<String> = concl.difference(&in_graph).cloned().collect();
+    let missing_conclusions: Vec<String> = concl
+        .difference(&in_graph)
+        .filter(|l| !l.split('\t').nth(1).is_some_and(|p| inverses.is_name(p)))
+        .cloned()
+        .collect();
     Ok(Coverage {
         asserted_in_certificate: in_cert.len(),
         in_certificate_only_total: missing_premises.len(),

@@ -748,10 +748,8 @@ fn polynomial(ms: &[BTreeSet<u32>]) -> String {
 /// does not survive that: the parser is free to relabel it, and a target naming
 /// `_:b0` would then name a different node in every re-run.
 pub fn skolem_term(term: &str) -> String {
-    match term.strip_prefix("_:") {
-        Some(label) => format!("<{SKOLEM_PREFIX}{label}>"),
-        None => term.to_string(),
-    }
+    crate::projection_entailment::skolem_iri_with_prefix(term, SKOLEM_PREFIX)
+        .unwrap_or_else(|| term.to_string())
 }
 
 /// The inverse, for output: a reader asked about `_:b0` and must be answered

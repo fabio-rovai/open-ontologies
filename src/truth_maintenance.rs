@@ -268,6 +268,13 @@ impl Ledger {
             // An assertion in ANY source graph can also have a proof. Retain
             // its output location even when no physical copy is needed yet,
             // so withdrawing the assertion can reveal the surviving inference.
+            // A conclusion whose predicate is not an IRI is a step through an
+            // anonymous inverse, spelled with its blank node (#528). It stays
+            // a premise in the hyperedges above and is never written out: no
+            // RDF serialisation has a spelling for it.
+            if !conclusion.1.starts_with('<') {
+                continue;
+            }
             if !asserted.contains(conclusion) || conclusions.contains(conclusion) {
                 self.materializations.insert(source);
             }
@@ -424,7 +431,13 @@ impl Ledger {
             .filter(|e| e.active)
             .map(|e| e.source.triple.clone())
             .collect();
-        let asserted = crate::reason::asserted_bytes(&known.iter().cloned().collect::<Vec<_>>())?;
+        // The ledger is in the store's spelling, and a step through an
+        // anonymous inverse is `:a _:x :b` there. The certificate names those
+        // nodes the way a profile run does, so every line is an RDF triple the
+        // checker reads unchanged (#528).
+        let evidence: Vec<_> = known.iter().cloned().collect();
+        let inverses = crate::anonymous_inverse::AnonymousInverses::of(&evidence);
+        let asserted = crate::reason::asserted_bytes(&inverses.name_all(evidence))?;
         let mut steps = Vec::new();
         loop {
             let mut progress = false;
@@ -446,9 +459,9 @@ impl Ledger {
                 for (s, p, o) in std::iter::once(&rule.conclusion).chain(rule.premises.iter()) {
                     crate::boundary_core::push_triple_fields_bytes(
                         &mut steps,
-                        s.as_bytes(),
-                        p.as_bytes(),
-                        o.as_bytes(),
+                        inverses.name(s).as_bytes(),
+                        inverses.name(p).as_bytes(),
+                        inverses.name(o).as_bytes(),
                     )
                     .map_err(|position| {
                         anyhow::anyhow!("unwritable certificate term: {position:?}")
@@ -466,6 +479,11 @@ impl Ledger {
         std::fs::write(directory.join("asserted.tsv"), &asserted)?;
         std::fs::write(directory.join("derivations.tsv"), &steps)?;
         std::fs::write(directory.join("ledger.json"), &ledger)?;
+        let map_path = directory.join(crate::anonymous_inverse::MAP_FILE);
+        let _ = std::fs::remove_file(&map_path);
+        if !inverses.is_empty() {
+            std::fs::write(&map_path, inverses.to_tsv())?;
+        }
         let manifest = serde_json::json!({
             "format": "oo-durable-proof/1", "revision": self.revision,
             "asserted_sha256": bytes_hash(&asserted),
@@ -474,6 +492,7 @@ impl Ledger {
             "rule_pack_sha256": builtin_rule_pack_hash(),
             "fixpoint_reached": self.fixpoint_reached,
             "completeness_profile": self.last_profile,
+            "anonymous_inverses_named": inverses.named(),
             "verdict": "not_checked",
             "check": "oo-cert asserted.tsv derivations.tsv",
             "limits": "Semantic soundness requires oo-cert. Hashes establish byte identity only. Source truth, completeness and absence of remaining support have no machine-checked theorem here."

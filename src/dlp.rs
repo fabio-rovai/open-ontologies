@@ -55,15 +55,23 @@
 //! # A property that is a blank node
 //!
 //! One more way an axiom is lost belongs to dimension two and is listed apart
-//! (#512). `SubObjectPropertyOf(ObjectInverseOf(:r) :t)` reaches RDF as
-//! `_:x owl:inverseOf :r` and `_:x rdfs:subPropertyOf :t`. Both rules it needs
-//! are implemented and neither can fire: `prp-inv2` concludes `:a _:x :b`,
-//! which no RDF triple can be, so the engine refuses it and does not use it as
-//! a premise. Counting that axiom as fully seen because its rules exist was
-//! true of the rules and false of the axiom. It is reported in
-//! `inside_the_fragment_but_a_property_is_a_blank_node`, apart from the
-//! unimplemented rules, because the fix is different again: give the inverse a
-//! name.
+//! (#512). An axiom that uses a blank node as a property needs that node as the
+//! predicate of a triple, and no RDF triple has one, so the engine refuses the
+//! triple and does not use it as a premise. Counting such an axiom as fully
+//! seen because its rules exist was true of the rules and false of the axiom.
+//! It is reported in `inside_the_fragment_but_a_property_is_a_blank_node`,
+//! apart from the unimplemented rules, because the fix is different again.
+//!
+//! The common case is an inverse. `SubObjectPropertyOf(ObjectInverseOf(:r) :t)`
+//! reaches RDF as `_:x owl:inverseOf :r` and `_:x rdfs:subPropertyOf :t`, and
+//! `prp-inv2` concludes `:a _:x :b`. Since #528 (decision 0022) a run names
+//! every blank node on either side of an asserted `owl:inverseOf` triple with a
+//! reserved IRI for the run ([`crate::anonymous_inverse`]), so those rules fire
+//! and the axiom is seen. It is listed in
+//! `inside_the_fragment_through_an_anonymous_inverse`, with the IRI each node is
+//! given, and counted as fully seen. What stays in the blank-node bucket is a
+//! blank node that is a property and the inverse of nothing, which has no OWL 2
+//! reading, and an inverse whose IRI the store already uses.
 //!
 //! # Where the line is drawn, exactly
 //!
@@ -489,6 +497,10 @@ const WHY_UNIVERSAL_BODY: &str =
 
 struct Classifier<'a> {
     index: &'a TripleIndex,
+    /// The blank nodes a profile run names, read from the selection an
+    /// unscoped run reads, so this report and the run agree about which
+    /// anonymous properties the rules can use.
+    inverses: &'a crate::anonymous_inverse::AnonymousInverses,
 }
 
 impl Classifier<'_> {
@@ -885,6 +897,10 @@ impl Classifier<'_> {
             node: node.to_string(),
             position,
             inverse_of: self.index.object(node, OWL_INVERSE_OF),
+            named_for_the_run_as: self
+                .inverses
+                .is_named(node)
+                .then(|| self.inverses.name(node).to_string()),
             rules_that_need_it_as_a_predicate: rules.to_vec(),
         });
     }
@@ -1000,12 +1016,13 @@ impl Standing {
 /// in which a property is a subject or an object, and neither are the class
 /// rules that never look at a property (`cax-sco`, `cls-int1`).
 ///
-/// It matters when the property is a blank node. `ObjectInverseOf(:r)` reaches
-/// RDF as `_:x owl:inverseOf :r`, and no RDF triple has a blank node for its
-/// predicate, so the engine refuses the triple each of these rules would read
-/// or write (`reason::writable_triple`, reported by a run as
-/// `skipped_unserialisable`). The rule is implemented and can never fire on
-/// that axiom (#512).
+/// It matters when the property is a blank node. No RDF triple has a blank node
+/// for its predicate, so the engine refuses the triple each of these rules
+/// would read or write (`reason::writable_triple`, reported by a run as
+/// `skipped_unserialisable`), and the rule is implemented and can never fire on
+/// that axiom (#512). A blank node on either side of an asserted
+/// `owl:inverseOf` triple, which is how `ObjectInverseOf(:r)` reaches RDF, is
+/// named by the run and is not blocked (#528).
 pub const RULES_THAT_NEED_THE_PROPERTY_AS_A_PREDICATE: &[&str] = &[
     "prp-dom", "prp-rng", "prp-fp", "prp-ifp", "prp-irp", "prp-symp", "prp-asyp", "prp-trp",
     "prp-spo1", "prp-spo2", "prp-eqp1", "prp-eqp2", "prp-pdw", "prp-adp", "prp-inv1", "prp-inv2",
@@ -1022,6 +1039,9 @@ pub struct AnonymousProperty {
     pub position: &'static str,
     /// The property it is stated to be the inverse of, when the graph says so.
     pub inverse_of: Option<String>,
+    /// The IRI a profile run reasons over in its place, when it names it
+    /// (#528). `None` is a node the rules cannot use as a predicate.
+    pub named_for_the_run_as: Option<String>,
     /// The rules that would need this node as the predicate of a triple.
     pub rules_that_need_it_as_a_predicate: Vec<&'static str>,
 }
@@ -1077,6 +1097,7 @@ struct Counts {
     fully_seen: u64,
     rule_not_implemented: u64,
     blank_property: u64,
+    named_inverse: u64,
 }
 
 pub struct DlpBoundary;
@@ -1086,7 +1107,8 @@ impl DlpBoundary {
         let triples = graph.all_triples()?;
         let total_triples = triples.len();
         let index = TripleIndex::new(&triples);
-        let cl = Classifier { index: &index };
+        let inverses = Self::inverses_a_run_names(graph)?;
+        let cl = Classifier { index: &index, inverses: &inverses };
 
         let mut axioms: Vec<Classified> = Vec::new();
         let mut not_classified: BTreeMap<&'static str, u64> = BTreeMap::new();
@@ -1108,6 +1130,8 @@ impl DlpBoundary {
         let mut unimplemented_total = 0u64;
         let mut blank_property_list: Vec<serde_json::Value> = Vec::new();
         let mut blank_property_total = 0u64;
+        let mut named_inverse_list: Vec<serde_json::Value> = Vec::new();
+        let mut named_inverse_total = 0u64;
         // Axioms, each once. An axiom can be in two of the lists, and adding
         // the lists counted it twice.
         let mut not_fully_seen = 0u64;
@@ -1124,8 +1148,27 @@ impl DlpBoundary {
             let unseen = a.unseen_rules();
             let seen = a.seen_rules();
             // Nothing of an axiom outside the fragment is evaluated, so a
-            // blank node in it takes nothing further away.
-            let blocked = a.standing != Standing::Outside && !a.anonymous_properties.is_empty();
+            // blank node in it takes nothing further away. A node the run
+            // names blocks nothing (#528).
+            let blocked = a.standing != Standing::Outside
+                && a.anonymous_properties.iter().any(|p| p.named_for_the_run_as.is_none());
+            let through_named = a.standing != Standing::Outside
+                && !a.anonymous_properties.is_empty()
+                && !blocked;
+            if through_named {
+                c.named_inverse += 1;
+                named_inverse_total += 1;
+                if named_inverse_list.len() < MAX_LISTED {
+                    named_inverse_list.push(serde_json::json!({
+                        "axiom_type": a.kind,
+                        "subject": a.subject,
+                        "object": a.object,
+                        "standing": a.standing.word(),
+                        "anonymous_properties": a.anonymous_properties,
+                        "rules_that_would_evaluate_it": a.rules,
+                    }));
+                }
+            }
             if a.standing == Standing::Inside && unseen.is_empty() && !blocked {
                 c.fully_seen += 1;
             } else {
@@ -1213,6 +1256,7 @@ impl DlpBoundary {
                     "inside_and_every_rule_implemented": c.fully_seen,
                     "inside_but_a_rule_is_not_implemented": c.rule_not_implemented,
                     "inside_but_a_property_is_a_blank_node": c.blank_property,
+                    "inside_through_an_anonymous_inverse": c.named_inverse,
                 })
             })
             .collect();
@@ -1260,10 +1304,14 @@ impl DlpBoundary {
                            engine would see and that no rewriting of your ontology will help. \
                            owl:InverseFunctionalProperty (prp-ifp) and an unqualified \
                            owl:maxCardinality of one (cls-maxc2) are two examples. An axiom \
-                           whose property is a blank node is lost to this engine in a second \
-                           way: its rules are implemented and cannot fire. It is listed apart, \
-                           in `inside_the_fragment_but_a_property_is_a_blank_node`, because \
-                           naming the property fixes it and no rule has to be added",
+                           whose property is a blank node the run does not name is lost to \
+                           this engine in a second way: its rules are implemented and cannot \
+                           fire. It is listed apart, in \
+                           `inside_the_fragment_but_a_property_is_a_blank_node`, because naming \
+                           the property fixes it and no rule has to be added. An inverse \
+                           property expression (`_:x owl:inverseOf :r`) is named by the run \
+                           (#528) and its axioms are seen; they are listed in \
+                           `inside_the_fragment_through_an_anonymous_inverse`",
                 "why_they_are_separate": "one is a rewrite of the ontology and the other is a \
                                           patch to src/reason.rs. A single `not covered` bucket \
                                           destroys the only thing a reader can act on",
@@ -1309,18 +1357,34 @@ impl DlpBoundary {
                 "truncated": blank_property_total > blank_property_list.len() as u64,
                 "why_this_is_a_different_failure": "these axioms ARE Horn, and their rules \
                      cannot fire here whether or not this engine implements them. The axiom \
-                     uses a blank node as a property, which is what the OWL 2 mapping to RDF \
-                     writes for an inverse property expression: `ObjectInverseOf(:r)` becomes \
-                     `_:x owl:inverseOf :r`. Each rule in `rules_that_need_it_as_a_predicate` \
-                     reads or concludes a triple with that node as its predicate. No RDF triple \
-                     has a blank node there, so the engine refuses the triple and does not use \
-                     it as a premise, and onto_reason counts each refusal in \
-                     `skipped_unserialisable`. The `scm-*` rules still read the axiom, because \
-                     they join schema triples and never need the node as a predicate",
-                "what_fixes_it": "name the inverse. State `:rInverse owl:inverseOf :r` once and \
-                     write `:rInverse` wherever the blank node stands. The rules then run as \
-                     they do for any named property",
+                     uses a blank node as a property that the run does not name: one that is \
+                     the inverse of nothing, which has no OWL 2 reading, or an inverse whose \
+                     reserved IRI the store already uses. Each rule in \
+                     `rules_that_need_it_as_a_predicate` reads or concludes a triple with that \
+                     node as its predicate. No RDF triple has a blank node there, so the engine \
+                     refuses the triple and does not use it as a premise, and onto_reason \
+                     counts each refusal in `skipped_unserialisable`. The `scm-*` rules still \
+                     read the axiom, because they join schema triples and never need the node \
+                     as a predicate",
+                "what_fixes_it": "give the property a name, or, if it is an inverse, say so with \
+                     `owl:inverseOf` and the run names it. For an inverse whose IRI is in use, \
+                     drop the triple that uses the reserved IRI under \
+                     https://open-ontologies.org/.well-known/genid/inverse/",
                 "axioms": blank_property_list,
+            },
+            "inside_the_fragment_through_an_anonymous_inverse": {
+                "count": named_inverse_total,
+                "listed": named_inverse_list.len(),
+                "truncated": named_inverse_total > named_inverse_list.len() as u64,
+                "what_this_means": "these axioms use a blank node as a property, and every such \
+                     node stands on one side of an asserted owl:inverseOf triple: an inverse \
+                     property expression, as the OWL 2 mapping to RDF writes ObjectInverseOf(:r). \
+                     A profile run gives each node the IRI in `named_for_the_run_as`, reasons \
+                     and certifies over that copy, and writes back with the store's own blank \
+                     node, so the rules fire and the axiom is counted as seen. A conclusion whose \
+                     predicate is the node is used as a premise and certified and is never \
+                     materialised, because the store cannot hold it (decision 0022, #528)",
+                "axioms": named_inverse_list,
             },
             "not_fully_seen_by_the_rule_table": {
                 "axioms": not_fully_seen,
@@ -1340,7 +1404,7 @@ impl DlpBoundary {
                      places. The first needs the ontology rewritten, the second is already half \
                      seen and the question is which half you needed, the third needs a rule \
                      added to src/reason.rs and nothing changed about the ontology at all, and \
-                     the fourth needs the inverse property given a name",
+                     the fourth needs the blank property given a name",
             },
             "rule_table": {
                 "owl2_rl_rules": OWL2_RL_RULES.len(),
@@ -1408,8 +1472,18 @@ impl DlpBoundary {
     ) -> anyhow::Result<Vec<Option<Classified>>> {
         let triples = graph.all_triples()?;
         let index = TripleIndex::new(&triples);
-        let cl = Classifier { index: &index };
+        let inverses = Self::inverses_a_run_names(graph)?;
+        let cl = Classifier { index: &index, inverses: &inverses };
         Ok(of.iter().map(|(s, p, o)| Self::axiom(&cl, s, p, o)).collect())
+    }
+
+    /// The anonymous inverses an unscoped profile run over `graph` names:
+    /// computed from the selection that run reads, by the function it calls.
+    fn inverses_a_run_names(
+        graph: &Arc<GraphStore>,
+    ) -> anyhow::Result<crate::anonymous_inverse::AnonymousInverses> {
+        let (asserted, _) = graph.triples_in_scope(&crate::graph::ReadScope::AllGraphs)?;
+        Ok(crate::anonymous_inverse::AnonymousInverses::of(&asserted))
     }
 
     /// The axiom a triple states, classified, or `None` when the triple is not
