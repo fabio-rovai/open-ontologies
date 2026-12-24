@@ -147,6 +147,7 @@ impl OpenOntologiesServer {
         // behind a Cargo feature whose absence turns every call into
         // "Compiled without X feature". See `toolfilter::FEATURE_GATED_TOOLS`.
         let mut tool_router = Self::tool_router();
+        crate::toolfilter::annotate(&mut tool_router);
         let compiled_in = tool_router.list_all().len();
         let unavailable = crate::toolfilter::remove_unavailable(&mut tool_router);
         if !unavailable.is_empty() {
