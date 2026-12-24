@@ -750,7 +750,12 @@ impl IncrementalReasoner {
                             &mut next,
                         );
                     }
-                    if o.starts_with('<') {
+                    // These three rules put the object in subject position. A
+                    // literal cannot stand there; a blank node can, and the full
+                    // reasoner concludes from one, so only a literal is skipped
+                    // (#562: an IRI-only test here skipped blank nodes too and
+                    // still reported the closure complete).
+                    if !o.starts_with('"') {
                         for r in schema.ranges.get(p).into_iter().flatten() {
                             emit(
                                 (o.clone(), RDF_TYPE.to_string(), r.clone()),
