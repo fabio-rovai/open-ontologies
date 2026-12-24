@@ -5659,13 +5659,17 @@ impl DlReasoner {
                         // member, so the two sources are checked separately and
                         // the object's type set is never copied per edge.
                         //
-                        // The object is never compared with the filler itself.
-                        // A filler atom is a class, and under punning a class
-                        // and an individual share an IRI: with `:a :r :X`, the
-                        // class `X` matched the individual `X`, and `a` was
+                        // An IRI object is never compared with the filler
+                        // itself. A filler atom is a class, and under punning a
+                        // class and an individual share an IRI: with `:a :r :X`,
+                        // the class `X` matched the individual `X`, and `a` was
                         // inferred into `∃r.X` though nothing puts the
-                        // individual `X` in the class `X`.
-                        self.nominal_individual.get(&target) == Some(&o)
+                        // individual `X` in the class `X`. A literal object is:
+                        // a data `owl:hasValue` reads its filler as an atom
+                        // spelled as the value, a data assertion's object is
+                        // that same string, and a literal is never a class.
+                        (o == target && self.interner.resolve(o).starts_with('"'))
+                            || self.nominal_individual.get(&target) == Some(&o)
                             || self
                                 .individual_types
                                 .get(&o)
