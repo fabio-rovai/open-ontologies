@@ -19,6 +19,44 @@ fn json_value_to_string(v: &serde_json::Value) -> String {
     }
 }
 
+/// Convert a serde_yaml::Value to a flat string representation. A nested
+/// value becomes the JSON text `json_value_to_string` gives the same data.
+fn yaml_value_to_string(v: &serde_yaml::Value) -> String {
+    match v {
+        // YAML's own text: `.inf` and `.nan` have no JSON number.
+        serde_yaml::Value::Number(n) => n.to_string(),
+        other => json_value_to_string(&yaml_to_json(other)),
+    }
+}
+
+/// A YAML key as a column name or JSON object key. YAML allows any value there.
+fn yaml_key_to_string(k: &serde_yaml::Value) -> String {
+    match k {
+        serde_yaml::Value::Null => "null".to_string(),
+        other => yaml_value_to_string(other),
+    }
+}
+
+/// The JSON value for a YAML one. Never fails: a key that is not a string is
+/// written as text, a number JSON lacks becomes a string, a tag is dropped.
+fn yaml_to_json(v: &serde_yaml::Value) -> serde_json::Value {
+    match v {
+        serde_yaml::Value::Null => serde_json::Value::Null,
+        serde_yaml::Value::Bool(b) => (*b).into(),
+        serde_yaml::Value::String(s) => s.clone().into(),
+        serde_yaml::Value::Number(n) => match serde_json::to_value(n) {
+            Ok(number) if number.is_number() => number,
+            _ => n.to_string().into(),
+        },
+        serde_yaml::Value::Sequence(seq) => seq.iter().map(yaml_to_json).collect(),
+        serde_yaml::Value::Mapping(map) => map
+            .iter()
+            .map(|(k, v)| (yaml_key_to_string(k), yaml_to_json(v)))
+            .collect(),
+        serde_yaml::Value::Tagged(tagged) => yaml_to_json(&tagged.value),
+    }
+}
+
 impl DataIngester {
     /// Detect the file format from the file extension.
     /// Returns one of: "csv", "json", "ndjson", "xml", "yaml", "xlsx", "parquet".
@@ -171,18 +209,7 @@ impl DataIngester {
                     if let serde_yaml::Value::Mapping(map) = item {
                         let mut row = HashMap::new();
                         for (k, v) in map {
-                            let key = match k {
-                                serde_yaml::Value::String(s) => s.clone(),
-                                other => format!("{other:?}"),
-                            };
-                            let val = match v {
-                                serde_yaml::Value::String(s) => s.clone(),
-                                serde_yaml::Value::Number(n) => n.to_string(),
-                                serde_yaml::Value::Bool(b) => b.to_string(),
-                                serde_yaml::Value::Null => String::new(),
-                                other => format!("{other:?}"),
-                            };
-                            row.insert(key, val);
+                            row.insert(yaml_key_to_string(k), yaml_value_to_string(v));
                         }
                         rows.push(row);
                     }
