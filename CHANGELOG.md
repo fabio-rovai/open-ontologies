@@ -357,6 +357,12 @@ All notable changes to Open Ontologies are documented here.
   includes the coverage fixtures (#533).** Its audit named the five equality
   fixtures for firing more than one rule, which cannot be avoided. The audit
   now allows them the rules of their own family, as the test already did.
+- **`onto_induce` keeps letters that are not ASCII in the names it makes.**
+  It dropped them, so Korean headers became `column`, `column_` and so on, and
+  every Korean file name became the class `Row`. Two such sheets loaded into
+  one store were merged into one class with shared properties. `고객.csv` with
+  a column `이름` now gives `:고객` and `:이름`, and `straße` is no longer cut
+  to `straE`. A sheet with such names gets new IRIs when it is induced again.
 
 ## [2.2.0] - 2026-12-20
 

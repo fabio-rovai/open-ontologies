@@ -38,6 +38,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::Serialize;
 
 use crate::mapping::{FieldMapping, MappingConfig};
+use crate::schema::SchemaIntrospector;
 
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 
@@ -271,11 +272,17 @@ const MEANS: &str = "an induced ontology is a HYPOTHESIS about the sheet, not a 
                      constrained, and a numbered column group is one multi-valued property. Strike \
                      what the domain does not support; the evidence column says what each line rests on";
 
+/// A character an induced name keeps; any other separates words. Non-ASCII
+/// follows Turtle's own rule, because the names are written as prefixed names.
+fn name_char(c: char, first: bool) -> bool {
+    c.is_ascii_alphanumeric() || (!c.is_ascii() && SchemaIntrospector::pn_local_char(c, first))
+}
+
 fn local_name(raw: &str) -> String {
     let mut out = String::new();
     let mut upper_next = false;
     for c in raw.trim().chars() {
-        if c.is_ascii_alphanumeric() || c == '_' {
+        if name_char(c, out.is_empty()) || c == '_' {
             if upper_next && out.is_empty() {
                 out.push(c);
             } else if upper_next {
@@ -301,7 +308,7 @@ fn class_name(stem: &str) -> String {
     let mut s = String::new();
     let mut up = true;
     for c in stem.chars() {
-        if c.is_ascii_alphanumeric() {
+        if name_char(c, s.is_empty()) {
             if up {
                 s.extend(c.to_uppercase());
             } else {
