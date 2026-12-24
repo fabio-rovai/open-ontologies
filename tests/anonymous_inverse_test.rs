@@ -44,6 +44,9 @@ const REST: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>";
 const NIL: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#nil>";
 const TYPE: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>";
 const IRREFLEXIVE: &str = "<http://www.w3.org/2002/07/owl#IrreflexiveProperty>";
+const EQUIVALENT: &str = "<http://www.w3.org/2002/07/owl#equivalentProperty>";
+const DOMAIN: &str = "<http://www.w3.org/2000/01/rdf-schema#domain>";
+const RANGE: &str = "<http://www.w3.org/2000/01/rdf-schema#range>";
 
 fn ex(local: &str) -> String {
     format!("<http://ex.org/{local}>")
@@ -196,6 +199,40 @@ fn a_property_chain_through_an_inverse_concludes() {
             .any(|l| l.starts_with("prp-spo2\t") && l.contains(&named("inv"))),
         "no prp-spo2 step walks the named inverse:\n{derivations}"
     );
+}
+
+/// `EquivalentObjectProperties(ObjectInverseOf(:r) :e)`,
+/// `ObjectPropertyDomain(ObjectInverseOf(:r) :D)` and
+/// `ObjectPropertyRange(ObjectInverseOf(:r) :R)` over `:b :r :a`.
+fn equivalent_domain_range() -> String {
+    [
+        line("_:inv", INVERSE, &ex("r")),
+        line("_:inv", EQUIVALENT, &ex("e")),
+        line("_:inv", DOMAIN, &ex("D")),
+        line("_:inv", RANGE, &ex("R")),
+        line(&ex("b"), &ex("r"), &ex("a")),
+    ]
+    .concat()
+}
+
+/// An equivalent property, a domain and a range stated on the inverse all
+/// conclude through the named step `:a <iri> :b`, each the right way round.
+#[test]
+fn an_equivalent_property_a_domain_and_a_range_on_an_inverse_conclude() {
+    let g = store(&equivalent_domain_range());
+    let r = run(&g, "owl-rl", true, None);
+    assert!(holds(&g, &ex("a"), &ex("e"), &ex("b")), "no :a :e :b: {r}");
+    assert!(holds(&g, &ex("a"), TYPE, &ex("D")), "no :a a :D: {r}");
+    assert!(holds(&g, &ex("b"), TYPE, &ex("R")), "no :b a :R: {r}");
+    assert!(
+        !holds(&g, &ex("b"), &ex("e"), &ex("a")),
+        "the equivalence was read the wrong way round: {r}"
+    );
+    assert!(
+        !holds(&g, &ex("b"), TYPE, &ex("D")) && !holds(&g, &ex("a"), TYPE, &ex("R")),
+        "the domain and range were swapped: {r}"
+    );
+    no_reserved_iri_in(&g, "equivalent, domain and range");
 }
 
 /// `InverseObjectProperties(:p ObjectInverseOf(...))` puts the blank node in
@@ -724,6 +761,11 @@ fn the_lean_checker_accepts_the_certificates() {
         ("issue", issue_example(), t(&ex("a"), &ex("t"), &ex("b"))),
         ("chain", chain, t(&ex("a"), &ex("t"), &ex("c"))),
         ("object", object, t(&ex("b"), &ex("t"), &ex("a"))),
+        (
+            "equivalent",
+            equivalent_domain_range(),
+            t(&ex("a"), &ex("e"), &ex("b")),
+        ),
     ] {
         let g = store(&nt);
         let dir = scratch(&format!("lean-{name}"));
