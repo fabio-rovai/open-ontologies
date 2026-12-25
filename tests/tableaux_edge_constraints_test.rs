@@ -721,10 +721,11 @@ fn a_negative_assertion_on_an_undeclared_source_is_read() {
     );
 }
 
-/// A negative assertion about a data value needs datatypes, a later stage,
-/// so it stays listed.
+/// `¬p(a, "1")` with no value of `p` on `a`. HermiT: consistent. Rewritten
+/// with stage D: the run used to list "owl:NegativePropertyAssertion on a
+/// data value"; the assertion is `a : ∀p.¬{"1"}` now.
 #[test]
-fn a_negative_data_assertion_stays_listed() {
+fn a_negative_data_assertion_is_read() {
     let v = owl_dl(
         r#"
         :p a owl:DatatypeProperty . :a a owl:NamedIndividual .
@@ -732,17 +733,8 @@ fn a_negative_data_assertion_stays_listed() {
            owl:assertionProperty :p ; owl:targetValue "1" .
         "#,
     );
-    assert_eq!(v["complete"], false, "{v}");
-    let listed: Vec<String> = v["constructs_not_modelled"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| c["construct"].as_str().unwrap().to_string())
-        .collect();
-    assert!(
-        listed.contains(&"owl:NegativePropertyAssertion on a data value".to_string()),
-        "{listed:?}"
-    );
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
 }
 
 // ── 5. What the reports say ───────────────────────────────────────────

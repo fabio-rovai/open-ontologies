@@ -130,10 +130,16 @@ fn subsumed(body: &str, yes: &[(&str, &str)], no: &[(&str, &str)]) {
     assert_eq!(v["consistent"], true, "{v}");
     let got = pairs(&v);
     for (a, b) in yes {
-        assert!(got.contains(&(a.to_string(), b.to_string())), "{a} ⊑ {b} is missing: {got:?}");
+        assert!(
+            got.contains(&(a.to_string(), b.to_string())),
+            "{a} ⊑ {b} is missing: {got:?}"
+        );
     }
     for (a, b) in no {
-        assert!(!got.contains(&(a.to_string(), b.to_string())), "{a} ⊑ {b} does not hold: {got:?}");
+        assert!(
+            !got.contains(&(a.to_string(), b.to_string())),
+            "{a} ⊑ {b} does not hold: {got:?}"
+        );
     }
 }
 
@@ -144,7 +150,13 @@ fn inferred(v: &serde_json::Value, name: &str) -> BTreeSet<String> {
         .into_iter()
         .flatten()
         .filter(|row| row["individual"].as_str().map(local).as_deref() == Some(name))
-        .flat_map(|row| row["inferred_types"].as_array().unwrap().iter().map(|t| local(t.as_str().unwrap())))
+        .flat_map(|row| {
+            row["inferred_types"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| local(t.as_str().unwrap()))
+        })
         .collect()
 }
 
@@ -189,7 +201,10 @@ fn flagged(body: &str, construct: &str, hermit: Hermit) -> serde_json::Value {
         .flatten()
         .filter_map(|c| c["construct"].as_str())
         .collect();
-    assert!(listed.contains(&construct), "{construct} is not listed (HermiT: {said}): {listed:?}");
+    assert!(
+        listed.contains(&construct),
+        "{construct} is not listed (HermiT: {said}): {listed:?}"
+    );
     assert_eq!(v["complete"], false, "HermiT: {said}; {v}");
     assert_ne!(v["consistent"], true, "HermiT: {said}; {v}");
     if let Hermit::Consistent(expected) = hermit {
@@ -1203,5 +1218,631 @@ fn a_data_restriction_on_the_left_is_absorbed_into_a_domain() {
                 [ owl:complementOf :B ] .
         "#,
         &["A"],
+    );
+}
+
+// ── 1. Numbers on the owl:real line, with asserted values ────────────────
+
+/// HermiT: inconsistent. Integers are exact, however long.
+#[test]
+fn two_long_integers_one_apart_are_two_values() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "123456789012345678901234567890"^^xsd:integer ; :p "123456789012345678901234567891"^^xsd:integer .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. Decimals are exact, however long.
+#[test]
+fn two_decimals_apart_in_the_twenty_third_place_are_two_values() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "0.10000000000000000000001"^^xsd:decimal ; :p "0.1"^^xsd:decimal .
+        "#,
+    );
+}
+
+/// HermiT: consistent. `"1"` and `"01"` are two lexical forms of one value.
+/// Pinned before as "identity of literals with different lexical forms".
+#[test]
+fn one_and_zero_one_are_one_integer() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p 1 ; :p "01"^^xsd:integer .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent. `1` and `1.0` are one value of `owl:real`.
+#[test]
+fn an_integer_and_a_decimal_can_be_one_value() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p 1 ; :p 1.0 .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent. `2/4` is `0.5`.
+#[test]
+fn a_rational_and_a_decimal_can_be_one_value() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "2/4"^^owl:rational ; :p 0.5 .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent. `+1.50` is `1.5`.
+#[test]
+fn two_lexical_forms_of_a_decimal_are_one_value() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "+1.50"^^xsd:decimal ; :p 1.5 .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: inconsistent. `owl:real` and `xsd:double` are disjoint.
+#[test]
+fn an_integer_and_a_double_are_two_values() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p 1 ; :p "1"^^xsd:double .
+        "#,
+    );
+}
+
+// ── 2. Floating point, with asserted values ──────────────────────────────
+
+/// HermiT: inconsistent. Equal, but not identical (the W3C test "Plus and
+/// Minus Zero are Distinct"). Pinned before as "identity of literals with
+/// different lexical forms".
+#[test]
+fn plus_and_minus_zero_are_two_values() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "-0.0"^^xsd:float ; :p "0.0"^^xsd:float .
+        "#,
+    );
+}
+
+/// HermiT: consistent. Two `NaN` literals of one type are one value.
+#[test]
+fn not_a_number_is_one_value() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "NaN"^^xsd:double ; :p "NaN"^^xsd:double .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: inconsistent. `xsd:double` and `xsd:float` are disjoint.
+#[test]
+fn not_a_number_in_double_and_in_float_are_two_values() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "NaN"^^xsd:double ; :p "NaN"^^xsd:float .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. `1.5` in each type, disjoint value spaces.
+#[test]
+fn a_float_and_a_double_are_two_values() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "1.5"^^xsd:float ; :p "1.5"^^xsd:double .
+        "#,
+    );
+}
+
+/// HermiT: consistent. `0.1` and `0.100000001` round to the same float.
+#[test]
+fn two_decimals_that_round_to_one_float_are_one_value() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "0.1"^^xsd:float ; :p "0.100000001"^^xsd:float .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent. `1e0` is `1`.
+#[test]
+fn two_lexical_forms_of_one_double_are_one_value() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "1e0"^^xsd:double ; :p "1"^^xsd:double .
+        "#,
+        &[],
+    );
+}
+
+// ── 3. Strings and plain literals, with asserted values ──────────────────
+
+/// HermiT: consistent. `"x"@en` and `"x"@EN` are one value.
+#[test]
+fn language_tags_compare_without_case() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "x"@en ; :p "x"@EN .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent. `"x"` and `"x"^^xsd:string` are one value.
+#[test]
+fn a_plain_string_is_an_xsd_string() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "x" ; :p "x"^^xsd:string .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent. `"x@en"^^rdf:PlainLiteral` is `"x"@en`.
+#[test]
+fn a_plain_literal_in_its_own_lexical_form_is_the_tagged_literal() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "x@en"^^rdf:PlainLiteral ; :p "x"@en .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: inconsistent. `1` and `"1"`.
+#[test]
+fn an_integer_and_a_string_are_two_values() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p 1 ; :p "1" .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. `"x"@en` is not an `xsd:string`.
+#[test]
+fn a_tagged_literal_is_outside_a_string_range() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty ; rdfs:range xsd:string .
+        :a a owl:NamedIndividual ; :p "x"@en .
+        "#,
+    );
+}
+
+// ── 4. Booleans, binary data and URIs, with asserted values ──────────────
+
+/// HermiT: consistent.
+#[test]
+fn one_and_true_are_one_boolean() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "1"^^xsd:boolean ; :p true .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn hex_digits_compare_without_case() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "0a0B"^^xsd:hexBinary ; :p "0A0b"^^xsd:hexBinary .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: inconsistent. The two value spaces are disjoint (the example of the
+/// OWL 2 Structural Specification, Section 4.5).
+#[test]
+fn a_hex_value_is_outside_a_base64_range() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty ; rdfs:range xsd:base64Binary .
+        :a a owl:NamedIndividual ; :p "0203"^^xsd:hexBinary .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. `xsd:anyURI` and `xsd:string` are disjoint.
+#[test]
+fn a_uri_and_a_string_are_two_values() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "http://x"^^xsd:anyURI ; :p "http://x" .
+        "#,
+    );
+}
+
+// ── 5. Date and time, with asserted values ───────────────────────────────
+
+/// HermiT: inconsistent. Equal, but not identical: the time zone is part of
+/// the value.
+#[test]
+fn one_instant_in_two_offsets_is_two_values() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "2000-01-01T12:00:00Z"^^xsd:dateTime ; :p "2000-01-01T13:00:00+01:00"^^xsd:dateTime .
+        "#,
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn z_and_plus_zero_are_one_value() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "2000-01-01T12:00:00Z"^^xsd:dateTime ; :p "2000-01-01T12:00:00+00:00"^^xsd:dateTime .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn trailing_zeros_in_seconds_are_one_value() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "2000-01-01T12:00:00.50Z"^^xsd:dateTime ; :p "2000-01-01T12:00:00.5Z"^^xsd:dateTime .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_time_stamp_is_a_date_time() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "2020-01-01T00:00:00Z"^^xsd:dateTimeStamp ; :p "2020-01-01T00:00:00Z"^^xsd:dateTime .
+        "#,
+        &[],
+    );
+}
+
+// ── 7. Data properties in the ABox ───────────────────────────────────────
+
+/// HermiT: inconsistent.
+#[test]
+fn two_values_of_a_functional_data_property_clash() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p 1 ; :p 2 .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. Pinned before as "identity of literals with different
+/// lexical forms".
+#[test]
+fn two_values_brought_together_by_same_as_clash() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p 1 .
+        :b a owl:NamedIndividual ; :p 2 .
+        :a owl:sameAs :b .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent.
+#[test]
+fn values_on_sub_properties_of_a_functional_data_property_clash() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :q a owl:DatatypeProperty ; rdfs:subPropertyOf :p .
+        :a a owl:NamedIndividual ; :p 1 ; :q 2 .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent.
+#[test]
+fn a_data_domain_types_the_subject() {
+    inconsistent(
+        r#"
+        :B a owl:Class .
+        :p a owl:DatatypeProperty ; rdfs:domain :B .
+        :a a owl:NamedIndividual , [ owl:complementOf :B ] ; :p 1 .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent.
+#[test]
+fn a_data_range_types_the_value() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty ; rdfs:range xsd:integer .
+        :a a owl:NamedIndividual ; :p "x" .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent.
+#[test]
+fn a_data_range_types_the_value_of_a_sub_property() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty ; rdfs:range xsd:integer .
+        :q a owl:DatatypeProperty ; rdfs:subPropertyOf :p .
+        :a a owl:NamedIndividual ; :q "x" .
+        "#,
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_value_of_the_range_datatype_is_consistent() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty ; rdfs:range xsd:integer .
+        :a a owl:NamedIndividual ; :p 1 .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: inconsistent.
+#[test]
+fn a_negative_data_assertion_meets_its_value() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty .
+        :a a owl:NamedIndividual ; :p 1 .
+        [] a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ; owl:assertionProperty :p ; owl:targetValue 1 .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent.
+#[test]
+fn a_negative_data_assertion_meets_a_value_of_a_sub_property() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty .
+        :q a owl:DatatypeProperty ; rdfs:subPropertyOf :p .
+        :a a owl:NamedIndividual ; :q 1 .
+        [] a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ; owl:assertionProperty :p ; owl:targetValue 1 .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. `a` has a value in `[1, 1]`, which is `1`.
+#[test]
+fn a_negative_data_assertion_meets_a_value_from_a_range() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty .
+        :a a owl:NamedIndividual , [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 1 ] [ xsd:maxInclusive 1 ] ) ] ] .
+        [] a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ; owl:assertionProperty :p ; owl:targetValue 1 .
+        "#,
+    );
+}
+
+/// HermiT: consistent. `¬p(a, 1)` with `p(a, "1")`: an integer and a string.
+#[test]
+fn a_negative_data_assertion_leaves_other_values() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :a a owl:NamedIndividual ; :p "1" .
+        [] a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ; owl:assertionProperty :p ; owl:targetValue 1 .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: inconsistent. `1` and `1.0` are one value.
+#[test]
+fn disjoint_data_properties_share_no_value() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty .
+        :q a owl:DatatypeProperty .
+        :p owl:propertyDisjointWith :q .
+        :a a owl:NamedIndividual ; :p 1 ; :q 1.0 .
+        "#,
+    );
+}
+
+/// HermiT: consistent. `1` and `1.0e0` are an integer and a double.
+#[test]
+fn disjoint_data_properties_allow_different_values() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :q a owl:DatatypeProperty .
+        :p owl:propertyDisjointWith :q .
+        :a a owl:NamedIndividual ; :p 1 ; :q 1.0e0 .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. Two booleans on `p` leave no value for `q`.
+#[test]
+fn disjoint_data_properties_with_two_booleans_leave_none() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :q a owl:DatatypeProperty .
+        :p owl:propertyDisjointWith :q .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:boolean ] ,
+                [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom xsd:boolean ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `B` unsatisfiable. Every `B` is `a`, and `a`'s value `3` is below
+/// `5`.
+#[test]
+fn a_nominal_carries_its_data_values() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ; owl:equivalentClass [ a owl:Class ; owl:oneOf ( :a ) ] .
+        :a a owl:NamedIndividual ; :p 3 .
+        :B a owl:Class ;
+            rdfs:subClassOf :A ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 5 ] ) ] ] .
+        "#,
+        &["B"],
+    );
+}
+
+// ── 11. Value identity across nodes ──────────────────────────────────────
+
+/// HermiT: consistent. `1` and `"01"^^xsd:integer` on two individuals that are
+/// one.
+#[test]
+fn two_spellings_brought_together_by_same_as_are_one_value() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p 1 .
+        :b a owl:NamedIndividual ; :p "01"^^xsd:integer .
+        :a owl:sameAs :b .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent. `x r a`, `x r b` under a functional `r` make `a` and
+/// `b` one, with `1` and `"01"`.
+#[test]
+fn two_spellings_on_merged_neighbours_are_one_value() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :r a owl:ObjectProperty , owl:FunctionalProperty .
+        :x a owl:NamedIndividual ; :r :a , :b .
+        :a a owl:NamedIndividual ; :p 1 .
+        :b a owl:NamedIndividual ; :p "01"^^xsd:integer .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: inconsistent. `x r a`, `x r b` under a functional `r` make `a` and
+/// `b` one, with `1` and `2`.
+#[test]
+fn two_values_on_merged_neighbours_clash() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :r a owl:ObjectProperty , owl:FunctionalProperty .
+        :x a owl:NamedIndividual ; :r :a , :b .
+        :a a owl:NamedIndividual ; :p 1 .
+        :b a owl:NamedIndividual ; :p 2 .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. `-0` and `+0` are equal and are two values of
+/// `xsd:float`.
+#[test]
+fn the_float_zeros_on_merged_neighbours_clash() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :r a owl:ObjectProperty , owl:FunctionalProperty .
+        :x a owl:NamedIndividual ; :r :a , :b .
+        :a a owl:NamedIndividual ; :p "-0.0"^^xsd:float .
+        :b a owl:NamedIndividual ; :p "0.0"^^xsd:float .
+        "#,
+    );
+}
+
+/// HermiT: consistent. `xsd:int` is a subtype of `xsd:integer`, so
+/// `"1"^^xsd:int` is the integer `1`.
+#[test]
+fn an_int_and_an_integer_are_one_value() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "1"^^xsd:int ; :p "1"^^xsd:integer .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: inconsistent. `12:00Z` and `13:00+01:00` are one instant and two
+/// values.
+#[test]
+fn one_instant_at_two_offsets_brought_together_by_same_as_clash() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "2000-01-01T12:00:00Z"^^xsd:dateTime .
+        :b a owl:NamedIndividual ; :p "2000-01-01T13:00:00+01:00"^^xsd:dateTime .
+        :a owl:sameAs :b .
+        "#,
+    );
+}
+
+/// HermiT: consistent. `[1, 1]` fixes the value to `1`, which is `"01"`.
+#[test]
+fn a_value_fixed_by_a_range_meets_an_asserted_spelling() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual , [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 1 ] [ xsd:maxInclusive 1 ] ) ] ] ; :p "01"^^xsd:integer .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: inconsistent. `[2, 2]` fixes the value to `2`, and the functional
+/// `p` has `1`.
+#[test]
+fn a_value_fixed_by_a_range_meets_another_asserted_value() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual , [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 2 ] [ xsd:maxInclusive 2 ] ) ] ] ; :p 1 .
+        "#,
     );
 }
