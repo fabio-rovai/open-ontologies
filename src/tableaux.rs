@@ -6,11 +6,14 @@
 //! A native Rust implementation of a tableaux decision procedure for
 //! the SHOIQ Description Logic: ALC extended with transitive roles, role
 //! hierarchies, inverse roles, nominals and qualified number restrictions,
-//! the tableau of Horrocks and Sattler (JAR 39, 2007). Datatypes are not
-//! implemented, so this is a strict fragment of OWL 2 DL. `owl:oneOf` over
-//! individuals and an object `owl:hasValue` are read as nominals; a data
-//! `owl:hasValue` is approximated as an atomic concept named after the value,
-//! and datatype ranges are skipped.
+//! the tableau of Horrocks and Sattler (JAR 39, 2007). It also reads self
+//! restrictions, reflexive, irreflexive and asymmetric properties, disjoint
+//! object properties and negative object property assertions, with the SROIQ
+//! rules of Horrocks, Kutz and Sattler (KR 2006). Property chains, keys and
+//! datatypes are not implemented, so this is a strict fragment of OWL 2 DL.
+//! `owl:oneOf` over individuals and an object `owl:hasValue` are read as
+//! nominals; a data `owl:hasValue` is approximated as an atomic concept named
+//! after the value, and datatype ranges are skipped.
 //!
 //! ## Description Logic Coverage
 //!
@@ -40,12 +43,16 @@
 //! | Dis    | propertyDisjointWith (object properties) | ✅ |
 //! | Dis    | AllDisjointProperties (object properties) | ✅ |
 //! | ¬R(a,b) | NegativePropertyAssertion (object)       | ✅ |
+//! | R ∘ S ⊑ T | propertyChainAxiom       | ❌     |
+//! | Key    | hasKey                     | ❌     |
 //!
-//! A construct the tableau does not read is reported by
-//! `DlReasoner::unmodelled_constructs`, which is how a reader learns that an
-//! answer did not take it into account. That reporting is the whole point:
-//! `owl:AsymmetricProperty` used to be in neither the table nor that list, so
-//! an ontology using it got a clean verdict and no warning.
+//! The tableau does not read the ❌ rows, a disjointness between data
+//! properties or a negative assertion about a data value. Each is reported in
+//! `constructs_not_modelled` (`DlReasoner::constructs_not_modelled`), which is
+//! how a reader learns that an answer did not take it into account. That
+//! reporting is the whole point: `owl:AsymmetricProperty` used to be in
+//! neither the table nor that list, so an ontology using it got a clean
+//! verdict and no warning.
 //!
 //! A ✅ in this table is a claim about behaviour and has been wrong. `Fun` and
 //! `InvFun` carried one for a long time while the rule that enforces them could
@@ -3346,7 +3353,9 @@ impl Tableau {
     /// Termination is unaffected. This adds labels to nodes that already exist
     /// and creates none, and the labels are drawn from the same finite
     /// sub-concept closure every other rule draws on, so no node's label set can
-    /// grow without bound and blocking still fires on the same condition.
+    /// grow without bound and blocking still fires on the same condition. The
+    /// Self rule adds one loop edge per `∃r.Self` label through here and
+    /// creates no node.
     fn add_role_edge(&mut self, from: u32, role: u32, to: u32) {
         if !self.nodes.contains_key(&from) || !self.nodes.contains_key(&to) {
             return;
@@ -8245,7 +8254,9 @@ impl DlReasoner {
     /// `owl:hasValue` on one and an `owl:oneOf` over them stay listed. The EL
     /// classifier reads a nominal as an ordinary atom, so for it every one of
     /// them is still listed. The same holds of the constructs the tableau's
-    /// edge rules read (`BY_EDGE_RULES`).
+    /// edge rules read (`BY_EDGE_RULES`). A data value is no node either, so a
+    /// negative assertion with `owl:targetValue` and a disjointness between
+    /// data properties stay listed for the tableau.
     fn unmodelled_by(graph: &Arc<GraphStore>, tableau: bool) -> Vec<(String, u64)> {
         const BY_NOMINALS: [&str; 5] =
             ["owl:sameAs", "owl:differentFrom", "owl:oneOf", "owl:hasValue", "owl:AllDifferent"];

@@ -696,6 +696,94 @@ fn a_negative_data_assertion_stays_listed() {
     );
 }
 
+// ── 5. What the reports say ───────────────────────────────────────────
+
+const ALL_SIX: &str = r#"
+:r a owl:ObjectProperty , owl:ReflexiveProperty . :s a owl:ObjectProperty , owl:IrreflexiveProperty .
+:t a owl:ObjectProperty , owl:AsymmetricProperty ; owl:propertyDisjointWith :u . :u a owl:ObjectProperty .
+:v a owl:ObjectProperty . :w a owl:ObjectProperty .
+[] a owl:AllDisjointProperties ; owl:members ( :v :w ) .
+:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:hasSelf true ] .
+:a a owl:NamedIndividual . :b a owl:NamedIndividual .
+[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ; owl:assertionProperty :t ; owl:targetIndividual :b .
+"#;
+
+const SIX: [&str; 7] = [
+    "owl:hasSelf",
+    "owl:ReflexiveProperty",
+    "owl:IrreflexiveProperty",
+    "owl:AsymmetricProperty",
+    "owl:propertyDisjointWith",
+    "owl:AllDisjointProperties",
+    "owl:NegativePropertyAssertion",
+];
+
+/// HermiT: consistent. The tableau lists none of the six.
+#[test]
+fn the_tableau_lists_none_of_the_six() {
+    let v = owl_dl(ALL_SIX);
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
+}
+
+/// The EL classifier models none of them, so it lists every one.
+#[test]
+fn the_el_reading_still_lists_all_six() {
+    let listed: Vec<String> =
+        open_ontologies::tableaux::DlReasoner::unmodelled_constructs(&store(ALL_SIX))
+            .into_iter()
+            .map(|(c, _)| c)
+            .collect();
+    for c in SIX {
+        assert!(
+            listed.contains(&c.to_string()),
+            "{c} missing from {listed:?}"
+        );
+    }
+}
+
+/// Outside OWL 2 DL and consistent: the report withholds `consistent: true`.
+fn outside_dl(body: &str) {
+    let v = owl_dl(body);
+    assert_eq!(v["owl2_dl"]["in_owl2_dl"], false, "{v}");
+    assert!(v["consistent"].is_null(), "{v}");
+}
+
+/// A transitive role is not simple. The OWL API reports
+/// `UseOfNonSimplePropertyInIrreflexivePropertyAxiom` and HermiT refuses the
+/// ontology.
+#[test]
+fn a_transitive_irreflexive_role_is_outside_dl() {
+    outside_dl(":r a owl:ObjectProperty , owl:TransitiveProperty , owl:IrreflexiveProperty .");
+}
+
+/// The OWL API reports `UseOfNonSimplePropertyInAsymmetricObjectPropertyAxiom`
+/// and HermiT refuses the ontology.
+#[test]
+fn a_transitive_asymmetric_role_is_outside_dl() {
+    outside_dl(":r a owl:ObjectProperty , owl:TransitiveProperty , owl:AsymmetricProperty .");
+}
+
+/// The OWL API reports `UseOfNonSimplePropertyInDisjointPropertiesAxiom` and
+/// HermiT refuses the ontology.
+#[test]
+fn a_transitive_role_in_a_disjointness_is_outside_dl() {
+    outside_dl(
+        ":r a owl:ObjectProperty , owl:TransitiveProperty ; owl:propertyDisjointWith :s . \
+         :s a owl:ObjectProperty .",
+    );
+}
+
+/// The OWL API reports `UseOfNonSimplePropertyInObjectHasSelf` and HermiT
+/// refuses the ontology.
+#[test]
+fn a_transitive_role_in_a_self_restriction_is_outside_dl() {
+    outside_dl(
+        ":r a owl:ObjectProperty , owl:TransitiveProperty . \
+         :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:hasSelf true ] .",
+    );
+}
+
 // ── Certificates ──────────────────────────────────────────────────────
 
 const LOOPS: &str = r#"
