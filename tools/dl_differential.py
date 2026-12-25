@@ -132,8 +132,9 @@ EXIT CODES, after tools/shacl_differential.py:
 
   0  GREEN          no WRONG_POSITIVE, no WRONG_NEGATIVE, controls as planted
   1  RED            a wrong answer our output did not flag as incomplete
-  2  NOT MEASURED   no engine, no Java or jars, a control failed, nothing was
-                    compared, or HermiT's two entailment answers disagreed
+  2  NOT MEASURED   no engine, no Java or jars, a control failed, a corpus in
+                    which no question was compared, or HermiT's two
+                    entailment answers disagreed
 
 Usage:
     python3 tools/dl_differential.py --selftest
@@ -946,11 +947,23 @@ FEATURE_FLAG = {"oneOf": "owl:oneOf", "hasValue": "owl:hasValue", "chain": "owl:
 IND_FEATURES = {"oneOf", "hasValue", "key", "sameAs", "differentFrom", "npa"}
 
 
-class Generator:
-    """Random small ontologies. Deterministic in (seed, family, index)."""
+def gen_tag(family, features):
+    """The family part of a generated case's name. With a subset of FEATURES
+    the subset is part of it, so the name says which ontology it is. The name
+    is also the file's name, and so part of its base IRI, so it keeps to
+    letters, digits, dots and hyphens."""
+    if family != "owl2" or not features or list(features) == FEATURES:
+        return family
+    return "{}.{}".format(family, ".".join(features))
 
-    def __init__(self, seed, family, index):
-        self.rng = random.Random("{}/{}/{}".format(seed, family, index))
+
+class Generator:
+    """Random small ontologies. Deterministic in (seed, family, index) and the
+    feature subset, which `gen_tag` puts into the name."""
+
+    def __init__(self, seed, family, index, features=None):
+        self.features = list(features) if features else FEATURES
+        self.rng = random.Random("{}/{}/{}".format(seed, gen_tag(family, self.features), index))
         self.family = family
         self.index = index
 
@@ -958,9 +971,10 @@ class Generator:
         rng = self.rng
         feats = []
         if self.family == "owl2":
-            feats.append(FEATURES[self.index % len(FEATURES)])
+            pool = self.features
+            feats.append(pool[self.index % len(pool)])
             if rng.random() < 0.3:
-                extra = rng.choice(FEATURES)
+                extra = rng.choice(pool)
                 if extra not in feats:
                     feats.append(extra)
         nC = rng.randint(3, 5)
@@ -1838,8 +1852,8 @@ def repo_case(env, path):
 
 def gen_case(env, family, index):
     a = env.args
-    axioms, feats = Generator(a.seed, family, index).build()
-    name = "{}-{}-{}".format(family, a.seed, index)
+    axioms, feats = Generator(a.seed, family, index, a.feature_list).build()
+    name = "{}-{}-{}".format(gen_tag(family, a.feature_list), a.seed, index)
     d = pathlib.Path(a.work_dir) / "gen" / family
     d.mkdir(parents=True, exist_ok=True)
     path = d / (name + ".ttl")
@@ -2072,6 +2086,19 @@ def comparator_checks():
                     failures.append("generator: {} {} produced a degenerate axiom {}".format(fam, i, ax_fss(A)))
                 for B in shrink_axiom(A):
                     ax_ttl(B)
+    # A feature subset draws only from itself, and the name carries it.
+    sub = ["hasSelf", "npa"]
+    for i in range(20):
+        axs, feats = Generator(7, "owl2", i, sub).build()
+        if not feats or any(f not in sub for f in feats):
+            failures.append("generator: the subset {} gave the features {} at {}".format(sub, feats, i))
+    if (gen_tag("owl2", sub), gen_tag("owl2", FEATURES), gen_tag("shiq", sub)) != ("owl2.hasSelf.npa", "owl2", "shiq"):
+        failures.append("gen_tag: a generated name does not say which feature subset made it")
+    # A generated name is a file name and part of a base IRI. A `[` in it made
+    # the engine refuse every file of a subset run, which then compared nothing.
+    for tag in (gen_tag("owl2", FEATURES), gen_tag("owl2", FEATURES[:6]), gen_tag("owl2", sub)):
+        if not re.fullmatch(r"[A-Za-z0-9.-]+", tag):
+            failures.append("gen_tag: {!r} has a character an IRI or a file name may not carry".format(tag))
     return failures
 
 
@@ -2152,6 +2179,15 @@ def timing(rows):
                 t[k].append(v)
     return {k: {"n": len(v), "median": pctl(v, 0.5), "p90": pctl(v, 0.9), "max": max(v), "total": sum(v)}
             for k, v in t.items()}
+
+
+def asked_a_question(row):
+    """Whether both reasoners answered at least one question about the case. A
+    case one side could not read (PARSE_DIFFERS) compared nothing, so a corpus
+    of them measured nothing."""
+    if row.get("questions"):
+        return True
+    return any(g.get("ours") not in (None, "NOT_ASKED") for g in row.get("goals") or [])
 
 
 def write_report(args, meta, controls, corpora, repros):
@@ -2321,6 +2357,8 @@ def main(argv=None):
     p.add_argument("--repo", action="store_true", help="every RDF document the repository tracks")
     p.add_argument("--gen-shiq", type=int, default=0, metavar="N")
     p.add_argument("--gen-owl2", type=int, default=0, metavar="N")
+    p.add_argument("--features", default="", metavar="NAMES",
+                   help="comma-separated subset of FEATURES for --gen-owl2 (default: all, round-robin)")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--engine", default=DEFAULT_BIN)
     p.add_argument("--java", default="java")
@@ -2345,6 +2383,11 @@ def main(argv=None):
                    help="engine phase budget for minimisation candidates only")
     args = p.parse_args(argv)
     only = {s.strip() for s in args.only.split(",") if s.strip()}
+    args.feature_list = [s.strip() for s in args.features.split(",") if s.strip()]
+    unknown = [f for f in args.feature_list if f not in FEATURES]
+    if unknown:
+        print("unknown feature(s) {}; FEATURES: {}".format(", ".join(unknown), ", ".join(FEATURES)))
+        return 2
 
     failures = comparator_checks()
     for f in failures:
@@ -2410,7 +2453,8 @@ def main(argv=None):
                 files = [f for f in files if str(f.relative_to(ROOT)) in only]
             jobs += [("repo", (lambda f=f: repo_case(env, f))) for f in files[:args.limit]]
         for fam, n in (("shiq", args.gen_shiq), ("owl2", args.gen_owl2)):
-            idx = [i for i in range(n) if not only or "{}-{}-{}".format(fam, args.seed, i) in only]
+            tag = gen_tag(fam, args.feature_list)
+            idx = [i for i in range(n) if not only or "{}-{}-{}".format(tag, args.seed, i) in only]
             jobs += [("gen-" + fam, (lambda fam=fam, i=i: gen_case(env, fam, i))) for i in idx]
         if only and not jobs:
             print("NOT MEASURED: --only matched no case")
@@ -2458,12 +2502,12 @@ def main(argv=None):
         print("{:<10} {:>6} cases  {}".format(c, s["cases"], ", ".join(
             "{} {}".format(k, v) for k, v in sorted(s["case_verdicts"].items()))))
     blocking = sum(1 for rows in corpora.values() for r in rows if r["verdict"] in BLOCKING)
-    compared = sum(1 for rows in corpora.values() for r in rows if r["verdict"] != "NOT_COMPARED")
+    unmeasured = [c for c, rows in corpora.items() if not any(asked_a_question(r) for r in rows)]
     if split:
         print("NOT MEASURED: HermiT's direct and reduced entailment answers differ on {}".format(split[:5]))
         return NOT_MEASURED
-    if compared == 0:
-        print("NOT MEASURED: no case was compared")
+    if unmeasured:
+        print("NOT MEASURED: no question was compared in {}".format(", ".join(unmeasured)))
         return NOT_MEASURED
     if blocking:
         print("RED: {} case(s) with a wrong answer our output did not flag".format(blocking))
