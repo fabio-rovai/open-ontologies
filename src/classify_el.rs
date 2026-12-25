@@ -43,7 +43,7 @@
 
 use crate::graph::GraphStore;
 use crate::reason::Reasoner;
-use crate::tableaux::{Concept, DlReasoner, ParseResult, parse_owl};
+use crate::tableaux::{Concept, DlReasoner, Interner, ParseResult, parse_owl};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -503,11 +503,46 @@ impl<'a> Saturation<'a> {
     }
 }
 
+/// `∃r.Self` as a name of its own, one per role, and `¬∃r.Self` as that
+/// name's complement. This classifier has no rule for a loop, so the
+/// restriction is only a name to it, as it was when the parser read it as an
+/// opaque atom. Forgetting what a name means only loses entailments. It has to
+/// happen before normalising: `rhs_el` and `horn_split` would otherwise send a
+/// `SelfRole` back and forth between them for ever.
+fn self_as_name(c: &Concept, it: &mut Interner) -> Concept {
+    fn name(r: u32, it: &mut Interner) -> u32 {
+        let n = format!("{{self:{}}}", it.resolve(r));
+        it.intern(&n)
+    }
+    match c {
+        Concept::SelfRole(r) => Concept::Atom(name(*r, it)),
+        Concept::NotSelfRole(r) => Concept::NegAtom(name(*r, it)),
+        Concept::And(cs) => Concept::And(cs.iter().map(|x| self_as_name(x, it)).collect()),
+        Concept::Or(cs) => Concept::Or(cs.iter().map(|x| self_as_name(x, it)).collect()),
+        Concept::Exists(r, f) => Concept::Exists(*r, Box::new(self_as_name(f, it))),
+        Concept::ForAll(r, f) => Concept::ForAll(*r, Box::new(self_as_name(f, it))),
+        Concept::MinCard(r, n, f) => Concept::MinCard(*r, *n, Box::new(self_as_name(f, it))),
+        Concept::MaxCard(r, n, f) => Concept::MaxCard(*r, *n, Box::new(self_as_name(f, it))),
+        Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) => c.clone(),
+    }
+}
+
 /// Classify the loaded ontology. Works on a copy of the triples, so the
 /// graph is not mutated.
 pub fn classify(graph: &Arc<GraphStore>) -> anyhow::Result<ClassificationReport> {
     let triples = graph.all_triples()?;
-    let p = parse_owl(triples.clone());
+    let mut p = parse_owl(triples.clone());
+    let it = &mut p.interner;
+    for (a, b) in p.axioms.iter_mut().chain(p.disjoint_pairs.iter_mut()) {
+        *a = self_as_name(a, it);
+        *b = self_as_name(b, it);
+    }
+    for (_, c) in p.role_domains.iter_mut().chain(p.role_ranges.iter_mut()) {
+        *c = self_as_name(c, it);
+    }
+    for c in p.individual_anon_types.values_mut().flatten() {
+        *c = self_as_name(c, it);
+    }
     let mut t = Normalised::new(p.thing_id, p.nothing_id);
 
     for (sub, sup) in &p.axioms {

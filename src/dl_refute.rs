@@ -105,6 +105,9 @@ pub(crate) fn lower(c: &Concept) -> Lc {
         Concept::ForAll(r, f) => Lc::All(*r, Box::new(lower(f))),
         Concept::MinCard(r, n, f) => Lc::Min(*n, *r, Box::new(lower(f))),
         Concept::MaxCard(r, n, f) => Lc::Max(*n, *r, Box::new(lower(f))),
+        Concept::SelfRole(_) | Concept::NotSelfRole(_) => {
+            unreachable!("certify_unsatisfiable leaves out every axiom with a self restriction")
+        }
     }
 }
 
@@ -509,6 +512,9 @@ fn concept_roles(c: &Concept, out: &mut HashSet<u32>) {
         Concept::MinCard(r, _, f) | Concept::MaxCard(r, _, f) => {
             out.insert(*r);
             concept_roles(f, out);
+        }
+        Concept::SelfRole(r) | Concept::NotSelfRole(r) => {
+            out.insert(*r);
         }
     }
 }
@@ -946,6 +952,12 @@ pub(crate) fn certify_unsatisfiable(
     dir: &Path,
     budget: usize,
 ) -> anyhow::Result<RefuteOutcome> {
+    // `lean/Dl` has no self restriction. An axiom that uses one is left out.
+    // A refutation of a subset of the axioms refutes the whole set, so what
+    // is written stays sound, and the axioms file lists only what it used.
+    let dropped_self = axioms.iter().filter(|a| a.mentions_self()).count();
+    let kept: Vec<DlAxiom> = axioms.iter().filter(|a| !a.mentions_self()).cloned().collect();
+    let axioms = &kept[..];
     let rules = Rules::new(axioms);
     let mut prover = Prover {
         rules: &rules,
@@ -962,6 +974,12 @@ pub(crate) fn certify_unsatisfiable(
                  so an inconsistency that needs one of those cannot be written here",
                 rules.unsupported.join(", "),
                 rules.unsupported.len()
+            ));
+        }
+        if dropped_self > 0 {
+            why.push_str(&format!(
+                "; {dropped_self} axiom(s) with owl:hasSelf were left out, which the calculus \
+                 cannot state"
             ));
         }
         return Ok(RefuteOutcome::NotFound(why));

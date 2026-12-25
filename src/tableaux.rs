@@ -89,6 +89,8 @@ const OWL_ON_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#onProperty>";
 const OWL_SOME_VALUES: &str = "<http://www.w3.org/2002/07/owl#someValuesFrom>";
 const OWL_ALL_VALUES: &str = "<http://www.w3.org/2002/07/owl#allValuesFrom>";
 const OWL_HAS_VALUE: &str = "<http://www.w3.org/2002/07/owl#hasValue>";
+const OWL_HAS_SELF: &str = "<http://www.w3.org/2002/07/owl#hasSelf>";
+const XSD_BOOLEAN: &str = "<http://www.w3.org/2001/XMLSchema#boolean>";
 const OWL_COMPLEMENT: &str = "<http://www.w3.org/2002/07/owl#complementOf>";
 const OWL_INTERSECTION: &str = "<http://www.w3.org/2002/07/owl#intersectionOf>";
 const OWL_UNION: &str = "<http://www.w3.org/2002/07/owl#unionOf>";
@@ -160,6 +162,10 @@ pub enum Concept {
     ForAll(u32, Box<Concept>),         // ∀R.C
     MinCard(u32, u32, Box<Concept>),   // ≥n R.C  (role, n, filler)
     MaxCard(u32, u32, Box<Concept>),   // ≤n R.C  (role, n, filler)
+    /// `∃R.Self`: the element is its own `R`-successor (`owl:hasSelf true`).
+    SelfRole(u32),
+    /// `¬∃R.Self`: the element is not its own `R`-successor.
+    NotSelfRole(u32),
 }
 
 impl Concept {
@@ -199,6 +205,8 @@ impl Concept {
             Concept::MaxCard(r, n, c) => {
                 Concept::MinCard(*r, n.saturating_add(1), c.clone())
             }
+            Concept::SelfRole(r) => Concept::NotSelfRole(*r),
+            Concept::NotSelfRole(r) => Concept::SelfRole(*r),
         }
     }
 }
@@ -216,6 +224,7 @@ enum RawConcept {
     ForAll(u32, Box<RawConcept>),
     MinCard(u32, u32, Box<RawConcept>),
     MaxCard(u32, u32, Box<RawConcept>),
+    SelfRole(u32),
 }
 
 impl RawConcept {
@@ -247,6 +256,7 @@ impl RawConcept {
             RawConcept::ForAll(r, c) => Concept::ForAll(*r, Box::new(c.to_nnf())),
             RawConcept::MinCard(r, n, c) => Concept::MinCard(*r, *n, Box::new(c.to_nnf())),
             RawConcept::MaxCard(r, n, c) => Concept::MaxCard(*r, *n, Box::new(c.to_nnf())),
+            RawConcept::SelfRole(r) => Concept::SelfRole(*r),
         }
     }
 }
@@ -426,6 +436,10 @@ struct OwlParser {
     cardinalities: std::collections::BTreeMap<String, u32>,
     /// Each individual a nominal names, with the atom that stands for `{a}`.
     nominals: std::collections::BTreeMap<u32, u32>,
+    /// Whether a self restriction was read, by `parse_restriction` or from a
+    /// reflexive or irreflexive property. `ProcessedTBox::edge_constraints`
+    /// reads it, so an ontology without one pays nothing for `edge_clash`.
+    self_restrictions: bool,
 }
 
 /// The name minted for the inverse of a role that has no named inverse.
@@ -444,6 +458,7 @@ impl OwlParser {
             inverse: HashMap::new(),
             cardinalities: std::collections::BTreeMap::new(),
             nominals: std::collections::BTreeMap::new(),
+            self_restrictions: false,
         }
     }
 
@@ -1399,6 +1414,7 @@ impl OwlParser {
             role_assertions,
             data_assertions,
             definitions,
+            self_restrictions: self.self_restrictions,
         }
     }
 
@@ -1515,6 +1531,17 @@ impl OwlParser {
             };
             return RawConcept::Exists(prop, Box::new(RawConcept::Named(val_id)));
         }
+        // `owl:hasSelf true` → ∃R.Self. Only the literal OWL 2 maps
+        // (`"true"^^xsd:boolean`, Mapping Table 13). Any other value stays an
+        // opaque atom, which `owl2_dl` reports as outside OWL 2 DL and
+        // `DlReasoner::unmodelled_by` lists.
+        if let Some(value) = self.index.object(node, OWL_HAS_SELF) {
+            if value == format!("\"true\"^^{XSD_BOOLEAN}") {
+                self.self_restrictions = true;
+                return RawConcept::SelfRole(prop);
+            }
+            return self.opaque_restriction(node);
+        }
 
         // A data-qualified cardinality is not an unqualified object-role
         // cardinality. This reasoner does not model data ranges, so keep the
@@ -1571,8 +1598,8 @@ impl OwlParser {
                 ]);
             }
 
-        // `owl:hasSelf`, a cardinality whose literal does not parse, or anything
-        // else this reader does not know.
+        // A cardinality whose literal does not parse, or anything else this
+        // reader does not know.
         self.opaque_restriction(node)
     }
 }
@@ -1633,6 +1660,8 @@ pub(crate) struct ParseResult {
     /// say an individual differs from itself and nothing else. See
     /// `DlReasoner::constructs_not_modelled`.
     pub(crate) self_differences: u64,
+    /// Whether any `∃R.Self` or `¬∃R.Self` was read. See `OwlParser`.
+    pub(crate) self_restrictions: bool,
 }
 
 /// The OWL parser's reading of a triple set, before `ProcessedTBox` absorbs it.
@@ -1913,6 +1942,19 @@ fn concept_mentions_any(c: &Concept, atoms: &HashSet<u32>) -> bool {
         | Concept::ForAll(_, f)
         | Concept::MinCard(_, _, f)
         | Concept::MaxCard(_, _, f) => concept_mentions_any(f, atoms),
+        Concept::SelfRole(_) | Concept::NotSelfRole(_) => false,
+    }
+}
+
+/// Whether `c` uses `∃r.Self` or `¬∃r.Self` anywhere.
+pub(crate) fn concept_mentions_self(c: &Concept) -> bool {
+    match c {
+        Concept::SelfRole(_) | Concept::NotSelfRole(_) => true,
+        Concept::And(cs) | Concept::Or(cs) => cs.iter().any(concept_mentions_self),
+        Concept::Exists(_, f) | Concept::ForAll(_, f) | Concept::MinCard(_, _, f) | Concept::MaxCard(_, _, f) => {
+            concept_mentions_self(f)
+        }
+        Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) => false,
     }
 }
 
@@ -1933,6 +1975,7 @@ fn collect_atoms_among(c: &Concept, among: &HashSet<u32>, out: &mut HashSet<u32>
         Concept::Exists(_, f) | Concept::ForAll(_, f) | Concept::MinCard(_, _, f) | Concept::MaxCard(_, _, f) => {
             collect_atoms_among(f, among, out)
         }
+        Concept::SelfRole(_) | Concept::NotSelfRole(_) => {}
     }
 }
 
@@ -1952,6 +1995,9 @@ fn collect_roles(c: &Concept, out: &mut BTreeSet<u32>) {
         Concept::MinCard(r, _, f) | Concept::MaxCard(r, _, f) => {
             out.insert(*r);
             collect_roles(f, out);
+        }
+        Concept::SelfRole(r) | Concept::NotSelfRole(r) => {
+            out.insert(*r);
         }
     }
 }
@@ -2055,6 +2101,10 @@ struct ProcessedTBox {
     /// counts, and only blockable nodes block or are blocked. Without one no
     /// rule of it can fire, and the tableau is the SHIQ one it always was.
     nominals_in_play: bool,
+    /// Whether any rule of `Tableau::edge_clash` can fire: a self restriction
+    /// was read or two roles are disjoint. Set by `DlReasoner::from_graph`.
+    /// Without one, `clash` never walks the edges.
+    edge_constraints: bool,
 }
 
 /// Role-level axioms, grouped so `ProcessedTBox::new` keeps a workable
@@ -2411,6 +2461,7 @@ impl ProcessedTBox {
             literals_made_one: Arc::new(Mutex::new(BTreeSet::new())),
             nominals: HashSet::new(),
             nominals_in_play: false,
+            edge_constraints: false,
         }
     }
 }
@@ -2447,6 +2498,10 @@ fn universal_uses(
             }
             universal_uses(f, universal, uses, counts);
         }
+        // On a universal role `∃u.Self` holds of every element and `¬∃u.Self`
+        // of none. Neither relates one element to another, so neither makes
+        // a class depend on the individuals.
+        Concept::SelfRole(_) | Concept::NotSelfRole(_) => {}
     }
 }
 
@@ -3996,6 +4051,38 @@ impl Tableau {
                         | Concept::Bottom => {
                             self.nodes.get_mut(&nid).unwrap().processed.insert(label);
                         }
+                        // Self rule (SROIQ; Horrocks, Kutz and Sattler, KR
+                        // 2006): `∃r.Self` is an `r` edge from the node to
+                        // itself. It goes in through `add_role_edge`, so `r`'s
+                        // domain and range bind the node, the inverse loop is
+                        // stored, and a loop on an empty role is `⊥`. The
+                        // ∀-rule then reads the node as one of its own
+                        // `r`-successors.
+                        //
+                        // It is the one rule that adds an edge between two
+                        // nodes that already exist, so a `∀` this node has
+                        // already expanded never saw the loop. Labels expand
+                        // in sorted order and `SelfRole` sorts last, so on a
+                        // node with `∀r.B` that was every time, and `∃r.Self ⊓
+                        // ∀r.B ⊓ ¬B` came back satisfiable. The node's `∀`
+                        // labels run again on the next pass.
+                        Concept::SelfRole(role) => {
+                            let role = *role;
+                            let looped = self.nodes[&nid].edges.get(&role).is_some_and(|t| t.contains(&nid));
+                            if !looped {
+                                self.add_role_edge(nid, role, nid);
+                                if let Some(node) = self.nodes.get_mut(&nid) {
+                                    node.processed.retain(|l| !matches!(l, Concept::ForAll(..)));
+                                }
+                                changed = true;
+                            }
+                            self.nodes.get_mut(&nid).unwrap().processed.insert(label);
+                        }
+                        // `¬∃r.Self` adds nothing. `edge_clash` reads it
+                        // against the node's loops.
+                        Concept::NotSelfRole(_) => {
+                            self.nodes.get_mut(&nid).unwrap().processed.insert(label);
+                        }
                         // `≤0 u.C` on a universal role is `∀u.¬C`. A larger
                         // bound counts the whole domain, which the rules below
                         // apply only among this node's neighbours, and is
@@ -4429,8 +4516,8 @@ impl Tableau {
 
     /// The first clash on an unblocked node, with the choice points it
     /// depends on. Nodes are visited in id order so the answer does not depend
-    /// on `HashMap` iteration.
-    fn clash(&self) -> Option<Dep> {
+    /// on `HashMap` iteration. A clash on an edge is recorded in the trace.
+    fn clash(&mut self) -> Option<Dep> {
         let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
         ids.sort_unstable();
         for id in ids {
@@ -4443,6 +4530,67 @@ impl Tableau {
             }
             if let Some(d) = self.card_clash_via_hierarchy(n) {
                 return Some(d.unwrap_or_else(|| self.all_open()));
+            }
+        }
+        let (d, why) = self.edge_clash()?;
+        self.trace.record(&why);
+        Some(d)
+    }
+
+    /// Whether some stored edge says `x r y`, with the choice points that edge
+    /// depends on.
+    ///
+    /// An edge from `x` to `y` on `r` or a sub-role of it says so, and so does
+    /// an edge from `y` to `x` on `r⁻` or a sub-role of that: the hierarchy is
+    /// closed under inverses only for roles that have one, so both directions
+    /// are read. A universal role relates every pair, on no choice. Every edge
+    /// clash reads this one helper, so no two of them can disagree about
+    /// whether two nodes are related.
+    fn related(&self, x: u32, r: u32, y: u32) -> Option<Dep> {
+        if self.tbox.universal_roles.contains(&r) {
+            return Some(Dep::new());
+        }
+        let on = |from: u32, role: u32, to: u32| -> Option<Dep> {
+            let n = self.nodes.get(&from)?;
+            let mut roles = vec![role];
+            if let Some(subs) = self.tbox.super_to_sub.get(&role) {
+                roles.extend(subs.iter().copied());
+            }
+            roles.sort_unstable();
+            roles.into_iter().find_map(|t| {
+                n.edges.get(&t).is_some_and(|ts| ts.contains(&to)).then(|| {
+                    n.edge_deps.get(&(t, to)).cloned().unwrap_or_else(|| self.all_open())
+                })
+            })
+        };
+        on(x, r, y).or_else(|| self.tbox.inverse_roles.get(&r).and_then(|&inv| on(y, inv, x)))
+    }
+
+    /// The clashes that are about edges rather than labels (SROIQ; Horrocks,
+    /// Kutz and Sattler, KR 2006): `¬∃r.Self` on a node that is `r`-related to
+    /// itself. Blocked nodes are skipped, as in `clash`: a blocked node is
+    /// replaced by its blocker in the model. With the clash's choice points
+    /// comes the line `clash` puts in the explanation trace.
+    fn edge_clash(&self) -> Option<(Dep, String)> {
+        if !self.tbox.edge_constraints {
+            return None;
+        }
+        let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        for &x in &ids {
+            let n = &self.nodes[&x];
+            if n.blocked {
+                continue;
+            }
+            let mut labels: Vec<&Concept> = n.labels.iter().collect();
+            labels.sort_unstable();
+            for l in labels {
+                if let Concept::NotSelfRole(r) = l
+                    && let Some(mut d) = self.related(x, *r, x)
+                {
+                    d.extend(self.label_dep(x, l));
+                    return Some((d, format!("Clash: node {x} carries ¬∃{r}.Self and is its own {r}-neighbour")));
+                }
             }
         }
         None
@@ -4772,6 +4920,7 @@ impl DlReasoner {
             },
             &mut result.interner,
         );
+        tbox.edge_constraints = result.self_restrictions;
 
         // The parser makes a functional data property a role, so its values
         // are nodes the functional bound counts, but a sub-property of one
@@ -6864,6 +7013,23 @@ impl DlAxiom {
             | DlAxiom::Indiv(_) => false,
         }
     }
+
+    /// Whether a concept of this axiom uses a self restriction.
+    pub(crate) fn mentions_self(&self) -> bool {
+        match self {
+            DlAxiom::Sub(a, b) | DlAxiom::Disjoint(a, b) => concept_mentions_self(a) || concept_mentions_self(b),
+            DlAxiom::Domain(_, c) | DlAxiom::Range(_, c) | DlAxiom::Inst(_, c) | DlAxiom::NonEmpty(c) => {
+                concept_mentions_self(c)
+            }
+            DlAxiom::SubRole(..)
+            | DlAxiom::Trans(_)
+            | DlAxiom::Sym(_)
+            | DlAxiom::Inv(..)
+            | DlAxiom::InvFunc(_)
+            | DlAxiom::Rel(..)
+            | DlAxiom::Indiv(_) => false,
+        }
+    }
 }
 
 /// A folded completion graph: the node identifiers that survived, and the edges
@@ -7037,6 +7203,12 @@ fn write_concept(out: &mut String, interner: &Interner, c: &Concept, bad: &mut O
             out.push(' ');
             write_concept(out, interner, f, bad);
         }
+        // `lean/Dl` has no self restriction. `emit` refuses an axiom set with
+        // one and `dl_refute::certify_unsatisfiable` leaves such axioms out,
+        // so no line with one is ever written.
+        Concept::SelfRole(_) | Concept::NotSelfRole(_) => {
+            unreachable!("no certificate is written for an axiom with a self restriction")
+        }
     }
 }
 
@@ -7129,6 +7301,9 @@ impl FiniteModel {
             Concept::MaxCard(r, n, f) => {
                 self.successors(*r, x).iter().filter(|&&y| self.sat(f, y)).count() <= *n as usize
             }
+            // `(x, x)` in `r`'s extension, or not.
+            Concept::SelfRole(r) => self.successors(*r, x).contains(&x),
+            Concept::NotSelfRole(r) => !self.successors(*r, x).contains(&x),
         }
     }
 
@@ -7526,6 +7701,18 @@ impl DlReasoner {
                     .to_string(),
             ));
         }
+        // `lean/Dl` has no self restriction, so a model written for it would
+        // be checked against a weaker axiom set than the one the reasoner
+        // answered for. Folding a blocked graph can also make the loop that
+        // `¬∃r.Self` forbids. So none is written.
+        if axioms.iter().any(|a| a.mentions_self()) {
+            return Ok(ModelOutcome::Refused(
+                "the axioms use a self restriction (owl:hasSelf, or a reflexive or irreflexive \
+                 property), which the lean/Dl fragment cannot state, so no model is written for \
+                 oo-dlmodel to check"
+                    .to_string(),
+            ));
+        }
         let (kept, raw_edges) = match tableau.folded_graph() {
             Ok(v) => v,
             Err(e) => return Ok(ModelOutcome::Refused(e)),
@@ -7836,17 +8023,22 @@ impl DlReasoner {
         Self::unmodelled_by(graph, false)
     }
 
-    /// `unmodelled_constructs`, for a reader that models nominals or not.
+    /// `unmodelled_constructs`, for the tableau (`tableau`) or the EL
+    /// classifier.
     ///
     /// The tableau reads `owl:oneOf` over individuals, an object `owl:hasValue`,
     /// `owl:sameAs`, `owl:differentFrom` and `owl:AllDifferent` through
     /// nominals, so for it they are modelled. A data value is no nominal: an
     /// `owl:hasValue` on one and an `owl:oneOf` over them stay listed. The EL
     /// classifier reads a nominal as an ordinary atom, so for it every one of
-    /// them is still listed.
-    fn unmodelled_by(graph: &Arc<GraphStore>, nominals_modelled: bool) -> Vec<(String, u64)> {
+    /// them is still listed. The same holds of the constructs the tableau's
+    /// edge rules read (`BY_EDGE_RULES`).
+    fn unmodelled_by(graph: &Arc<GraphStore>, tableau: bool) -> Vec<(String, u64)> {
         const BY_NOMINALS: [&str; 5] =
             ["owl:sameAs", "owl:differentFrom", "owl:oneOf", "owl:hasValue", "owl:AllDifferent"];
+        // Read by the tableau's edge rules, stage R1 of SROIQ (Horrocks, Kutz
+        // and Sattler, KR 2006). The EL classifier has none of them.
+        const BY_EDGE_RULES: [&str; 1] = ["owl:hasSelf"];
         let count = |q: &str| -> u64 {
             let Ok(raw) = graph.sparql_select_union(q) else { return 0 };
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else { return 0 };
@@ -7877,8 +8069,9 @@ impl DlReasoner {
             ),
             ("owl:oneOf", "http://www.w3.org/2002/07/owl#oneOf"),
             ("owl:hasValue", "http://www.w3.org/2002/07/owl#hasValue"),
-            // Read as an opaque atom, which is sound and says nothing about
-            // the individual being its own successor.
+            // The EL classifier reads `∃r.Self` as a name of its own, one per
+            // role, which is sound and says nothing about the individual being
+            // its own successor.
             ("owl:hasSelf", "http://www.w3.org/2002/07/owl#hasSelf"),
             ("owl:propertyChainAxiom", "http://www.w3.org/2002/07/owl#propertyChainAxiom"),
             ("owl:hasKey", "http://www.w3.org/2002/07/owl#hasKey"),
@@ -7893,7 +8086,7 @@ impl DlReasoner {
         ];
         let mut found = Vec::new();
         for (label, iri) in NOT_MODELLED {
-            if nominals_modelled && BY_NOMINALS.contains(&label) {
+            if tableau && (BY_NOMINALS.contains(&label) || BY_EDGE_RULES.contains(&label)) {
                 continue;
             }
             let q = format!(
@@ -7910,7 +8103,7 @@ impl DlReasoner {
                 found.push((label.to_string(), n));
             }
         }
-        if nominals_modelled {
+        if tableau {
             let n = count(
                 "SELECT (COUNT(*) AS ?n) WHERE { \
                  ?r <http://www.w3.org/2002/07/owl#hasValue> ?v FILTER(isLiteral(?v)) }",
@@ -7926,6 +8119,15 @@ impl DlReasoner {
             );
             if n > 0 {
                 found.push(("owl:oneOf over data values".to_string(), n));
+            }
+            let n = count(
+                "SELECT (COUNT(*) AS ?n) WHERE { \
+                 ?r <http://www.w3.org/2002/07/owl#hasSelf> ?v \
+                 FILTER(!(isLiteral(?v) && STR(?v) = \"true\" \
+                          && DATATYPE(?v) = <http://www.w3.org/2001/XMLSchema#boolean>)) }",
+            );
+            if n > 0 {
+                found.push(("owl:hasSelf with a value other than true".to_string(), n));
             }
         }
         // A data restriction is known by its property's declaration or by
@@ -8308,6 +8510,8 @@ mod certificate_boundary_tests {
             Concept::Or(cs) => nary_tokens(cs, &Concept::Bottom),
             Concept::Exists(_, f) | Concept::ForAll(_, f) => 2 + tokens(f),
             Concept::MinCard(_, _, f) | Concept::MaxCard(_, _, f) => 3 + tokens(f),
+            // `write_concept` writes no self restriction; `Shape` never builds one.
+            Concept::SelfRole(_) | Concept::NotSelfRole(_) => unreachable!("no grammar for a self restriction"),
         }
     }
 
