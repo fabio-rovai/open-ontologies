@@ -2734,3 +2734,54 @@ fn a_hex_constant_and_the_base64_datatype_are_read_exactly() {
         &[],
     );
 }
+
+// ── 15. Merges of generated nodes and their data values ──────────────────
+//
+// A generated node merged into another loses its data values with its other
+// children, and the survivor makes again the ones its labels ask for. The
+// differential's seed 2 case 174 found the cost of keeping them: a search
+// HermiT and the object analogue finish at once ran out of time.
+
+/// HermiT: `A` unsatisfiable and `B` satisfiable. The two `r`-successors are
+/// one under a functional `r`, so it needs `1` and `2` under a functional `d`
+/// in `A`, and `1` twice in `B`.
+#[test]
+fn merged_successors_make_their_values_again() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty , owl:FunctionalProperty .
+        :d a owl:DatatypeProperty , owl:FunctionalProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom [ a owl:Restriction ; owl:onProperty :d ; owl:hasValue 1 ] ] ,
+                [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom [ a owl:Restriction ; owl:onProperty :d ; owl:hasValue 2 ] ] .
+        :B a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom [ a owl:Restriction ; owl:onProperty :d ; owl:hasValue 1 ] ] ,
+                [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom [ a owl:Restriction ; owl:onProperty :d ; owl:hasValue "01"^^xsd:integer ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: consistent, nothing unsatisfiable, `C0 ⊑ C1` and `C0 ⊑ C2`. Each
+/// merge of two `r0`-successors under `= 2 r0` used to leave the survivor two
+/// values of `d0` to merge under its bound of one, and the run did not finish
+/// within the step budget.
+#[test]
+fn merges_under_a_bounded_data_property_finish() {
+    subsumed(
+        r#"
+        :r0 a owl:ObjectProperty .
+        :d0 a owl:DatatypeProperty .
+        :C0 a owl:Class . :C1 a owl:Class . :C2 a owl:Class .
+        :C2 owl:equivalentClass [ a owl:Class ; owl:unionOf ( [ a owl:Class ; owl:unionOf ( [ a owl:Restriction ; owl:onProperty :r0 ; owl:someValuesFrom :C0 ] [ a owl:Class ; owl:intersectionOf ( :C0 :C1 ) ] ) ] [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :r0 ] ; owl:someValuesFrom :C2 ] ) ] .
+        :C2 rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r0 ; owl:cardinality "2"^^xsd:nonNegativeInteger ] .
+        [ a owl:Restriction ; owl:onProperty :r0 ; owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass [ a owl:Restriction ; owl:onProperty :r0 ; owl:someValuesFrom :C0 ] ] rdfs:subClassOf [ a owl:Class ; owl:intersectionOf ( :C1 :C0 ) ] .
+        :C0 rdfs:subClassOf :C2 .
+        :C0 rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r0 ; owl:someValuesFrom [ a owl:Restriction ; owl:onProperty :r0 ; owl:minQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onClass [ a owl:Class ; owl:intersectionOf ( :C2 :C0 ) ] ] ] .
+        :C2 rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :d0 ; owl:someValuesFrom xsd:dateTime ] ,
+            [ a owl:Restriction ; owl:onProperty :d0 ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+        "#,
+        &[("C0", "C1"), ("C0", "C2")],
+        &[("C1", "C0"), ("C2", "C0")],
+    );
+}

@@ -4560,16 +4560,23 @@ impl Tableau {
             }
         }
         let mut pruned: HashSet<u32> = HashSet::new();
-        // The removed node's own data values are not deleted: `merge_nodes`
-        // moves them to the survivor with its edges, so a value asserted on an
-        // individual merged into another is kept (design, "The ≤-rule and
-        // merges"). A data value has no children, so nothing below one is.
+        // The data values of a removed individual or nominal node are not
+        // deleted: `merge_nodes` moves them to the survivor with its edges,
+        // so a value asserted on an individual merged into another is kept
+        // (design, "The ≤-rule and merges"). A generated node asserts no
+        // value, and the survivor takes its labels and makes again the values
+        // they ask for, so its values go with its other children, as in
+        // Prune(y). Kept, each was one more value for the survivor's bounds
+        // to merge, and under a functional data property that chain of
+        // merges made a search its object analogue finishes in a second run
+        // out of time. A data value has no children, so nothing below one is.
+        let keep_values = !self.blockable(top);
         let mut stack: Vec<u32> = children
             .get(&top)
             .into_iter()
             .flatten()
             .copied()
-            .filter(|c| !self.nodes[c].data)
+            .filter(|c| !(keep_values && self.nodes[c].data))
             .collect();
         while let Some(id) = stack.pop() {
             if pruned.insert(id) {
