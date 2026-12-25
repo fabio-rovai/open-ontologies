@@ -1495,7 +1495,6 @@ impl OwlParser {
             if src.starts_with('"') || tgt.starts_with('"') {
                 continue;
             }
-            self.nominal(&src);
             let a = self.interner.intern(&src);
             let r = self.role_of(&prop);
             let nb = self.nominal(&tgt);

@@ -507,13 +507,20 @@ fn an_asymmetric_loop_is_inconsistent() {
 /// answer is outside DL. The assertions on `:r` are edges all the same.
 #[test]
 fn an_asymmetric_role_typed_only_by_its_characteristic_keeps_its_edges() {
-    let v = owl_dl(
-        r#"
+    let body = r#"
         :r a owl:AsymmetricProperty .
         :a a owl:NamedIndividual ; :r :b . :b a owl:NamedIndividual ; :r :a .
-        "#,
-    );
+        "#;
+    let v = owl_dl(body);
     assert_eq!(v["consistent"], false, "{v}");
+    // The reasoner itself, without the declarations the report reads from use.
+    let abox = DlReasoner::from_graph(&store(body)).unwrap().check_abox();
+    assert!(
+        !abox.undecided && !abox.consistent,
+        "consistent {} undecided {}",
+        abox.consistent,
+        abox.undecided
+    );
 }
 
 /// HermiT: `A` unsatisfiable. `r` and `r⁻` are below a functional `q`, so an
@@ -698,6 +705,20 @@ fn a_negative_assertion_alone_is_consistent() {
     assert_eq!(v["consistent"], true, "{v}");
     let reasoner = open_ontologies::tableaux::DlReasoner::from_graph(&store(&body)).unwrap();
     assert_eq!(reasoner.check_abox().individuals_checked, 2);
+}
+
+/// HermiT: inconsistent. `:a` is named only as the assertion's source, which
+/// makes it an individual, and every individual is `r`-related to `b`.
+#[test]
+fn a_negative_assertion_on_an_undeclared_source_is_read() {
+    inconsistent(
+        r#"
+        :r a owl:ObjectProperty . :b a owl:NamedIndividual .
+        owl:Thing rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:hasValue :b ] .
+        [] a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ;
+           owl:assertionProperty :r ; owl:targetIndividual :b .
+        "#,
+    );
 }
 
 /// A negative assertion about a data value needs datatypes, a later stage,
@@ -901,4 +922,22 @@ fn no_model_certificate_is_written_for_disjoint_roles() {
         other => panic!("expected a refusal, got {}", other.describe()),
     }
     assert_eq!(files_in(dir.path()), 0);
+}
+
+/// A disjointness between data properties says nothing about the roles a
+/// model has, and a model can leave both properties empty, so the model
+/// certificate is written as for any other axiom this layer does not state,
+/// which `unmodelled_constructs` reports. HermiT: consistent.
+#[test]
+fn a_disjointness_between_data_properties_leaves_the_model_certificate_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let reasoner = DlReasoner::from_graph(&store(
+        r#"
+        :p a owl:DatatypeProperty ; owl:propertyDisjointWith :q . :q a owl:DatatypeProperty .
+        :A a owl:Class ; rdfs:subClassOf :B . :B a owl:Class .
+        "#,
+    ))
+    .unwrap();
+    let outcome = reasoner.certify_tbox_consistent(dir.path()).unwrap();
+    assert!(outcome.is_certified(), "{}", outcome.describe());
 }
