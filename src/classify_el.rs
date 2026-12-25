@@ -523,7 +523,9 @@ fn self_as_name(c: &Concept, it: &mut Interner) -> Concept {
         Concept::ForAll(r, f) => Concept::ForAll(*r, Box::new(self_as_name(f, it))),
         Concept::MinCard(r, n, f) => Concept::MinCard(*r, *n, Box::new(self_as_name(f, it))),
         Concept::MaxCard(r, n, f) => Concept::MaxCard(*r, *n, Box::new(self_as_name(f, it))),
-        Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) => c.clone(),
+        Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) | Concept::ForAllPath(..) => {
+            c.clone()
+        }
     }
 }
 

@@ -193,3 +193,785 @@ fn an_empty_chain_list_is_left_unread() {
         "{v}"
     );
 }
+
+// ── 2. Chains ─────────────────────────────────────────────────────────
+
+/// HermiT: `A` unsatisfiable. `r ∘ s ⊑ t`, so the end of an `r`-then-`s` path is a
+/// `t`-successor, and `∀t.¬B` meets the `B` there.
+#[test]
+fn a_two_step_chain_carries_the_universal() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: everything satisfiable. An `s`-then-`r` path is not an `r ∘ s` path.
+#[test]
+fn the_order_of_a_chain_matters() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A3` unsatisfiable, `A2` satisfiable. Two steps of `r ∘ s ∘ q` are no
+/// `t` edge.
+#[test]
+fn a_three_step_chain_needs_all_three_steps() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty . :q a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s :q ) .
+        :B a owl:Class .
+        :A3 a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom :B ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        :A2 a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A3"],
+    );
+}
+
+/// HermiT: inconsistent. `a r b` and `b s c` make `a t c`, so `c` is a `B`.
+#[test]
+fn a_chain_through_individuals_is_inconsistent() {
+    inconsistent(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :a a owl:NamedIndividual , [ a owl:Restriction ;
+            owl:onProperty :t ;
+            owl:allValuesFrom :B ] ;
+            :r :b .
+        :b a owl:NamedIndividual ; :s :c .
+        :c a owl:NamedIndividual , [ owl:complementOf :B ] .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. `a r b` and `b s c` make `a t c`, which the negative
+/// assertion denies.
+#[test]
+fn a_chain_meets_a_negative_assertion() {
+    inconsistent(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :a a owl:NamedIndividual ; :r :b . :b a owl:NamedIndividual ; :s :c . :c a owl:NamedIndividual .
+        [] a owl:NegativePropertyAssertion ;
+            owl:sourceIndividual :a ;
+            owl:assertionProperty :t ;
+            owl:targetIndividual :c .
+        "#,
+    );
+}
+
+/// HermiT: `D ⊑ C`. A `D` has an `r ∘ s` path to a `B`, which is a `t` edge.
+#[test]
+fn classification_finds_the_subsumption_a_chain_makes() {
+    let v = owl_dl(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :C a owl:Class ; owl:equivalentClass
+            [ a owl:Restriction ; owl:onProperty :t ; owl:someValuesFrom :B ] .
+        :D a owl:Class ; owl:equivalentClass
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] .
+        "#,
+    );
+    complete(&v);
+    assert_eq!(unsat(&v), set(&[]), "{v}");
+    assert!(below(&v, "D", "C"), "{v}");
+}
+
+/// HermiT: `A` unsatisfiable. The `r` successor is made in a `⊔` branch,
+/// after the `∀t.¬B` on the `A` has walked every edge there was, so the
+/// state reaches it only as the edge is made.
+#[test]
+fn a_successor_made_after_the_universal_still_gets_its_state() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :E a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] .
+        :F a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] ,
+            [ owl:unionOf ( :E :F ) ] .
+        "#,
+        &["A"],
+    );
+}
+
+// ── 3. A chain with its own head in it, and transitivity ──────────────
+
+/// HermiT: `A` unsatisfiable. `t ∘ s ⊑ t` makes a `t` edge followed by any number
+/// of `s` edges a `t` edge.
+#[test]
+fn a_chain_led_by_its_head_follows_any_number_of_steps() {
+    classes(
+        r#"
+        :s a owl:ObjectProperty . :B a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :t :s ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :t ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                        [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `s ∘ t ⊑ t` makes any number of `s` edges followed
+/// by a `t` edge a `t` edge.
+#[test]
+fn a_chain_ended_by_its_head_follows_any_number_of_steps() {
+    classes(
+        r#"
+        :s a owl:ObjectProperty . :B a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :s :t ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                        [ a owl:Restriction ; owl:onProperty :t ; owl:someValuesFrom :B ] ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: everything satisfiable. `t ∘ s ⊑ t` needs the `t` edge first, and a
+/// path of `s` edges alone is no `t` edge.
+#[test]
+fn a_chain_led_by_its_head_needs_the_head_first() {
+    classes(
+        r#"
+        :s a owl:ObjectProperty . :B a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :t :s ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :t ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        :A2 a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. With `t ∘ s ⊑ t` and `q ∘ t ⊑ t`, `q q t s s` is a
+/// `t` path.
+#[test]
+fn a_head_led_and_a_head_ended_chain_on_one_role() {
+    classes(
+        r#"
+        :s a owl:ObjectProperty . :q a owl:ObjectProperty . :B a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :t :s ) , ( :q :t ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :t ; owl:someValuesFrom
+                        [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `r ∘ r ⊑ r` is transitivity.
+#[test]
+fn a_chain_of_a_role_with_itself_is_transitivity() {
+    classes(
+        r#"
+        :B a owl:Class .
+        :r a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :r ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :B ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :r ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `s` is transitive, so `r s s` is an `r ∘ s` path.
+#[test]
+fn a_transitive_member_repeats_inside_the_chain() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty , owl:TransitiveProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable, `A2` satisfiable. `t` is transitive, so `r s r s` is
+/// a `t` path, and `r s r` is not.
+#[test]
+fn a_transitive_head_repeats_the_whole_chain() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty , owl:TransitiveProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                        [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        :A2 a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :B ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `s2 ⊑ s` with `s2` transitive, so `r s2 s2` is an
+/// `r ∘ s` path. The letter `s` is not simple, so its automaton is copied in.
+#[test]
+fn a_transitive_sub_role_of_a_member_repeats_inside_the_chain() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :s2 a owl:ObjectProperty , owl:TransitiveProperty ; rdfs:subPropertyOf :s .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s2 ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :s2 ; owl:someValuesFrom :B ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `u` is above the chain head `t` and the transitive
+/// `q`, and its automaton replaces the ∀+ rule, so it has to carry `q q q`.
+#[test]
+fn a_transitive_sibling_of_a_chain_head_keeps_its_closure() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :q a owl:ObjectProperty , owl:TransitiveProperty .
+        :u a owl:ObjectProperty . :t rdfs:subPropertyOf :u . :q rdfs:subPropertyOf :u .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom :B ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :u ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+// ── 4. Inverses ───────────────────────────────────────────────────────
+
+/// HermiT: `A` unsatisfiable. A member may be an inverse.
+#[test]
+fn an_inverse_member_of_a_chain() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty . :B a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( [ owl:inverseOf :r ] :s ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :r ] ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `C` unsatisfiable. `r ∘ s ⊑ t` gives `s⁻ ∘ r⁻ ⊑ t⁻`.
+#[test]
+fn the_inverse_of_a_chain_runs_backwards() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :D a owl:Class .
+        :C a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :s ] ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :r ] ; owl:someValuesFrom :D ] ] ,
+            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :t ] ; owl:allValuesFrom [ owl:complementOf :D ] ] .
+        "#,
+        &["C"],
+    );
+}
+
+/// HermiT: `C` unsatisfiable. The same through a named inverse `ti` of `t`.
+#[test]
+fn a_named_inverse_of_a_chain_head_runs_backwards() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) ; owl:inverseOf :ti .
+        :ti a owl:ObjectProperty .
+        :D a owl:Class .
+        :C a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :s ] ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :r ] ; owl:someValuesFrom :D ] ] ,
+            [ a owl:Restriction ; owl:onProperty :ti ; owl:allValuesFrom [ owl:complementOf :D ] ] .
+        "#,
+        &["C"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. The end of the path has `∀t⁻.¬A`, and its `t⁻`
+/// path leads back to the `A`.
+#[test]
+fn a_universal_on_the_inverse_climbs_the_chain() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :t ] ; owl:allValuesFrom [ owl:complementOf :A ] ] ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `r` is symmetric, so an `r⁻` edge is an `r` edge.
+#[test]
+fn a_symmetric_member_is_its_own_inverse() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty , owl:SymmetricProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :r ] ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+// ── 5. Domain and range ───────────────────────────────────────────────
+
+/// HermiT: `A` unsatisfiable. The start of a `t` path is in `t`'s domain.
+#[test]
+fn the_domain_of_a_chain_head_binds_the_start_of_the_path() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty . :D a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) ; rdfs:domain :D .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom owl:Thing ] ] ,
+            [ owl:complementOf :D ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. The end of a `t` path is in `t`'s range.
+#[test]
+fn the_range_of_a_chain_head_binds_the_end_of_the_path() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty . :R a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) ; rdfs:range :R .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                    [ owl:complementOf :R ] ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `∃t.⊤ ⊑ D` is absorbed as a domain, and it binds
+/// the start of a path too.
+#[test]
+fn an_absorbed_domain_binds_the_start_of_the_path() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty . :D a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        [ a owl:Restriction ; owl:onProperty :t ; owl:someValuesFrom owl:Thing ] rdfs:subClassOf
+            :D .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom owl:Thing ] ] ,
+            [ owl:complementOf :D ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. With `t ∘ s ⊑ t`, every node after the first `t`
+/// edge is at the end of a `t` path.
+#[test]
+fn the_range_of_a_head_led_chain_binds_every_step() {
+    classes(
+        r#"
+        :s a owl:ObjectProperty . :R a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :t :s ) ; rdfs:range :R .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :t ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                        [ owl:complementOf :R ] ] ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: everything satisfiable. `s`'s domain binds the start of the `s` edge,
+/// not the start of the chain.
+#[test]
+fn a_domain_on_a_chain_member_stays_on_its_own_edge() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty ; rdfs:domain :D . :D a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom owl:Thing ] ] ,
+            [ owl:complementOf :D ] .
+        "#,
+        &[],
+    );
+}
+
+// ── 6. The role hierarchy ─────────────────────────────────────────────
+
+/// HermiT: `A` unsatisfiable. A `t` path is a `u` path when `t ⊑ u`.
+#[test]
+fn a_chain_is_below_every_super_role_of_its_head() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :u a owl:ObjectProperty . :t rdfs:subPropertyOf :u .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :u ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. An `r2 s2` path is an `r s` path.
+#[test]
+fn sub_roles_of_the_members_make_the_chain() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :r2 a owl:ObjectProperty ; rdfs:subPropertyOf :r . :s2 a owl:ObjectProperty ; rdfs:subPropertyOf :s .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r2 ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s2 ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `r s q` is a `t q` path, so a `u` path.
+#[test]
+fn a_chain_head_inside_another_chain() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :q a owl:ObjectProperty .
+        :u a owl:ObjectProperty ; owl:propertyChainAxiom ( :t :q ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom :B ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :u ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `t2 ≡ t`, so a `t` path is a `t2` path.
+#[test]
+fn an_equivalent_of_the_head_carries_the_chain() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :t2 a owl:ObjectProperty ; owl:equivalentProperty :t .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t2 ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: everything satisfiable. `v ⊑ t` does not make a `t` path a `v` path.
+#[test]
+fn a_sub_role_of_the_head_gets_no_chain() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :v a owl:ObjectProperty ; rdfs:subPropertyOf :t .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :v ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `q` and `r` are below the functional `f`, so the
+/// `q`-successor is the `r`-successor, and its `s`-successor ends an `r ∘ s`
+/// path.
+#[test]
+fn a_merge_joins_the_two_steps_of_a_chain() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :f a owl:ObjectProperty , owl:FunctionalProperty .
+        :q a owl:ObjectProperty ; rdfs:subPropertyOf :f . :r rdfs:subPropertyOf :f .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom owl:Thing ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+// ── 7. Loops ──────────────────────────────────────────────────────────
+
+/// HermiT: `A` unsatisfiable. The `r` loop is the first step of an `r ∘ s` path.
+#[test]
+fn a_loop_is_one_step_of_a_chain() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:hasSelf true ] ,
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. The loop taken twice is an `r ∘ r` path back to
+/// the node.
+#[test]
+fn a_loop_taken_twice_is_a_chain() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :B a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :r ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:hasSelf true ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom :B ] ,
+            [ owl:complementOf :B ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `r` is reflexive, so an `s` edge is an `r ∘ s` path.
+#[test]
+fn a_reflexive_member_can_be_skipped() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty , owl:ReflexiveProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. The `r` loop is made in a `⊔` branch, after
+/// the `∀t.¬B` on the `A` has walked every edge there was, so the Self rule
+/// has to send it round again.
+#[test]
+fn a_loop_made_after_the_universal_still_carries_it() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :E a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:hasSelf true ] .
+        :F a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:hasSelf true ] .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] ,
+            [ owl:unionOf ( :E :F ) ] .
+        "#,
+        &["A"],
+    );
+}
+
+// ── 8. The automaton's size ───────────────────────────────────────────
+
+/// HermiT: `A8` unsatisfiable, `A7` satisfiable. `R(i-1) ∘ R(i-1) ⊑ R(i)` up to
+/// `R3` makes eight `R0` steps an `R3` edge, and seven not.
+#[test]
+fn an_automaton_counts_the_steps_it_needs() {
+    classes(
+        r#"
+        :R0 a owl:ObjectProperty .
+        :R1 a owl:ObjectProperty ; owl:propertyChainAxiom ( :R0 :R0 ) .
+        :R2 a owl:ObjectProperty ; owl:propertyChainAxiom ( :R1 :R1 ) .
+        :R3 a owl:ObjectProperty ; owl:propertyChainAxiom ( :R2 :R2 ) .
+        :B a owl:Class .
+        :A8 a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                        [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                            [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                                [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                                    [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                                        [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom :B ] ] ] ] ] ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :R3 ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        :A7 a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                    [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                        [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                            [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                                [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom
+                                    [ a owl:Restriction ; owl:onProperty :R0 ; owl:someValuesFrom :B ] ] ] ] ] ] ] ,
+            [ a owl:Restriction ; owl:onProperty :R3 ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A8"],
+    );
+}
+
+/// HermiT: consistent, `X` unsatisfiable. The automaton for `R12` would
+/// have 8,192 states, over the budget of 4,096 for one automaton, so no
+/// automaton is built. The chains are left out and listed, and the answer
+/// that needs no chain stands.
+#[test]
+fn an_automaton_over_its_budget_withholds_the_answer() {
+    let v = owl_dl(&format!(
+        "{}{}",
+        doubling(12),
+        r#"
+        :Y a owl:Class .
+        :X a owl:Class ; rdfs:subClassOf :Y , [ owl:complementOf :Y ] .
+        :Z a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :R12 ; owl:someValuesFrom :Y ] .
+        "#
+    ));
+    assert_eq!(v["search_finished"], true, "{v}");
+    assert_eq!(v["complete"], false, "{v}");
+    assert!(v["consistent"].is_null(), "{v}");
+    assert_eq!(unsat(&v), set(&["X"]), "{v}");
+    let got = listed(&v);
+    assert!(got.contains("owl:propertyChainAxiom"), "{v}");
+    assert!(
+        got.contains("property chain automata over their state budget"),
+        "{v}"
+    );
+}
+
+// ── 9. The EL classifier ──────────────────────────────────────────────
+
+/// The EL classifier does not read chains, so it still lists them.
+/// HermiT: `D ⊑ C`, which the EL classifier misses and does not claim to
+/// have found.
+#[test]
+fn the_el_classifier_still_lists_a_chain() {
+    let r = classify(&store(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :C a owl:Class ; owl:equivalentClass
+            [ a owl:Restriction ; owl:onProperty :t ; owl:someValuesFrom :B ] .
+        :D a owl:Class ; owl:equivalentClass
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] .
+        "#,
+    ))
+    .unwrap();
+    assert!(!r.complete, "{:?}", r.incompleteness);
+    assert!(
+        r.incompleteness
+            .iter()
+            .any(|s| s.contains("owl:propertyChainAxiom")),
+        "{:?}",
+        r.incompleteness
+    );
+}

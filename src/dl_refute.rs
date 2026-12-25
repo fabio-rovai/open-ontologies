@@ -108,6 +108,7 @@ pub(crate) fn lower(c: &Concept) -> Lc {
         Concept::SelfRole(_) | Concept::NotSelfRole(_) => {
             unreachable!("certify_unsatisfiable leaves out every axiom with a self restriction")
         }
+        Concept::ForAllPath(..) => unreachable!("no axiom holds a path label"),
     }
 }
 
@@ -516,6 +517,7 @@ fn concept_roles(c: &Concept, out: &mut HashSet<u32>) {
         Concept::SelfRole(r) | Concept::NotSelfRole(r) => {
             out.insert(*r);
         }
+        Concept::ForAllPath(_, _, f) => concept_roles(f, out),
     }
 }
 

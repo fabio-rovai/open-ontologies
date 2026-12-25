@@ -188,6 +188,12 @@ pub enum Concept {
     SelfRole(u32),
     /// `¬∃R.Self`: the element is not its own `R`-successor.
     NotSelfRole(u32),
+    /// `∀B(q).C` (Horrocks, Kutz and Sattler, KR 2006): the automaton
+    /// `ProcessedTBox::automata[a]` in state `q`, carrying `C`. The tableau
+    /// makes it from `∀R.C` on a role with an automaton and moves it along
+    /// edges. No axiom holds one, so the parser, `negate`, the certificate
+    /// writers and the EL classifier never meet it.
+    ForAllPath(u32, u32, Box<Concept>),
 }
 
 impl Concept {
@@ -229,6 +235,7 @@ impl Concept {
             }
             Concept::SelfRole(r) => Concept::NotSelfRole(*r),
             Concept::NotSelfRole(r) => Concept::SelfRole(*r),
+            Concept::ForAllPath(..) => unreachable!("a path label is made by the tableau and never negated"),
         }
     }
 }
@@ -2140,7 +2147,8 @@ fn concept_mentions_any(c: &Concept, atoms: &HashSet<u32>) -> bool {
         Concept::Exists(_, f)
         | Concept::ForAll(_, f)
         | Concept::MinCard(_, _, f)
-        | Concept::MaxCard(_, _, f) => concept_mentions_any(f, atoms),
+        | Concept::MaxCard(_, _, f)
+        | Concept::ForAllPath(_, _, f) => concept_mentions_any(f, atoms),
         Concept::SelfRole(_) | Concept::NotSelfRole(_) => false,
     }
 }
@@ -2150,9 +2158,11 @@ pub(crate) fn concept_mentions_self(c: &Concept) -> bool {
     match c {
         Concept::SelfRole(_) | Concept::NotSelfRole(_) => true,
         Concept::And(cs) | Concept::Or(cs) => cs.iter().any(concept_mentions_self),
-        Concept::Exists(_, f) | Concept::ForAll(_, f) | Concept::MinCard(_, _, f) | Concept::MaxCard(_, _, f) => {
-            concept_mentions_self(f)
-        }
+        Concept::Exists(_, f)
+        | Concept::ForAll(_, f)
+        | Concept::MinCard(_, _, f)
+        | Concept::MaxCard(_, _, f)
+        | Concept::ForAllPath(_, _, f) => concept_mentions_self(f),
         Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) => false,
     }
 }
@@ -2171,9 +2181,11 @@ fn collect_atoms_among(c: &Concept, among: &HashSet<u32>, out: &mut HashSet<u32>
                 collect_atoms_among(x, among, out);
             }
         }
-        Concept::Exists(_, f) | Concept::ForAll(_, f) | Concept::MinCard(_, _, f) | Concept::MaxCard(_, _, f) => {
-            collect_atoms_among(f, among, out)
-        }
+        Concept::Exists(_, f)
+        | Concept::ForAll(_, f)
+        | Concept::MinCard(_, _, f)
+        | Concept::MaxCard(_, _, f)
+        | Concept::ForAllPath(_, _, f) => collect_atoms_among(f, among, out),
         Concept::SelfRole(_) | Concept::NotSelfRole(_) => {}
     }
 }
@@ -2198,6 +2210,8 @@ fn collect_roles(c: &Concept, out: &mut BTreeSet<u32>) {
         Concept::SelfRole(r) | Concept::NotSelfRole(r) => {
             out.insert(*r);
         }
+        // The automaton index is not a role.
+        Concept::ForAllPath(_, _, f) => collect_roles(f, out),
     }
 }
 
@@ -2312,6 +2326,21 @@ struct ProcessedTBox {
     /// `Tableau::edge_clash` looks up each stored edge's role instead of
     /// trying every pair on every edge.
     disjoint_by_role: HashMap<u32, Vec<(u32, u32)>>,
+    /// Whether the parser read a property chain, used or not. `emit`
+    /// refuses a model certificate then.
+    chains_used: bool,
+    /// The roles at or above the head of a chain with two members or more,
+    /// with their inverses, other than the universal roles. None of them is
+    /// simple (OWL 2 Structural Specification, Section 11.1).
+    chain_roles: HashSet<u32>,
+    /// The automata of the role inclusions (`crate::role_automata`), and
+    /// the automaton of each role in `chain_roles`. Empty when the ontology
+    /// has no chain, or when `chain_fallback` says why none was built.
+    automata: Vec<crate::role_automata::Automaton>,
+    automaton_of: HashMap<u32, u32>,
+    /// Why no automaton was built, when none was. The chains are then left
+    /// out and `DlReasoner::constructs_not_modelled` lists them.
+    chain_fallback: Option<crate::role_automata::Refusal>,
 }
 
 /// Role-level axioms, grouped so `ProcessedTBox::new` keeps a workable
@@ -2699,6 +2728,67 @@ impl ProcessedTBox {
             v.sort_unstable();
             v.dedup();
         }
+        // Property chains (SROIQ; Horrocks, Kutz and Sattler, KR 2006). A
+        // chain with one member is a sub-property, read above. A chain into
+        // a universal role says nothing, since that role holds of every pair
+        // already. Every other chain, with the inverse of each, goes into
+        // the automata, and each role at or above a head gets one.
+        let inverse_of = |r: u32| inverse_roles.get(&r).copied().unwrap_or(r);
+        let long_chains: Vec<(Vec<u32>, u32)> = chains
+            .iter()
+            .filter(|(w, h)| w.len() >= 2 && !universal_roles.contains(h))
+            .cloned()
+            .collect();
+        let long_chains = crate::role_automata::with_inverses(&long_chains, &inverse_roles);
+        let mut chain_roles: HashSet<u32> = HashSet::new();
+        for (_, h) in &long_chains {
+            chain_roles.insert(*h);
+            chain_roles.extend(super_of.get(h).into_iter().flatten().copied());
+        }
+        let inverses: Vec<u32> = chain_roles.iter().map(|&r| inverse_of(r)).collect();
+        chain_roles.extend(inverses);
+        chain_roles.retain(|r| !universal_roles.contains(r));
+        let (automata, automaton_of, chain_fallback) = if chain_roles.is_empty() {
+            (Vec::new(), HashMap::new(), None)
+        } else {
+            let role_box = crate::role_automata::RoleBox {
+                direct: &direct_roles,
+                chains: &long_chains,
+                transitive: &transitive_roles,
+                wanted: &chain_roles,
+            };
+            match crate::role_automata::build(&role_box, crate::role_automata::BUDGET) {
+                Ok(built) => (built.automata, built.of_role, None),
+                Err(why) => (Vec::new(), HashMap::new(), Some(why)),
+            }
+        };
+        // A role with an automaton is related along paths as well as along
+        // edges, so its domains and ranges are also read as the GCIs `∀r⁻.D`
+        // and `∀r.E`, which the automaton walks. HermiT reads them so. An
+        // empty role with an automaton has no path either: `∀e.⊥`.
+        let mut path_gcis: Vec<Concept> = Vec::new();
+        for (r, d) in &all_domains {
+            if automaton_of.contains_key(r) {
+                path_gcis.push(Concept::ForAll(inverse_of(*r), Box::new(d.clone())));
+            }
+        }
+        for (r, e) in role_ranges {
+            if automaton_of.contains_key(r) {
+                path_gcis.push(Concept::ForAll(*r, Box::new(e.clone())));
+            }
+        }
+        for &e in automaton_of.keys() {
+            if empty_roles.contains(&e) {
+                path_gcis.push(Concept::ForAll(e, Box::new(Concept::Bottom)));
+            }
+        }
+        path_gcis.sort();
+        path_gcis.dedup();
+        for c in path_gcis {
+            if !gcis.contains(&c) {
+                gcis.push(c);
+            }
+        }
         let mut universal_in_tbox = false;
         let mut universal_counts: BTreeSet<Concept> = BTreeSet::new();
         let absorbed_concepts = gcis
@@ -2709,6 +2799,15 @@ impl ProcessedTBox {
             .chain(role_range.values().flatten());
         for c in absorbed_concepts {
             universal_uses(c, &universal_roles, &mut universal_in_tbox, &mut universal_counts);
+        }
+        // A transition on a universal role reaches every element, so a class
+        // whose automaton has one depends on the individuals, as with `∀u.C`.
+        if automata
+            .iter()
+            .flat_map(|a| a.next.iter().flatten())
+            .any(|(s, _)| universal_roles.contains(s))
+        {
+            universal_in_tbox = true;
         }
 
         Self {
@@ -2734,6 +2833,11 @@ impl ProcessedTBox {
             edge_constraints: false,
             disjoint_roles,
             disjoint_by_role,
+            chains_used: !chains.is_empty(),
+            chain_roles,
+            automata,
+            automaton_of,
+            chain_fallback,
         }
     }
 }
@@ -2774,6 +2878,8 @@ fn universal_uses(
         // of none. Neither relates one element to another, so neither makes
         // a class depend on the individuals.
         Concept::SelfRole(_) | Concept::NotSelfRole(_) => {}
+        // The universal letters of an automaton are found in ProcessedTBox::new.
+        Concept::ForAllPath(_, _, f) => universal_uses(f, universal, uses, counts),
     }
 }
 
@@ -3544,10 +3650,32 @@ impl Tableau {
         covering.sort_unstable();
         covering.dedup();
         for label in &parent_labels {
+            // ∀2 along the new edge (Horrocks, Kutz and Sattler, KR 2006):
+            // it is an `S` edge for each `S` in `covering`, so each transition
+            // on one of those moves the label onto the new node.
+            if let Concept::ForAllPath(a, q, f) = label {
+                let tbox = Arc::clone(&self.tbox);
+                let moves: Vec<u32> = tbox.automata[*a as usize].next[*q as usize]
+                    .iter()
+                    .filter(|&&(s, _)| covering.binary_search(&s).is_ok())
+                    .map(|&(_, next)| next)
+                    .collect();
+                let mut d = edge_ctx.clone();
+                d.extend(self.label_dep(parent_id, label));
+                self.ctx = d;
+                for next in moves {
+                    self.add_label(succ, Concept::ForAllPath(*a, next, f.clone()));
+                }
+                self.ctx = edge_ctx.clone();
+                continue;
+            }
             let Concept::ForAll(r, f) = label else {
                 continue;
             };
-            if covering.binary_search(r).is_err() {
+            // A `∀r.C` on a role with an automaton reaches the new node
+            // through the `∀B(q).C` it becomes, above, now or when the
+            // parent's rules next run.
+            if self.tbox.automaton_of.contains_key(r) || covering.binary_search(r).is_err() {
                 continue;
             }
             let mut d = edge_ctx.clone();
@@ -4274,6 +4402,19 @@ impl Tableau {
                             }
                             self.nodes.get_mut(&nid).unwrap().processed.insert(label);
                         }
+                        // ∀1 (SROIQ; Horrocks, Kutz and Sattler, KR 2006):
+                        // `∀r.C` on a role with an automaton is `∀B(i).C` on
+                        // the same node, `i` the automaton's initial state.
+                        // The ∀2 and ∀3 arms below walk it. The ∀+ rule is
+                        // not applied: the automaton holds the transitivity
+                        // of every role at or below `r`.
+                        Concept::ForAll(role, filler) if self.tbox.automaton_of.contains_key(role) => {
+                            let path = Concept::ForAllPath(self.tbox.automaton_of[role], 0, filler.clone());
+                            if self.add_label(nid, path) {
+                                changed = true;
+                            }
+                            self.nodes.get_mut(&nid).unwrap().processed.insert(label);
+                        }
                         // ∀-rule: apply filler to all successors + inverse propagation
                         Concept::ForAll(role, filler) => {
                             let role = *role;
@@ -4318,6 +4459,56 @@ impl Tableau {
                             }
                             self.nodes.get_mut(&nid).unwrap().processed.insert(label);
                         }
+                        // ∀2 and ∀3 (Horrocks, Kutz and Sattler, KR 2006):
+                        // `∀B(q).C` puts `C` on its own node when `q` is
+                        // final, and `∀B(q').C` on each `S`-neighbour for each
+                        // transition `q --S--> q'`. An `S`-neighbour is one
+                        // through a role at or below `S`, which is what
+                        // `successors` returns. On a universal `S` every node
+                        // is a neighbour, now and later, so the label goes to
+                        // `universals`. This adds labels to nodes that exist
+                        // and creates none, and the states are finitely many,
+                        // so termination is unaffected.
+                        Concept::ForAllPath(a, q, filler) => {
+                            let (a, q, filler) = (*a, *q, filler.clone());
+                            let tbox = Arc::clone(&self.tbox);
+                            let automaton = &tbox.automata[a as usize];
+                            let dep = self.ctx.clone();
+                            if automaton.is_final[q as usize] && self.add_label(nid, (*filler).clone()) {
+                                changed = true;
+                            }
+                            for &(s, next) in &automaton.next[q as usize] {
+                                let moved = Concept::ForAllPath(a, next, filler.clone());
+                                if tbox.universal_roles.contains(&s) {
+                                    if !self.universals.iter().any(|(c, _)| *c == moved) {
+                                        self.universals.push((moved.clone(), dep.clone()));
+                                        let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
+                                        ids.sort_unstable();
+                                        for id in ids {
+                                            self.ctx = dep.clone();
+                                            if self.add_label(id, moved.clone()) {
+                                                changed = true;
+                                            }
+                                        }
+                                    }
+                                    continue;
+                                }
+                                let mut succs: Vec<u32> = self.successors(nid, s).into_iter().collect();
+                                succs.sort_unstable();
+                                for y in succs {
+                                    if !self.nodes.contains_key(&y) {
+                                        continue;
+                                    }
+                                    let mut d = dep.clone();
+                                    d.extend(self.edge_dep(nid, s, y));
+                                    self.ctx = d;
+                                    if self.add_label(y, moved.clone()) {
+                                        changed = true;
+                                    }
+                                }
+                            }
+                            self.nodes.get_mut(&nid).unwrap().processed.insert(label);
+                        }
                         // Atomic labels: already handled by add_label
                         Concept::Atom(_)
                         | Concept::NegAtom(_)
@@ -4339,14 +4530,15 @@ impl Tableau {
                         // in sorted order and `SelfRole` sorts last, so on a
                         // node with `∀r.B` that was every time, and `∃r.Self ⊓
                         // ∀r.B ⊓ ¬B` came back satisfiable. The node's `∀`
-                        // labels run again on the next pass.
+                        // labels, and the automaton states they became, run
+                        // again on the next pass.
                         Concept::SelfRole(role) => {
                             let role = *role;
                             let looped = self.nodes[&nid].edges.get(&role).is_some_and(|t| t.contains(&nid));
                             if !looped {
                                 self.add_role_edge(nid, role, nid);
                                 if let Some(node) = self.nodes.get_mut(&nid) {
-                                    node.processed.retain(|l| !matches!(l, Concept::ForAll(..)));
+                                    node.processed.retain(|l| !matches!(l, Concept::ForAll(..) | Concept::ForAllPath(..)));
                                 }
                                 changed = true;
                             }
@@ -5139,6 +5331,9 @@ pub struct DlReasoner {
     /// How many `owl:propertyChainAxiom` lists the parser could not read as
     /// a chain. See `ParseResult::chains_unread`.
     chains_unread: u64,
+    /// How many property chains with two members or more the parser read.
+    /// `constructs_not_modelled` lists them when no automaton was built.
+    chains_read: u64,
     /// Every individual, with the atom of its nominal. See
     /// `ParseResult::nominals`.
     nominals: std::collections::BTreeMap<u32, u32>,
@@ -5322,9 +5517,11 @@ impl DlReasoner {
         // A role is simple when no transitive role is a sub-role of it or of
         // its inverse, which is exactly when the ∀+ rule has nothing to read
         // for it: `trans_sub_roles` is computed over the hierarchy closed under
-        // inverses, with the inverse of a transitive role transitive. An
-        // inverse-functional `r` bounds `r⁻`.
-        let non_simple = |r: &u32| tbox.trans_sub_roles.contains_key(r);
+        // inverses, with the inverse of a transitive role transitive. Nor is
+        // it simple when it is at or above the head of a chain (`chain_roles`;
+        // OWL 2 Structural Specification, Section 11.1). An inverse-functional
+        // `r` bounds `r⁻`.
+        let non_simple = |r: &u32| tbox.trans_sub_roles.contains_key(r) || tbox.chain_roles.contains(r);
         let non_simple_cardinalities = result
             .cardinality_roles
             .iter()
@@ -5350,6 +5547,7 @@ impl DlReasoner {
             universal_counts: universal_counts.len() as u64,
             self_differences: result.self_differences,
             chains_unread: result.chains_unread,
+            chains_read: result.chains.iter().filter(|(w, _)| w.len() >= 2).count() as u64,
             tbox,
             named_classes: result.named_classes,
             thing_id: result.thing_id,
@@ -7519,6 +7717,7 @@ fn write_concept(out: &mut String, interner: &Interner, c: &Concept, bad: &mut O
         Concept::SelfRole(_) | Concept::NotSelfRole(_) => {
             unreachable!("no certificate is written for an axiom with a self restriction")
         }
+        Concept::ForAllPath(..) => unreachable!("no axiom holds a path label"),
     }
 }
 
@@ -7614,6 +7813,7 @@ impl FiniteModel {
             // `(x, x)` in `r`'s extension, or not.
             Concept::SelfRole(r) => self.successors(*r, x).contains(&x),
             Concept::NotSelfRole(r) => !self.successors(*r, x).contains(&x),
+            Concept::ForAllPath(..) => unreachable!("no axiom holds a path label"),
         }
     }
 
@@ -8281,6 +8481,14 @@ impl DlReasoner {
     /// its answers are kept, but they are not claimed as proofs.
     pub fn constructs_not_modelled(&self, graph: &Arc<GraphStore>) -> Vec<(String, u64)> {
         let mut found = Self::unmodelled_by(graph, true);
+        // No automaton was built (`ProcessedTBox::chain_fallback`), so the
+        // chains were left out and the answers hold for the ontology without
+        // them. An unsatisfiable class or an inconsistency still holds, since
+        // leaving an axiom out only loses consequences.
+        if let Some(why) = self.tbox.chain_fallback {
+            found.push(("owl:propertyChainAxiom".to_string(), self.chains_read));
+            found.push((why.label().to_string(), 1));
+        }
         if self.non_simple_cardinalities > 0 {
             found.push((
                 "cardinality restriction on a non-simple role".to_string(),
@@ -8353,7 +8561,9 @@ impl DlReasoner {
     /// them is still listed. The same holds of the constructs the tableau's
     /// edge rules read (`BY_EDGE_RULES`). A data value is no node either, so a
     /// negative assertion with `owl:targetValue` and a disjointness between
-    /// data properties stay listed for the tableau.
+    /// data properties stay listed for the tableau. The same holds of
+    /// `owl:propertyChainAxiom`, which the tableau reads through automata
+    /// (`BY_AUTOMATA`).
     fn unmodelled_by(graph: &Arc<GraphStore>, tableau: bool) -> Vec<(String, u64)> {
         const BY_NOMINALS: [&str; 5] =
             ["owl:sameAs", "owl:differentFrom", "owl:oneOf", "owl:hasValue", "owl:AllDifferent"];
@@ -8368,6 +8578,11 @@ impl DlReasoner {
             "owl:AllDisjointProperties",
             "owl:NegativePropertyAssertion",
         ];
+        // Read by the tableau through the automata of the role inclusions,
+        // stage R2 of SROIQ (Horrocks, Kutz and Sattler, KR 2006). When none
+        // can be built, `constructs_not_modelled` lists the chains itself.
+        // The EL classifier does not read them.
+        const BY_AUTOMATA: [&str; 1] = ["owl:propertyChainAxiom"];
         let count = |q: &str| -> u64 {
             let Ok(raw) = graph.sparql_select_union(q) else { return 0 };
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else { return 0 };
@@ -8406,7 +8621,11 @@ impl DlReasoner {
         ];
         let mut found = Vec::new();
         for (label, iri) in NOT_MODELLED {
-            if tableau && (BY_NOMINALS.contains(&label) || BY_EDGE_RULES.contains(&label)) {
+            if tableau
+                && (BY_NOMINALS.contains(&label)
+                    || BY_EDGE_RULES.contains(&label)
+                    || BY_AUTOMATA.contains(&label))
+            {
                 continue;
             }
             let q = format!(
@@ -8852,6 +9071,7 @@ mod certificate_boundary_tests {
             Concept::MinCard(_, _, f) | Concept::MaxCard(_, _, f) => 3 + tokens(f),
             // `write_concept` writes no self restriction; `Shape` never builds one.
             Concept::SelfRole(_) | Concept::NotSelfRole(_) => unreachable!("no grammar for a self restriction"),
+            Concept::ForAllPath(..) => unreachable!("no grammar for a path label"),
         }
     }
 
