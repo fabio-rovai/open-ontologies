@@ -39,6 +39,7 @@
 //! | Asy    | AsymmetricProperty         | ✅     |
 //! | Dis    | propertyDisjointWith (object properties) | ✅ |
 //! | Dis    | AllDisjointProperties (object properties) | ✅ |
+//! | ¬R(a,b) | NegativePropertyAssertion (object)       | ✅ |
 //!
 //! A construct the tableau does not read is reported by
 //! `DlReasoner::unmodelled_constructs`, which is how a reader learns that an
@@ -110,6 +111,11 @@ const OWL_ASYMMETRIC: &str = "<http://www.w3.org/2002/07/owl#AsymmetricProperty>
 const OWL_PROPERTY_DISJOINT_WITH: &str = "<http://www.w3.org/2002/07/owl#propertyDisjointWith>";
 const OWL_ALL_DISJOINT_PROPERTIES: &str = "<http://www.w3.org/2002/07/owl#AllDisjointProperties>";
 const OWL_DATATYPE_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#DatatypeProperty>";
+const OWL_NEGATIVE_PROPERTY_ASSERTION: &str =
+    "<http://www.w3.org/2002/07/owl#NegativePropertyAssertion>";
+const OWL_SOURCE_INDIVIDUAL: &str = "<http://www.w3.org/2002/07/owl#sourceIndividual>";
+const OWL_ASSERTION_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#assertionProperty>";
+const OWL_TARGET_INDIVIDUAL: &str = "<http://www.w3.org/2002/07/owl#targetIndividual>";
 const OWL_INVERSE_OF: &str = "<http://www.w3.org/2002/07/owl#inverseOf>";
 const OWL_FUNCTIONAL: &str = "<http://www.w3.org/2002/07/owl#FunctionalProperty>";
 const OWL_INV_FUNCTIONAL: &str = "<http://www.w3.org/2002/07/owl#InverseFunctionalProperty>";
@@ -1452,6 +1458,41 @@ impl OwlParser {
         for &(a, _) in &different_individuals {
             let s = self.interner.resolve(a).to_string();
             self.nominal(&s);
+        }
+
+        // A negative object property assertion `¬r(a, b)` is `a : ∀r.¬{b}`,
+        // the standard reduction to nominals (SROIQ; Horrocks, Kutz and
+        // Sattler, KR 2006). It holds through a transitive `r`, a sub-role,
+        // an inverse and `owl:sameAs` with no rule of its own, because the
+        // ∀-rule, the ∀+ rule and the o-rule already do. One with
+        // `owl:targetValue` is about a data value and is left to
+        // `DlReasoner::unmodelled_by`. The assertion's own blank node has no
+        // class for a type, so it is not read as an individual above.
+        let npa_nodes: Vec<String> = subject_types
+            .iter()
+            .filter(|(_, types)| types.iter().any(|t| t == OWL_NEGATIVE_PROPERTY_ASSERTION))
+            .map(|(s, _)| s.clone())
+            .collect();
+        for x in npa_nodes {
+            let (Some(src), Some(prop), Some(tgt)) = (
+                self.index.object(&x, OWL_SOURCE_INDIVIDUAL),
+                self.index.object(&x, OWL_ASSERTION_PROPERTY),
+                self.index.object(&x, OWL_TARGET_INDIVIDUAL),
+            ) else {
+                continue;
+            };
+            if src.starts_with('"') || tgt.starts_with('"') {
+                continue;
+            }
+            self.nominal(&src);
+            let a = self.interner.intern(&src);
+            let r = self.role_of(&prop);
+            let nb = self.nominal(&tgt);
+            object_properties.insert(r);
+            individual_anon_types
+                .entry(a)
+                .or_default()
+                .push(Concept::ForAll(r, Box::new(Concept::NegAtom(nb))));
         }
 
         // Anonymous inverse expressions met while parsing class expressions,
@@ -8210,13 +8251,14 @@ impl DlReasoner {
             ["owl:sameAs", "owl:differentFrom", "owl:oneOf", "owl:hasValue", "owl:AllDifferent"];
         // Read by the tableau's edge rules, stage R1 of SROIQ (Horrocks, Kutz
         // and Sattler, KR 2006). The EL classifier has none of them.
-        const BY_EDGE_RULES: [&str; 6] = [
+        const BY_EDGE_RULES: [&str; 7] = [
             "owl:hasSelf",
             "owl:ReflexiveProperty",
             "owl:IrreflexiveProperty",
             "owl:AsymmetricProperty",
             "owl:propertyDisjointWith",
             "owl:AllDisjointProperties",
+            "owl:NegativePropertyAssertion",
         ];
         let count = |q: &str| -> u64 {
             let Ok(raw) = graph.sparql_select_union(q) else { return 0 };
@@ -8311,6 +8353,13 @@ impl DlReasoner {
             );
             if n > 0 {
                 found.push(("owl:propertyDisjointWith on data properties".to_string(), n));
+            }
+            let n = count(
+                "SELECT (COUNT(DISTINCT ?x) AS ?n) WHERE { \
+                 ?x <http://www.w3.org/2002/07/owl#targetValue> ?v }",
+            );
+            if n > 0 {
+                found.push(("owl:NegativePropertyAssertion on a data value".to_string(), n));
             }
         }
         // A data restriction is known by its property's declaration or by

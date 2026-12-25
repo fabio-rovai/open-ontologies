@@ -602,6 +602,100 @@ fn an_asymmetric_top_property_is_outside_dl() {
     assert_eq!(v["consistent"], false, "{v}");
 }
 
+// ── 4. Negative object property assertions ────────────────────────────
+
+const NPA: &str = r#"
+[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ;
+   owl:assertionProperty :r ; owl:targetIndividual :b .
+:a a owl:NamedIndividual . :b a owl:NamedIndividual .
+"#;
+
+/// HermiT: inconsistent.
+#[test]
+fn a_negative_assertion_meets_the_asserted_edge() {
+    inconsistent(&format!("{NPA} :r a owl:ObjectProperty . :a :r :b ."));
+}
+
+/// HermiT: inconsistent. Two `r` steps are one when `r` is transitive.
+#[test]
+fn a_negative_assertion_meets_a_transitive_chain() {
+    inconsistent(&format!(
+        "{NPA} :r a owl:ObjectProperty , owl:TransitiveProperty . :c a owl:NamedIndividual . :a :r :c . :c :r :b ."
+    ));
+}
+
+/// HermiT: inconsistent.
+#[test]
+fn a_negative_assertion_meets_a_sub_role_edge() {
+    inconsistent(&format!(
+        "{NPA} :r a owl:ObjectProperty . :s a owl:ObjectProperty ; rdfs:subPropertyOf :r . :a :s :b ."
+    ));
+}
+
+/// HermiT: inconsistent. `c` is `b`.
+#[test]
+fn a_negative_assertion_meets_an_edge_through_same_as() {
+    inconsistent(&format!(
+        "{NPA} :r a owl:ObjectProperty . :c a owl:NamedIndividual ; owl:sameAs :b . :a :r :c ."
+    ));
+}
+
+/// HermiT: inconsistent. `b r⁻ a` is `a r b`.
+#[test]
+fn a_negative_assertion_on_an_inverse_meets_the_edge() {
+    inconsistent(
+        r#"
+        :r a owl:ObjectProperty . :a a owl:NamedIndividual ; :r :b . :b a owl:NamedIndividual .
+        [] a owl:NegativePropertyAssertion ; owl:sourceIndividual :b ;
+           owl:assertionProperty [ owl:inverseOf :r ] ; owl:targetIndividual :a .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. `A`'s `hasValue` puts the edge in.
+#[test]
+fn a_negative_assertion_meets_an_edge_the_tbox_makes() {
+    inconsistent(&format!(
+        "{NPA} :r a owl:ObjectProperty . :A a owl:Class ; rdfs:subClassOf \
+         [ a owl:Restriction ; owl:onProperty :r ; owl:hasValue :b ] . :a a :A ."
+    ));
+}
+
+/// HermiT: consistent. The assertion's own node is not an individual.
+#[test]
+fn a_negative_assertion_alone_is_consistent() {
+    let body = format!("{NPA} :r a owl:ObjectProperty .");
+    let v = owl_dl(&body);
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
+    let reasoner = open_ontologies::tableaux::DlReasoner::from_graph(&store(&body)).unwrap();
+    assert_eq!(reasoner.check_abox().individuals_checked, 2);
+}
+
+/// A negative assertion about a data value needs datatypes, a later stage,
+/// so it stays listed.
+#[test]
+fn a_negative_data_assertion_stays_listed() {
+    let v = owl_dl(
+        r#"
+        :p a owl:DatatypeProperty . :a a owl:NamedIndividual .
+        [] a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ;
+           owl:assertionProperty :p ; owl:targetValue "1" .
+        "#,
+    );
+    assert_eq!(v["complete"], false, "{v}");
+    let listed: Vec<String> = v["constructs_not_modelled"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["construct"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        listed.contains(&"owl:NegativePropertyAssertion on a data value".to_string()),
+        "{listed:?}"
+    );
+}
+
 // ── Certificates ──────────────────────────────────────────────────────
 
 const LOOPS: &str = r#"
