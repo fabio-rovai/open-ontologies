@@ -3590,7 +3590,7 @@ async fn async_main() -> anyhow::Result<()> {
             let (_db, graph) = setup(&cli.data_dir)?;
 
             let rows = DataIngester::parse_file(&data_path)?;
-            let headers = DataIngester::extract_headers(&rows);
+            let headers = DataIngester::headers_in_order(&data_path, &rows);
 
             let classes_query = r#"SELECT DISTINCT ?c WHERE { { ?c a <http://www.w3.org/2002/07/owl#Class> } UNION { ?c a <http://www.w3.org/2000/01/rdf-schema#Class> } }"#;
             let props_query = r#"SELECT DISTINCT ?p WHERE { { ?p a <http://www.w3.org/2002/07/owl#ObjectProperty> } UNION { ?p a <http://www.w3.org/2002/07/owl#DatatypeProperty> } UNION { ?p a <http://www.w3.org/1999/02/22-rdf-syntax-ns#Property> } }"#;
@@ -3659,7 +3659,11 @@ async fn async_main() -> anyhow::Result<()> {
                     let content = std::fs::read_to_string(mapping_path)?;
                     serde_json::from_str::<MappingConfig>(&content)?
                 } else {
-                    let headers = DataIngester::extract_headers(&rows);
+                    let headers = DataIngester::headers_in_order_with_format(
+                        &path,
+                        format.as_deref(),
+                        &rows,
+                    );
                     MappingConfig::from_headers(&headers, base, &format!("{}Thing", base))
                 };
 
@@ -4035,7 +4039,7 @@ async fn async_main() -> anyhow::Result<()> {
                 let content = std::fs::read_to_string(mapping_path)?;
                 serde_json::from_str::<MappingConfig>(&content)?
             } else {
-                let headers = DataIngester::extract_headers(&rows);
+                let headers = DataIngester::headers_in_order(&data_path, &rows);
                 MappingConfig::from_headers(&headers, base_iri, &format!("{}Thing", base_iri))
             };
 
