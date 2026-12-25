@@ -541,6 +541,7 @@ impl OwlParser {
         let mut inv_functional_roles: HashSet<u32> = HashSet::new();
         let mut object_properties: HashSet<u32> = HashSet::new();
         let mut disjoint_roles: Vec<(u32, u32)> = Vec::new();
+        let mut asymmetric_roles: Vec<u32> = Vec::new();
         let mut individual_types: HashMap<u32, HashSet<u32>> = HashMap::new();
         let mut individual_anon_types: HashMap<u32, Vec<Concept>> = HashMap::new();
         let mut role_assertions: Vec<(u32, u32, u32)> = Vec::new();
@@ -751,18 +752,21 @@ impl OwlParser {
             disjoint_roles.push((ra, rb));
         }
         // `Asymmetric(r)` is `Disjoint(r, r⁻)` (SROIQ; Horrocks, Kutz and
-        // Sattler, KR 2006): no pair is in `r` both ways, a loop included. An
-        // inverse minted here joins the late inverse closure below.
+        // Sattler, KR 2006). The pair is made in `ProcessedTBox::new`, which
+        // gives every role an inverse, so no inverse is minted here: the
+        // parse result's inverses are the ontology's own, and the EL
+        // classifier reports those.
         for (s, types) in &subject_types {
             if types.iter().any(|t| t == OWL_ASYMMETRIC) {
                 let r = self.role_of(s);
-                let inv = self.inverse_of(r);
                 object_properties.insert(r);
-                disjoint_roles.push((r, inv));
+                asymmetric_roles.push(r);
             }
         }
         disjoint_roles.sort_unstable();
         disjoint_roles.dedup();
+        asymmetric_roles.sort_unstable();
+        asymmetric_roles.dedup();
 
         // Collect sub-property relations
         let subprop_pairs: Vec<(String, String)> = self
@@ -1555,6 +1559,7 @@ impl OwlParser {
             definitions,
             self_restrictions: self.self_restrictions,
             disjoint_roles,
+            asymmetric_roles,
         }
     }
 
@@ -1802,8 +1807,12 @@ pub(crate) struct ParseResult {
     pub(crate) self_differences: u64,
     /// Whether any `∃R.Self` or `¬∃R.Self` was read. See `OwlParser`.
     pub(crate) self_restrictions: bool,
-    /// Pairs of disjoint object properties, an asymmetric `r` as `(r, r⁻)`.
+    /// Pairs of disjoint object properties, from `owl:propertyDisjointWith`
+    /// and `owl:AllDisjointProperties`.
     pub(crate) disjoint_roles: Vec<(u32, u32)>,
+    /// The asymmetric object properties. `ProcessedTBox::new` reads each `r`
+    /// as the disjoint pair `(r, r⁻)`.
+    pub(crate) asymmetric_roles: Vec<u32>,
 }
 
 /// The OWL parser's reading of a triple set, before `ProcessedTBox` absorbs it.
@@ -2269,6 +2278,7 @@ struct RoleAxioms<'a> {
     role_domains: &'a [(u32, Concept)],
     role_ranges: &'a [(u32, Concept)],
     disjoint_roles: &'a [(u32, u32)],
+    asymmetric_roles: &'a [u32],
 }
 
 impl ProcessedTBox {
@@ -2287,6 +2297,7 @@ impl ProcessedTBox {
             role_domains,
             role_ranges,
             disjoint_roles,
+            asymmetric_roles,
         } = roles;
         // ── GCI absorption ──────────────────────────────────────────────
         //
@@ -2404,6 +2415,7 @@ impl ProcessedTBox {
             roles_named.insert(a);
             roles_named.insert(b);
         }
+        roles_named.extend(asymmetric_roles.iter().copied());
         for r in roles_named {
             absorber.inverse_of(r);
         }
@@ -2416,6 +2428,15 @@ impl ProcessedTBox {
             let inv = absorber.inverse_of(role);
             absorber.gcis.push(Concept::MaxCard(inv, 1, Box::new(Concept::Top)));
         }
+
+        // `Asymmetric(r)` is `Disjoint(r, r⁻)` (SROIQ; Horrocks, Kutz and
+        // Sattler, KR 2006): no pair is in `r` both ways, a loop included.
+        let mut disjoint_roles: Vec<(u32, u32)> = disjoint_roles.to_vec();
+        for &r in asymmetric_roles {
+            disjoint_roles.push((r, absorber.inverse_of(r)));
+        }
+        disjoint_roles.sort_unstable();
+        disjoint_roles.dedup();
 
         let Absorber { inverse: inverse_roles, concept_defs, binary_defs, mut gcis, domains, .. } =
             absorber;
@@ -2600,7 +2621,7 @@ impl ProcessedTBox {
         // can bear on a pair `(r, s)` only if `t` is at or below one of `r`,
         // `s`, `r⁻` and `s⁻`.
         let mut disjoint_by_role: HashMap<u32, Vec<(u32, u32)>> = HashMap::new();
-        for &(a, b) in disjoint_roles {
+        for &(a, b) in &disjoint_roles {
             for r in [a, b] {
                 for top in std::iter::once(r).chain(inverse_roles.get(&r).copied()) {
                     let below = super_to_sub_map.get(&top).into_iter().flatten().copied();
@@ -2647,7 +2668,7 @@ impl ProcessedTBox {
             nominals: HashSet::new(),
             nominals_in_play: false,
             edge_constraints: false,
-            disjoint_roles: disjoint_roles.to_vec(),
+            disjoint_roles,
             disjoint_by_role,
         }
     }
@@ -5136,6 +5157,7 @@ impl DlReasoner {
                 role_domains: &result.role_domains,
                 role_ranges: &result.role_ranges,
                 disjoint_roles: &result.disjoint_roles,
+                asymmetric_roles: &result.asymmetric_roles,
             },
             &mut result.interner,
         );

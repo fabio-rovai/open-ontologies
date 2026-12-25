@@ -547,6 +547,34 @@ fn an_asymmetric_two_step_chain_is_satisfiable() {
     );
 }
 
+/// The pair `(r, r⁻)` is made when the TBox is processed, so the parser's
+/// inverses stay the ontology's own. An inverse minted in the parser for
+/// `Asymmetric(r)` made the EL report say this ontology used inverse roles.
+#[test]
+fn an_asymmetric_role_adds_no_inverse_to_the_el_report() {
+    let r = classify(&store(
+        r#"
+        :r a owl:ObjectProperty , owl:AsymmetricProperty .
+        :A a owl:Class ; rdfs:subClassOf :B . :B a owl:Class .
+        "#,
+    ))
+    .unwrap();
+    assert!(
+        !r.incompleteness
+            .iter()
+            .any(|s| s.contains("inverse or symmetric roles")),
+        "{:?}",
+        r.incompleteness
+    );
+    assert!(
+        r.incompleteness
+            .iter()
+            .any(|s| s.contains("owl:AsymmetricProperty")),
+        "{:?}",
+        r.incompleteness
+    );
+}
+
 /// Disjointness between data properties is a statement about data values,
 /// which are not nodes here, so it stays listed. Datatypes are a later stage.
 #[test]
