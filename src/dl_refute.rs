@@ -109,6 +109,7 @@ pub(crate) fn lower(c: &Concept) -> Lc {
             unreachable!("certify_unsatisfiable leaves out every axiom with a self restriction")
         }
         Concept::ForAllPath(..) => unreachable!("no axiom holds a path label"),
+        Concept::DataRange(_) => unreachable!("certify_unsatisfiable leaves out every axiom with a data range"),
     }
 }
 
@@ -518,6 +519,7 @@ fn concept_roles(c: &Concept, out: &mut HashSet<u32>) {
             out.insert(*r);
         }
         Concept::ForAllPath(_, _, f) => concept_roles(f, out),
+        Concept::DataRange(_) => {}
     }
 }
 
@@ -953,12 +955,16 @@ pub(crate) fn certify_unsatisfiable(
     interner: &mut Interner,
     dir: &Path,
     budget: usize,
+    data_roles: &HashSet<u32>,
 ) -> anyhow::Result<RefuteOutcome> {
     // `lean/Dl` has no self restriction. An axiom that uses one is left out.
     // A refutation of a subset of the axioms refutes the whole set, so what
     // is written stays sound, and the axioms file lists only what it used.
     let dropped_self = axioms.iter().filter(|a| a.mentions_self()).count();
-    let kept: Vec<DlAxiom> = axioms.iter().filter(|a| !a.mentions_self()).cloned().collect();
+    // `lean/Dl` has no data values either. Leaving an axiom out keeps the
+    // refutation sound, as above, and the reason says what was left out.
+    let dropped_data = axioms.iter().filter(|a| !a.mentions_self() && a.mentions_data(data_roles)).count();
+    let kept: Vec<DlAxiom> = axioms.iter().filter(|a| !a.mentions_self() && !a.mentions_data(data_roles)).cloned().collect();
     let axioms = &kept[..];
     let rules = Rules::new(axioms);
     let mut prover = Prover {
@@ -982,6 +988,12 @@ pub(crate) fn certify_unsatisfiable(
             why.push_str(&format!(
                 "; {dropped_self} axiom(s) with owl:hasSelf were left out, which the calculus \
                  cannot state"
+            ));
+        }
+        if dropped_data > 0 {
+            why.push_str(&format!(
+                "; {dropped_data} axiom(s) about a data property or a data range were left out, which the \
+                 calculus cannot state"
             ));
         }
         return Ok(RefuteOutcome::NotFound(why));

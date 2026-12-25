@@ -76,7 +76,7 @@
 //! - **Explanation Agent**: Clash tracing and justification extraction
 //! - **ABox Agent**: Individual consistency checking and type inference
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
@@ -149,6 +149,20 @@ const OWL_SAME_AS: &str = "<http://www.w3.org/2002/07/owl#sameAs>";
 const OWL_DIFFERENT_FROM: &str = "<http://www.w3.org/2002/07/owl#differentFrom>";
 const OWL_ALL_DIFFERENT: &str = "<http://www.w3.org/2002/07/owl#AllDifferent>";
 const OWL_DISTINCT_MEMBERS: &str = "<http://www.w3.org/2002/07/owl#distinctMembers>";
+const RDFS_DATATYPE: &str = "<http://www.w3.org/2000/01/rdf-schema#Datatype>";
+const RDFS_LITERAL: &str = "<http://www.w3.org/2000/01/rdf-schema#Literal>";
+const RDF_LANG_STRING: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#langString>";
+const OWL_ON_DATATYPE: &str = "<http://www.w3.org/2002/07/owl#onDatatype>";
+const OWL_WITH_RESTRICTIONS: &str = "<http://www.w3.org/2002/07/owl#withRestrictions>";
+const OWL_DATATYPE_COMPLEMENT_OF: &str = "<http://www.w3.org/2002/07/owl#datatypeComplementOf>";
+const OWL_ON_PROPERTIES: &str = "<http://www.w3.org/2002/07/owl#onProperties>";
+const OWL_TARGET_VALUE: &str = "<http://www.w3.org/2002/07/owl#targetValue>";
+const OWL_TOP_DATA_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#topDataProperty>";
+const XSD_LENGTH_FACETS: [&str; 3] = [
+    "<http://www.w3.org/2001/XMLSchema#length>",
+    "<http://www.w3.org/2001/XMLSchema#minLength>",
+    "<http://www.w3.org/2001/XMLSchema#maxLength>",
+];
 
 /// The name of the atom that stands for the nominal `{a}`.
 ///
@@ -170,12 +184,23 @@ fn own_inverse(iri: &str) -> bool {
 
 // ── Concept (Negation Normal Form) ──────────────────────────────────────
 
+/// A data range on a data node (design, "Representation"): the interned
+/// atom `{data:<canonical text>}` of one range, and whether the label is its
+/// complement within `rdfs:Literal`. The two readings of each range are in
+/// `ProcessedTBox::data_sets`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DRange {
+    pub id: u32,
+    pub neg: bool,
+}
+
 /// Description Logic concept in NNF (Negation Normal Form).
 /// All negations pushed to atomic level. Covers SHOIQ. A nominal `{a}` is an
 /// `Atom` with its own name (see `nominal_name`) that the tableau's o-rule
 /// and NN-rule treat as one element, so `owl:oneOf` is a `⊔` of them and an
-/// object `owl:hasValue` is `∃R.{a}`. A data `owl:hasValue` is carried as an
-/// atomic concept named after the value.
+/// object `owl:hasValue` is `∃R.{a}`. A data restriction is the same concept
+/// on a data role with a `DataRange` filler, so a data `owl:hasValue` is
+/// `∃R.{v}` with the data range `{v}`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Concept {
     Top,
@@ -198,6 +223,10 @@ pub enum Concept {
     /// edges. No axiom holds one, so the parser, `negate`, the certificate
     /// writers and the EL classifier never meet it.
     ForAllPath(u32, u32, Box<Concept>),
+    /// A data range, on a data node only (Horrocks and Sattler, IJCAI 2001).
+    /// Every data restriction is an existing concept on a data role with
+    /// this as its filler.
+    DataRange(DRange),
 }
 
 impl Concept {
@@ -240,6 +269,7 @@ impl Concept {
             Concept::SelfRole(r) => Concept::NotSelfRole(*r),
             Concept::NotSelfRole(r) => Concept::SelfRole(*r),
             Concept::ForAllPath(..) => unreachable!("a path label is made by the tableau and never negated"),
+            Concept::DataRange(d) => Concept::DataRange(DRange { id: d.id, neg: !d.neg }),
         }
     }
 }
@@ -258,6 +288,7 @@ enum RawConcept {
     MinCard(u32, u32, Box<RawConcept>),
     MaxCard(u32, u32, Box<RawConcept>),
     SelfRole(u32),
+    Data(u32),
 }
 
 impl RawConcept {
@@ -290,6 +321,7 @@ impl RawConcept {
             RawConcept::MinCard(r, n, c) => Concept::MinCard(*r, *n, Box::new(c.to_nnf())),
             RawConcept::MaxCard(r, n, c) => Concept::MaxCard(*r, *n, Box::new(c.to_nnf())),
             RawConcept::SelfRole(r) => Concept::SelfRole(*r),
+            RawConcept::Data(id) => Concept::DataRange(DRange { id: *id, neg: false }),
         }
     }
 }
@@ -458,6 +490,59 @@ impl TripleIndex {
 
 // ── OWL Parser ──────────────────────────────────────────────────────────
 
+/// What the whole graph says about its literals, read once before any
+/// constant is, for the readings that depend on more than the constant
+/// (design, "Outside the map, and where HermiT reads differently").
+#[derive(Default)]
+struct LiteralCensus {
+    /// The store spellings of each value met as a literal anywhere.
+    spellings: HashMap<crate::datatypes::Value, BTreeSet<String>>,
+    /// Some `xsd:length`, `xsd:minLength` or `xsd:maxLength` facet exists.
+    length_facets: bool,
+    /// Both `"0.0"^^xsd:double` and `"-0.0"^^xsd:double` occur.
+    double_zeros: bool,
+    /// The octets some `xsd:hexBinary` and some `xsd:base64Binary` share.
+    shared_octets: HashSet<Vec<u8>>,
+    /// The objects of `owl:targetValue`.
+    npa_targets: BTreeSet<String>,
+}
+
+impl LiteralCensus {
+    fn of(index: &TripleIndex) -> Self {
+        use crate::datatypes::{Read, Value, read_literal, split_literal};
+        let mut c = LiteralCensus::default();
+        let (mut hex, mut b64) = (HashSet::new(), HashSet::new());
+        let (mut pos, mut neg) = (false, false);
+        for pairs in index.by_subject.values() {
+            for (p, o) in pairs {
+                if XSD_LENGTH_FACETS.contains(&p.as_str()) {
+                    c.length_facets = true;
+                }
+                if p == OWL_TARGET_VALUE {
+                    c.npa_targets.insert(o.clone());
+                }
+                let Some((lex, dt, lang)) = split_literal(o) else { continue };
+                let Read::Value(_, v) = read_literal(&lex, dt.as_deref(), lang.as_deref()) else { continue };
+                match &v {
+                    Value::Hex(x) => {
+                        hex.insert(x.clone());
+                    }
+                    Value::Base64(x) => {
+                        b64.insert(x.clone());
+                    }
+                    Value::Double(0) => pos = true,
+                    Value::Double(0x8000_0000_0000_0000) => neg = true,
+                    _ => {}
+                }
+                c.spellings.entry(v).or_default().insert(o.clone());
+            }
+        }
+        c.double_zeros = pos && neg;
+        c.shared_octets = hex.intersection(&b64).cloned().collect();
+        c
+    }
+}
+
 struct OwlParser {
     index: TripleIndex,
     interner: Interner,
@@ -473,6 +558,21 @@ struct OwlParser {
     /// reflexive or irreflexive property. `ProcessedTBox::edge_constraints`
     /// reads it, so an ontology without one pays nothing for `edge_clash`.
     self_restrictions: bool,
+    /// Every data role (design, "Data properties").
+    data_roles: HashSet<u32>,
+    /// The data roles that are data properties by their typing:
+    /// `owl:DatatypeProperty` (asserted, or inferred from use by `owl2_dl`,
+    /// whose reading the differential also gives HermiT), a datatype range,
+    /// or `owl:bottomDataProperty`. Their literal assertions are data values;
+    /// the OWL API reads the others' as annotations.
+    typed_data: HashSet<u32>,
+    /// Each data range read, by the atom of its canonical text.
+    data_ranges: BTreeMap<u32, crate::datatypes::DataRange>,
+    /// The constructs read approximately or not at all, with their counts.
+    data_notes: BTreeMap<&'static str, u64>,
+    census: LiteralCensus,
+    /// The datatype definitions being expanded, which stops a cycle.
+    expanding: HashSet<String>,
 }
 
 /// The name minted for the inverse of a role that has no named inverse.
@@ -485,14 +585,48 @@ fn minted_inverse_name(role: &str) -> String {
 
 impl OwlParser {
     fn new(triples: Vec<(String, String, String)>) -> Self {
+        let index = TripleIndex::new(&triples);
+        let census = LiteralCensus::of(&index);
         Self {
-            index: TripleIndex::new(&triples),
+            index,
             interner: Interner::new(),
             inverse: HashMap::new(),
             cardinalities: std::collections::BTreeMap::new(),
             nominals: std::collections::BTreeMap::new(),
             self_restrictions: false,
+            data_roles: HashSet::new(),
+            typed_data: HashSet::new(),
+            data_ranges: BTreeMap::new(),
+            data_notes: BTreeMap::new(),
+            census,
+            expanding: HashSet::new(),
         }
+    }
+
+    fn note(&mut self, what: &'static str) {
+        *self.data_notes.entry(what).or_default() += 1;
+    }
+
+    fn is_datatype(&self, node: &str) -> bool {
+        self.index.by_subject.get(node).is_some_and(|ps| ps.iter().any(|(p, o)| p == RDF_TYPE && o == RDFS_DATATYPE))
+    }
+
+    /// Whether `node` is a data range by its form (Mapping to RDF Graphs,
+    /// Table 12), which is how the OWL API tells a data restriction.
+    fn is_data_range(&self, node: &str) -> bool {
+        if node.starts_with('<') {
+            return crate::datatypes::Dt::from_iri(node).is_some()
+                || node == RDF_LANG_STRING
+                || node.starts_with("<http://www.w3.org/2001/XMLSchema#")
+                || self.is_datatype(node);
+        }
+        self.is_datatype(node)
+            || self.index.object(node, OWL_ON_DATATYPE).is_some()
+            || self.index.object(node, OWL_DATATYPE_COMPLEMENT_OF).is_some()
+            || self
+                .index
+                .object(node, OWL_ONE_OF)
+                .is_some_and(|h| self.index.walk_list(&h).first().is_some_and(|m| m.starts_with('"')))
     }
 
     /// The atom for the nominal `{a}`, `a` an individual's IRI or blank node.
@@ -556,6 +690,8 @@ impl OwlParser {
         let mut asymmetric_roles: Vec<u32> = Vec::new();
         let mut chains: Vec<(Vec<u32>, u32)> = Vec::new();
         let mut chains_unread: u64 = 0;
+        let mut data_disjoint: Vec<(u32, u32)> = Vec::new();
+        let mut data_values: Vec<(u32, u32, u32)> = Vec::new();
         let mut individual_types: HashMap<u32, HashSet<u32>> = HashMap::new();
         let mut individual_anon_types: HashMap<u32, Vec<Concept>> = HashMap::new();
         let mut role_assertions: Vec<(u32, u32, u32)> = Vec::new();
@@ -573,6 +709,56 @@ impl OwlParser {
                     subject_types.entry(s.clone()).or_default().push(o.clone());
                 }
             }
+        }
+
+        // Data roles (design, "Data properties"), before any class
+        // expression is read, so a restriction knows its property's kind.
+        // The OWL API reads a restriction with a data range filler, a literal
+        // `owl:hasValue` or an `owl:onDataRange` as a data restriction
+        // whatever its property's declaration.
+        let declared: Vec<String> = subject_types
+            .iter()
+            .filter(|(_, types)| types.iter().any(|t| t == OWL_DATATYPE_PROPERTY))
+            .map(|(s, _)| s.clone())
+            .collect();
+        for s in declared {
+            let id = self.interner.intern(&s);
+            self.data_roles.insert(id);
+            self.typed_data.insert(id);
+        }
+        let bottom = self.interner.intern(OWL_BOTTOM_DATA);
+        self.data_roles.insert(bottom);
+        self.typed_data.insert(bottom);
+        let mut by_use: Vec<String> = Vec::new();
+        let mut by_range: Vec<String> = Vec::new();
+        for (s, pairs) in &self.index.by_subject {
+            for (p, o) in pairs {
+                if p == OWL_ON_PROPERTY && o != OWL_TOP_DATA_PROPERTY {
+                    let data = [OWL_SOME_VALUES, OWL_ALL_VALUES].iter().any(|q| self.index.object(s, q).is_some_and(|f| self.is_data_range(&f)))
+                        || self.index.object(s, OWL_HAS_VALUE).is_some_and(|v| v.starts_with('"'))
+                        || self.index.object(s, OWL_ON_DATA_RANGE).is_some();
+                    if data {
+                        by_use.push(o.clone());
+                    }
+                }
+                if p == OWL_ASSERTION_PROPERTY && self.index.object(s, OWL_TARGET_VALUE).is_some() {
+                    by_use.push(o.clone());
+                }
+                // A datatype range is what the OWL API reads a data property
+                // from (`a_datatype_range_makes_an_undeclared_property_a_data_property`).
+                if p == RDFS_RANGE && o != OWL_THING && self.is_data_range(o) {
+                    by_range.push(s.clone());
+                }
+            }
+        }
+        for s in by_use {
+            let id = self.interner.intern(&s);
+            self.data_roles.insert(id);
+        }
+        for s in by_range {
+            let id = self.interner.intern(&s);
+            self.data_roles.insert(id);
+            self.typed_data.insert(id);
         }
 
         // Collect class declarations
@@ -691,7 +877,9 @@ impl OwlParser {
             .chain(functional_roles.iter())
             .chain(inv_functional_roles.iter())
         {
-            object_properties.insert(r);
+            if !self.data_roles.contains(&r) {
+                object_properties.insert(r);
+            }
         }
         for (&a, &b) in &inverse_roles {
             object_properties.insert(a);
@@ -720,17 +908,11 @@ impl OwlParser {
             self.self_restrictions = true;
         }
 
-        // Disjoint object properties, from `owl:propertyDisjointWith` and from
-        // each pair of an `owl:AllDisjointProperties` list. A pair with a
-        // declared data property is left out, since data values are not nodes
-        // here; `DlReasoner::unmodelled_by` reports the axiom instead. This
+        // Disjoint properties, from `owl:propertyDisjointWith` and from each
+        // pair of an `owl:AllDisjointProperties` list. A pair of data
+        // properties is a data pair, which the datatype clash reads. This
         // runs here, before the ABox is read, so a role named only by these
         // axioms is an object property and its assertions are edges.
-        let datatype_props: HashSet<String> = subject_types
-            .iter()
-            .filter(|(_, types)| types.iter().any(|t| t == OWL_DATATYPE_PROPERTY))
-            .map(|(s, _)| s.clone())
-            .collect();
         let mut disjoint_nodes: Vec<(String, String)> = self
             .index
             .by_subject
@@ -757,10 +939,18 @@ impl OwlParser {
             }
         }
         for (a, b) in disjoint_nodes {
-            if datatype_props.contains(&a) || datatype_props.contains(&b) {
-                continue;
-            }
             let (ra, rb) = (self.role_of(&a), self.role_of(&b));
+            // Two data properties are a data pair, decided by the datatype
+            // checker. One data and one object property is outside OWL 2 DL
+            // (Section 9.2.3), which `owl2_dl` reports, and is left out.
+            match (self.data_roles.contains(&ra), self.data_roles.contains(&rb)) {
+                (true, true) => {
+                    data_disjoint.push((ra, rb));
+                    continue;
+                }
+                (false, false) => {}
+                _ => continue,
+            }
             object_properties.insert(ra);
             object_properties.insert(rb);
             disjoint_roles.push((ra, rb));
@@ -804,9 +994,12 @@ impl OwlParser {
             .collect();
         // Sorted, so the roles are interned in the same order on every run.
         chain_nodes.sort();
+        // Every data role, declared or by use, stays out of the automata.
+        let data_role_names: HashSet<String> =
+            self.data_roles.iter().map(|&r| self.interner.resolve(r).to_string()).collect();
         for (head, list) in chain_nodes {
             let (members, defect) = self.index.walk_list_checked(&list);
-            let unreadable = |n: &String| n.starts_with('"') || datatype_props.contains(n);
+            let unreadable = |n: &String| n.starts_with('"') || data_role_names.contains(n);
             if members.is_empty() || defect.is_some() || unreadable(&head) || members.iter().any(unreadable) {
                 chains_unread += 1;
                 continue;
@@ -954,6 +1147,9 @@ impl OwlParser {
             }
         }
         for (sub_str, sup_str) in subclass_pairs {
+            if self.is_datatype(&sub_str) {
+                continue;
+            }
             let sub = self.parse_class_expr(&sub_str);
             let sup = self.parse_class_expr(&sup_str);
             axioms.push((sub.to_nnf(), sup.to_nnf()));
@@ -972,6 +1168,11 @@ impl OwlParser {
                     .map(move |(_, o)| (s.clone(), o.clone()))
             })
             .collect();
+        // `T owl:equivalentClass D` on a datatype is a datatype definition
+        // (Section 9.4), read in `data_range` where `T` is used, not a class
+        // axiom.
+        let equiv_pairs: Vec<(String, String)> =
+            equiv_pairs.into_iter().filter(|(a, _)| !self.is_datatype(a)).collect();
         for (a, b) in &equiv_pairs {
             for side in [a, b] {
                 if side.starts_with('<') && side != OWL_THING && side != OWL_NOTHING {
@@ -1196,8 +1397,8 @@ impl OwlParser {
         //   domain(p, D)  =>  exists p.Top  [=  D
         //   range(p, R)   =>  Top  [=  forall p.R
         //
-        // Datatype ranges are skipped: xsd:* and rdfs:Literal are not concepts, and
-        // asserting Top [= forall p.xsd:string would be a type error, not an axiom.
+        // A datatype range is a data range, read as one on the value's node;
+        // `owl:Thing` is still skipped.
         let domain_range_raw: Vec<(String, String, bool)> = self
             .index
             .by_subject
@@ -1215,13 +1416,21 @@ impl OwlParser {
             })
             .collect();
         for (prop_str, cls_str, is_domain) in domain_range_raw {
+            let role = self.role_of(&prop_str);
+            // `DataPropertyRange(p D)`: the range goes on the value's node,
+            // where `add_role_edge` puts every range.
+            if !is_domain && cls_str != OWL_THING && (self.data_roles.contains(&role) || self.is_data_range(&cls_str)) {
+                if let RawConcept::Data(id) = self.data_filler(&cls_str) {
+                    role_ranges.push((role, Concept::DataRange(DRange { id, neg: false })));
+                }
+                continue;
+            }
             if cls_str.starts_with("<http://www.w3.org/2001/XMLSchema#")
                 || cls_str == "<http://www.w3.org/2000/01/rdf-schema#Literal>"
                 || cls_str == OWL_THING
             {
                 continue;
             }
-            let role = self.role_of(&prop_str);
             let cls = self.parse_class_expr(&cls_str).to_nnf();
             if cls_str.starts_with('<') && cls_str != OWL_NOTHING {
                 let id = self.interner.intern(&cls_str);
@@ -1468,22 +1677,45 @@ impl OwlParser {
                     }
                 }
                 // Role assertions
-                if let Some(pairs) = self.index.by_subject.get(ind_str) {
-                    for (p, o) in pairs {
+                if let Some(pairs) = self.index.by_subject.get(ind_str).cloned() {
+                    for (p, o) in &pairs {
                         if p == RDF_TYPE {
                             continue;
                         }
                         let p_id = self.interner.intern(p);
-                        if object_properties.contains(&p_id) {
-                            let o_id = self.interner.intern(o);
-                            role_assertions.push((ind_id, p_id, o_id));
+                        let o_id = self.interner.intern(o);
+                        let literal = o.starts_with('"');
+                        if literal && self.data_roles.contains(&p_id) {
+                            // A value of a typed data property is a data node,
+                            // whether `owl2_dl` inferred the type or not: the
+                            // differential gives HermiT the same declarations.
+                            // A data role by a restriction alone, in a reading
+                            // with no declaration for it, is an annotation to
+                            // the OWL API, so it is left out of the tableau and
+                            // reported.
+                            if self.typed_data.contains(&p_id) {
+                                let range = self.constant(o);
+                                data_values.push((ind_id, p_id, range));
+                            } else {
+                                self.note("data property assertion on a property declared only by use");
+                            }
+                            data_assertions.push((ind_id, p_id, o_id));
+                        } else if object_properties.contains(&p_id) {
+                            if literal {
+                                // A literal is no value of an object property
+                                // (Section 9.6), and as a node it would be an
+                                // element no rule compares.
+                                self.note("literal value of an object property");
+                                data_assertions.push((ind_id, p_id, o_id));
+                            } else {
+                                role_assertions.push((ind_id, p_id, o_id));
+                            }
                         } else {
                             // Datatype assertions are kept apart from role assertions on purpose.
                             // They must not become tableau edges, since a literal is not a node,
                             // but realization needs them: owl:hasValue on a datatype property is
                             // how a defined class picks out individuals by a flag, and dropping
                             // these made every such class permanently empty.
-                            let o_id = self.interner.intern(o);
                             data_assertions.push((ind_id, p_id, o_id));
                         }
                     }
@@ -1528,15 +1760,32 @@ impl OwlParser {
         // Sattler, KR 2006). It holds through a transitive `r`, a sub-role,
         // an inverse and `owl:sameAs` with no rule of its own, because the
         // ∀-rule, the ∀+ rule and the o-rule already do. One with
-        // `owl:targetValue` is about a data value and is left to
-        // `DlReasoner::unmodelled_by`. The assertion's own blank node has no
-        // class for a type, so it is not read as an individual above.
+        // `owl:targetValue` is read the same way, with a data range for the
+        // nominal. The assertion's own blank node has no class for a type, so
+        // it is not read as an individual above.
         let npa_nodes: Vec<String> = subject_types
             .iter()
             .filter(|(_, types)| types.iter().any(|t| t == OWL_NEGATIVE_PROPERTY_ASSERTION))
             .map(|(s, _)| s.clone())
             .collect();
         for x in npa_nodes {
+            // `NegativeDataPropertyAssertion(p a v)` is `a : ∀p.¬{v}`, the
+            // reduction R1 uses for objects with the data range `{v}` for the
+            // nominal (Horrocks and Sattler, IJCAI 2001).
+            if let (Some(src), Some(prop), Some(v)) = (
+                self.index.object(&x, OWL_SOURCE_INDIVIDUAL),
+                self.index.object(&x, OWL_ASSERTION_PROPERTY),
+                self.index.object(&x, OWL_TARGET_VALUE),
+            ) {
+                let a = self.interner.intern(&src);
+                let p = self.role_of(&prop);
+                let id = self.constant(&v);
+                individual_anon_types
+                    .entry(a)
+                    .or_default()
+                    .push(Concept::ForAll(p, Box::new(Concept::DataRange(DRange { id, neg: true }))));
+                continue;
+            }
             let (Some(src), Some(prop), Some(tgt)) = (
                 self.index.object(&x, OWL_SOURCE_INDIVIDUAL),
                 self.index.object(&x, OWL_ASSERTION_PROPERTY),
@@ -1584,6 +1833,9 @@ impl OwlParser {
         let nothing_id = self.interner.intern(OWL_NOTHING);
         named_classes.insert(thing_id);
 
+        let data_roles = self.data_roles.clone();
+        let data_ranges = std::mem::take(&mut self.data_ranges);
+        let data_notes = std::mem::take(&mut self.data_notes);
         ParseResult {
             nominals: self.nominals,
             same_individuals,
@@ -1613,6 +1865,11 @@ impl OwlParser {
             asymmetric_roles,
             chains,
             chains_unread,
+            data_roles,
+            data_ranges,
+            data_values,
+            data_disjoint,
+            data_notes,
         }
     }
 
@@ -1670,8 +1927,9 @@ impl OwlParser {
             return Some(RawConcept::Not(Box::new(self.parse_class_expr(&comp))));
         }
         // oneOf over individuals: `{a₁} ⊔ … ⊔ {aₙ}`, and `⊥` when the list is
-        // empty. An enumeration of data values is a data range, which this
-        // reasoner does not model, so it stays an opaque name and is reported.
+        // empty. An enumeration of data values is a data range, which
+        // `data_range` reads, so it never reaches this; one used as a class is
+        // outside OWL 2 DL and stays an opaque name.
         if let Some(list_head) = self.index.object(node, OWL_ONE_OF) {
             let items = self.index.walk_list(&list_head);
             if items.iter().any(|i| i.starts_with('"')) {
@@ -1705,11 +1963,246 @@ impl OwlParser {
         RawConcept::Named(self.interner.intern(node))
     }
 
+    /// The range `{v}` of one literal, interned as `{data:{<spelling>}}`, so
+    /// `owl:hasValue v` and `owl:oneOf ( v )` share it. Read once per
+    /// spelling, with the two readings the design gives where the
+    /// specification and HermiT differ.
+    fn constant(&mut self, term: &str) -> u32 {
+        let id = self.interner.intern(&format!("{{data:{{{term}}}}}"));
+        if !self.data_ranges.contains_key(&id) {
+            let range = self.read_constant(term);
+            self.data_ranges.insert(id, range);
+        }
+        id
+    }
+
+    fn read_constant(&mut self, term: &str) -> crate::datatypes::DataRange {
+        use crate::datatypes::{DataRange, Dt, Read, Value, ValueSet, hour_24, read_literal, split_literal};
+        let Some((lex, dt, lang)) = split_literal(term) else { return DataRange::unknown() };
+        let v = match read_literal(&lex, dt.as_deref(), lang.as_deref()) {
+            Read::Value(d, _) if d.by_pattern() => {
+                // Stage D1 checks neither the type's pattern nor its
+                // whitespace rule, so the literal may be ill-typed, or a
+                // string other than its spelling (`" en "^^xsd:language` is
+                // `en`). It is some string; which one is not claimed.
+                self.note("string datatype defined by a pattern");
+                return DataRange::Sets { up: ValueSet::of_type(Dt::String), lo: ValueSet::empty() };
+            }
+            Read::Value(_, v) => v,
+            Read::IllTyped => {
+                // OWL 2 DL bars the literal (Structural Specification,
+                // Section 5.7). The RDF-Based Semantics reads it as denoting
+                // no data value (Section 4.2), so it is the empty set: a data
+                // assertion with it cannot hold, and an enumeration gains
+                // nothing from it. Reported, so no answer is claimed complete.
+                self.note("literal outside the lexical space of its datatype");
+                return DataRange::exact(ValueSet::empty());
+            }
+            Read::Foreign => {
+                self.note("datatype outside the OWL 2 datatype map");
+                return DataRange::unknown();
+            }
+        };
+        // `up` holds both readings, `lo` neither.
+        let both = |up: ValueSet| DataRange::Sets { up, lo: ValueSet::empty() };
+        match &v {
+            Value::Xml(_) => {
+                self.note("rdf:XMLLiteral value");
+                return both(ValueSet::of_type(Dt::XmlLiteral));
+            }
+            Value::DateTime { .. } if hour_24(&lex) => {
+                self.note("hour 24 in an xsd:dateTime literal");
+                return both(ValueSet::of_type(Dt::DateTime));
+            }
+            Value::Str(t) | Value::Lang(t, _) if self.census.length_facets && t.chars().any(|c| c as u32 > 0xFFFF) => {
+                self.note("length of a string with a character outside the Basic Multilingual Plane");
+                return both(ValueSet::of_type(Dt::PlainLiteral));
+            }
+            Value::Hex(o) | Value::Base64(o) if self.census.shared_octets.contains(o) => {
+                self.note("xsd:hexBinary and xsd:base64Binary values with the same octets");
+                let pair = ValueSet::of_value(&Value::Hex(o.clone())).union(&ValueSet::of_value(&Value::Base64(o.clone())));
+                return both(pair);
+            }
+            Value::Double(0 | 0x8000_0000_0000_0000) if self.census.double_zeros => {
+                self.note("xsd:double constants +0 and -0");
+                let zeros = ValueSet::of_value(&Value::Double(0)).union(&ValueSet::of_value(&Value::Double(0x8000_0000_0000_0000)));
+                return both(zeros);
+            }
+            _ => {}
+        }
+        // HermiT compares the target of a negative data assertion with a
+        // constant by its spelling, so `lo` drops the value when it is
+        // spelled another way anywhere; the same spelling still meets the
+        // label's complement and clashes in `clash_dep`.
+        if self.census.npa_targets.contains(term) && self.census.spellings.get(&v).is_some_and(|s| s.len() > 1) {
+            self.note("negative data assertion on a value spelled two ways");
+            return both(ValueSet::of_value(&v));
+        }
+        DataRange::exact(ValueSet::of_value(&v))
+    }
+
+    /// A data range (Section 7) as canonical text and its reading. Two
+    /// spellings of one range give one text: facet values are written by
+    /// value, operands are sorted, and a datatype definition is replaced by
+    /// its range (Section 9.4).
+    fn data_range(&mut self, node: &str) -> (String, crate::datatypes::DataRange) {
+        use crate::datatypes::{DataRange, Dt, Facet, Read, Restricted, ValueSet, read_literal, restrict, split_literal};
+        if node.starts_with('<') {
+            if let Some(d) = Dt::from_iri(node) {
+                if d.by_pattern() {
+                    self.note("string datatype defined by a pattern");
+                    return (node.to_string(), DataRange::Sets { up: ValueSet::of_type(d), lo: ValueSet::empty() });
+                }
+                return (node.to_string(), DataRange::exact(ValueSet::of_type(d)));
+            }
+            if self.is_datatype(node)
+                && let Some(def) = self.index.object(node, OWL_EQUIV_CLASS)
+                && self.expanding.insert(node.to_string())
+            {
+                let out = self.data_range(&def);
+                self.expanding.remove(node);
+                return out;
+            }
+            self.note("datatype outside the OWL 2 datatype map");
+            return (format!("?{node}"), DataRange::unknown());
+        }
+        if let Some(dt_node) = self.index.object(node, OWL_ON_DATATYPE) {
+            let (base_text, base) = self.data_range(&dt_node);
+            let mut facets: Vec<(Facet, crate::datatypes::Value)> = Vec::new();
+            let mut unread = false;
+            if let Some(head) = self.index.object(node, OWL_WITH_RESTRICTIONS) {
+                for item in self.index.walk_list(&head) {
+                    for (p, o) in self.index.by_subject.get(&item).cloned().unwrap_or_default() {
+                        let (Some(f), Some((lex, ldt, lang))) = (Facet::from_iri(&p), split_literal(&o)) else {
+                            unread = true;
+                            continue;
+                        };
+                        match read_literal(&lex, ldt.as_deref(), lang.as_deref()) {
+                            Read::Value(_, v) => facets.push((f, v)),
+                            _ => unread = true,
+                        }
+                    }
+                }
+            }
+            facets.sort();
+            let shown: Vec<String> = facets.iter().map(|(f, v)| format!("{f:?}={v:?}")).collect();
+            let text = format!("{base_text}[{}]", shown.join(","));
+            let Some(dt) = Dt::from_iri(&dt_node) else {
+                self.note("datatype outside the OWL 2 datatype map");
+                return (text, DataRange::unknown());
+            };
+            if unread {
+                self.note("facet value outside the facet space");
+                return (text, DataRange::unknown());
+            }
+            let range = match restrict(dt, &facets) {
+                Restricted::Exact(s) => DataRange::exact(s),
+                Restricted::Approx { up, lo, note } => {
+                    self.note(note);
+                    DataRange::Sets { up, lo }
+                }
+                Restricted::Unknown(note) => {
+                    self.note(note);
+                    DataRange::unknown()
+                }
+            };
+            // The base carries the pattern-type approximation, if any.
+            return (text, DataRange::And(vec![base, range]));
+        }
+        if let Some(head) = self.index.object(node, OWL_ONE_OF) {
+            let mut members = self.index.walk_list(&head);
+            members.sort();
+            members.dedup();
+            let parts: Vec<DataRange> = members
+                .iter()
+                .map(|m| {
+                    let id = self.constant(m);
+                    self.data_ranges[&id].clone()
+                })
+                .collect();
+            return (format!("{{{}}}", members.join(",")), DataRange::Or(parts));
+        }
+        if let Some(inner) = self.index.object(node, OWL_DATATYPE_COMPLEMENT_OF) {
+            let (t, d) = self.data_range(&inner);
+            return (format!("not({t})"), DataRange::Not(Box::new(d)));
+        }
+        for (pred, and) in [(OWL_INTERSECTION, true), (OWL_UNION, false)] {
+            if let Some(head) = self.index.object(node, pred) {
+                let mut parts: Vec<(String, DataRange)> =
+                    self.index.walk_list(&head).iter().map(|m| self.data_range(m)).collect();
+                parts.sort_by(|a, b| a.0.cmp(&b.0));
+                parts.dedup_by(|a, b| a.0 == b.0);
+                let names: Vec<&str> = parts.iter().map(|p| p.0.as_str()).collect();
+                let text = format!("{}({})", if and { "and" } else { "or" }, names.join(","));
+                let ds = parts.into_iter().map(|p| p.1).collect();
+                return (text, if and { DataRange::And(ds) } else { DataRange::Or(ds) });
+            }
+        }
+        self.note("datatype outside the OWL 2 datatype map");
+        (format!("?{node}"), DataRange::unknown())
+    }
+
+    /// The filler of a data restriction: `Top` for `rdfs:Literal`, else the
+    /// range's atom.
+    fn data_filler(&mut self, node: &str) -> RawConcept {
+        if node == RDFS_LITERAL {
+            return RawConcept::Top;
+        }
+        let (text, range) = self.data_range(node);
+        let id = self.interner.intern(&format!("{{data:{text}}}"));
+        self.data_ranges.entry(id).or_insert(range);
+        RawConcept::Data(id)
+    }
+
+    /// A restriction on a data role (Section 8.4), as the concept it is on
+    /// an object role, with a data range filler.
+    fn data_restriction(&mut self, node: &str, p: u32) -> RawConcept {
+        if let Some(f) = self.index.object(node, OWL_SOME_VALUES) {
+            return RawConcept::Exists(p, Box::new(self.data_filler(&f)));
+        }
+        if let Some(f) = self.index.object(node, OWL_ALL_VALUES) {
+            return RawConcept::ForAll(p, Box::new(self.data_filler(&f)));
+        }
+        if let Some(v) = self.index.object(node, OWL_HAS_VALUE) {
+            if !v.starts_with('"') {
+                return self.opaque_restriction(node);
+            }
+            return RawConcept::Exists(p, Box::new(RawConcept::Data(self.constant(&v))));
+        }
+        let filler = match self.index.object(node, OWL_ON_DATA_RANGE) {
+            Some(d) => self.data_filler(&d),
+            None => RawConcept::Top,
+        };
+        let card = |s: &Self, q: &str, u: &str| s.index.object(node, q).or_else(|| s.index.object(node, u)).and_then(|v| parse_card_value(&v));
+        if let Some(n) = card(self, OWL_MIN_QCARD, OWL_MIN_CARD) {
+            return RawConcept::MinCard(p, n, Box::new(filler));
+        }
+        if let Some(n) = card(self, OWL_MAX_QCARD, OWL_MAX_CARD) {
+            return RawConcept::MaxCard(p, n, Box::new(filler));
+        }
+        if let Some(n) = card(self, OWL_EXACT_QCARD, OWL_EXACT_CARD) {
+            return RawConcept::And(vec![
+                RawConcept::MinCard(p, n, Box::new(filler.clone())),
+                RawConcept::MaxCard(p, n, Box::new(filler)),
+            ]);
+        }
+        self.opaque_restriction(node)
+    }
+
     fn parse_restriction(&mut self, node: &str) -> RawConcept {
+        // `owl:onProperties`: OWL 2 defines no n-ary datatype (Section 7),
+        // so the restriction stays an opaque atom and is reported.
+        if self.index.object(node, OWL_ON_PROPERTIES).is_some() {
+            self.note("data restriction on several properties");
+            return self.opaque_restriction(node);
+        }
         let prop = match self.index.object(node, OWL_ON_PROPERTY) {
             Some(p) => self.role_of(&p),
             None => return self.opaque_restriction(node),
         };
+        if self.data_roles.contains(&prop) {
+            return self.data_restriction(node, prop);
+        }
 
         // someValuesFrom → ∃R.C
         if let Some(filler) = self.index.object(node, OWL_SOME_VALUES) {
@@ -1719,8 +2212,9 @@ impl OwlParser {
         if let Some(filler) = self.index.object(node, OWL_ALL_VALUES) {
             return RawConcept::ForAll(prop, Box::new(self.parse_class_expr(&filler)));
         }
-        // hasValue → ∃R.{a}. A data value has no nominal here: it stays an
-        // atom named after the literal, which is reported.
+        // hasValue → ∃R.{a}. A data role never reaches this, so a literal
+        // here is the value of an object role, which is outside OWL 2 DL: it
+        // stays an atom named after the literal, which is reported.
         if let Some(value) = self.index.object(node, OWL_HAS_VALUE) {
             let val_id = if value.starts_with('"') {
                 self.interner.intern(&value)
@@ -1738,16 +2232,6 @@ impl OwlParser {
                 self.self_restrictions = true;
                 return RawConcept::SelfRole(prop);
             }
-            return self.opaque_restriction(node);
-        }
-
-        // A data-qualified cardinality is not an unqualified object-role
-        // cardinality. This reasoner does not model data ranges, so keep the
-        // whole restriction opaque instead of silently replacing its filler
-        // with Top. The report separately marks datatype-property restrictions
-        // as unmodelled; the opaque atom prevents that dropped range from
-        // creating a false clash with another restriction on the same property.
-        if self.index.object(node, OWL_ON_DATA_RANGE).is_some() {
             return self.opaque_restriction(node);
         }
 
@@ -1872,6 +2356,17 @@ pub(crate) struct ParseResult {
     /// How many `owl:propertyChainAxiom` lists could not be read as a chain:
     /// empty, broken, or naming a literal or a data property.
     pub(crate) chains_unread: u64,
+    /// Every data role (design, "Data properties").
+    pub(crate) data_roles: HashSet<u32>,
+    /// Each data range read, by the atom of its canonical text.
+    pub(crate) data_ranges: BTreeMap<u32, crate::datatypes::DataRange>,
+    /// `(subject, property, range of {v})` for each literal assertion on a
+    /// data property as given, which the tableau plants as a data node.
+    pub(crate) data_values: Vec<(u32, u32, u32)>,
+    /// Pairs of disjoint data properties.
+    pub(crate) data_disjoint: Vec<(u32, u32)>,
+    /// The constructs read approximately or not at all, with their counts.
+    pub(crate) data_notes: BTreeMap<&'static str, u64>,
 }
 
 /// The OWL parser's reading of a triple set, before `ProcessedTBox` absorbs it.
@@ -2153,7 +2648,7 @@ fn concept_mentions_any(c: &Concept, atoms: &HashSet<u32>) -> bool {
         | Concept::MinCard(_, _, f)
         | Concept::MaxCard(_, _, f)
         | Concept::ForAllPath(_, _, f) => concept_mentions_any(f, atoms),
-        Concept::SelfRole(_) | Concept::NotSelfRole(_) => false,
+        Concept::SelfRole(_) | Concept::NotSelfRole(_) | Concept::DataRange(_) => false,
     }
 }
 
@@ -2167,7 +2662,20 @@ pub(crate) fn concept_mentions_self(c: &Concept) -> bool {
         | Concept::MinCard(_, _, f)
         | Concept::MaxCard(_, _, f)
         | Concept::ForAllPath(_, _, f) => concept_mentions_self(f),
-        Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) => false,
+        Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) | Concept::DataRange(_) => false,
+    }
+}
+
+/// Whether `c` uses a data range or a restriction on a data role.
+pub(crate) fn concept_mentions_data(c: &Concept, data_roles: &HashSet<u32>) -> bool {
+    match c {
+        Concept::DataRange(_) => true,
+        Concept::And(cs) | Concept::Or(cs) => cs.iter().any(|x| concept_mentions_data(x, data_roles)),
+        Concept::Exists(r, f) | Concept::ForAll(r, f) | Concept::MinCard(r, _, f) | Concept::MaxCard(r, _, f) => {
+            data_roles.contains(r) || concept_mentions_data(f, data_roles)
+        }
+        Concept::ForAllPath(_, _, f) => concept_mentions_data(f, data_roles),
+        Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) | Concept::SelfRole(_) | Concept::NotSelfRole(_) => false,
     }
 }
 
@@ -2190,7 +2698,7 @@ fn collect_atoms_among(c: &Concept, among: &HashSet<u32>, out: &mut HashSet<u32>
         | Concept::MinCard(_, _, f)
         | Concept::MaxCard(_, _, f)
         | Concept::ForAllPath(_, _, f) => collect_atoms_among(f, among, out),
-        Concept::SelfRole(_) | Concept::NotSelfRole(_) => {}
+        Concept::SelfRole(_) | Concept::NotSelfRole(_) | Concept::DataRange(_) => {}
     }
 }
 
@@ -2216,6 +2724,7 @@ fn collect_roles(c: &Concept, out: &mut BTreeSet<u32>) {
         }
         // The automaton index is not a role.
         Concept::ForAllPath(_, _, f) => collect_roles(f, out),
+        Concept::DataRange(_) => {}
     }
 }
 
@@ -2884,6 +3393,7 @@ fn universal_uses(
         Concept::SelfRole(_) | Concept::NotSelfRole(_) => {}
         // The universal letters of an automaton are found in ProcessedTBox::new.
         Concept::ForAllPath(_, _, f) => universal_uses(f, universal, uses, counts),
+        Concept::DataRange(_) => {}
     }
 }
 
@@ -4602,6 +5112,11 @@ impl Tableau {
                         Concept::NotSelfRole(_) => {
                             self.nodes.get_mut(&nid).unwrap().processed.insert(label);
                         }
+                        // A data range adds nothing either. The datatype
+                        // clash reads it (Horrocks and Sattler, IJCAI 2001).
+                        Concept::DataRange(_) => {
+                            self.nodes.get_mut(&nid).unwrap().processed.insert(label);
+                        }
                         // `≤0 u.C` on a universal role is `∀u.¬C`. A larger
                         // bound counts the whole domain, which the rules below
                         // apply only among this node's neighbours, and is
@@ -5479,16 +5994,15 @@ impl DlReasoner {
         );
         tbox.edge_constraints = result.self_restrictions || !tbox.disjoint_roles.is_empty();
 
-        // The parser makes a functional data property a role, so its values
-        // are nodes the functional bound counts, but a sub-property of one
-        // stays a data property and its values were never counted: `s q1 "a"`
-        // and `s q2 "b"` under a functional `p` came back consistent. Their
-        // values are nodes too now. Values on other data properties stay
-        // apart, since nothing in the tableau counts them.
+        // The values of a functional data property and of its sub-properties
+        // are nodes the functional bound counts: with `s q1 "a"` and `s q2
+        // "b"` under a functional `p` uncounted, the ontology came back
+        // consistent. Values on other data properties stay apart, since
+        // nothing in the tableau counts them.
         let counted: HashSet<u32> = result
             .functional_roles
             .iter()
-            .flat_map(|f| tbox.super_to_sub.get(f).into_iter().flatten().copied())
+            .flat_map(|f| std::iter::once(*f).chain(tbox.super_to_sub.get(f).into_iter().flatten().copied()))
             .collect();
         let (counted_values, uncounted): (Vec<_>, Vec<_>) = std::mem::take(&mut result.data_assertions)
             .into_iter()
@@ -7591,6 +8105,19 @@ impl DlAxiom {
             | DlAxiom::Indiv(_) => false,
         }
     }
+
+    /// Whether this axiom is about a data property or a data range.
+    pub(crate) fn mentions_data(&self, data_roles: &HashSet<u32>) -> bool {
+        match self {
+            DlAxiom::Sub(a, b) | DlAxiom::Disjoint(a, b) => concept_mentions_data(a, data_roles) || concept_mentions_data(b, data_roles),
+            DlAxiom::Inst(_, c) | DlAxiom::NonEmpty(c) => concept_mentions_data(c, data_roles),
+            DlAxiom::Domain(r, c) | DlAxiom::Range(r, c) => data_roles.contains(r) || concept_mentions_data(c, data_roles),
+            DlAxiom::SubRole(a, b) | DlAxiom::Inv(a, b) => data_roles.contains(a) || data_roles.contains(b),
+            DlAxiom::Trans(r) | DlAxiom::Sym(r) | DlAxiom::InvFunc(r) => data_roles.contains(r),
+            DlAxiom::Rel(_, r, _) => data_roles.contains(r),
+            DlAxiom::Indiv(_) => false,
+        }
+    }
 }
 
 /// A folded completion graph: the node identifiers that survived, and the edges
@@ -7771,6 +8298,7 @@ fn write_concept(out: &mut String, interner: &Interner, c: &Concept, bad: &mut O
             unreachable!("no certificate is written for an axiom with a self restriction")
         }
         Concept::ForAllPath(..) => unreachable!("no axiom holds a path label"),
+        Concept::DataRange(_) => unreachable!("a model certificate is refused when a data range was read"),
     }
 }
 
@@ -7867,6 +8395,7 @@ impl FiniteModel {
             Concept::SelfRole(r) => self.successors(*r, x).contains(&x),
             Concept::NotSelfRole(r) => !self.successors(*r, x).contains(&x),
             Concept::ForAllPath(..) => unreachable!("no axiom holds a path label"),
+            Concept::DataRange(_) => unreachable!("a model certificate is refused when a data range was read"),
         }
     }
 
@@ -8960,6 +9489,8 @@ impl DlReasoner {
             &mut interner,
             dir,
             crate::dl_refute::DEFAULT_BUDGET,
+            // TODO(Task 4): the data roles of the TBox.
+            &HashSet::new(),
         )
         .map(|o| self.note_chains_left_out(o))
     }
@@ -8993,6 +9524,8 @@ impl DlReasoner {
             &mut interner,
             dir,
             crate::dl_refute::DEFAULT_BUDGET,
+            // TODO(Task 4): the data roles of the TBox.
+            &HashSet::new(),
         )
         .map(|o| self.note_chains_left_out(o))
     }
@@ -9019,6 +9552,8 @@ impl DlReasoner {
             &mut interner,
             dir,
             crate::dl_refute::DEFAULT_BUDGET,
+            // TODO(Task 4): the data roles of the TBox.
+            &HashSet::new(),
         )
         .map(|o| self.note_chains_left_out(o))
     }
@@ -9160,6 +9695,7 @@ mod certificate_boundary_tests {
             // `write_concept` writes no self restriction; `Shape` never builds one.
             Concept::SelfRole(_) | Concept::NotSelfRole(_) => unreachable!("no grammar for a self restriction"),
             Concept::ForAllPath(..) => unreachable!("no grammar for a path label"),
+            Concept::DataRange(_) => unreachable!("no grammar for a data range"),
         }
     }
 
@@ -9464,5 +10000,186 @@ mod pair_sweep_tests {
         assert_eq!(expired_clock(Some(past), None), Some("phase"));
         assert_eq!(expired_clock(Some(later), Some(later)), None);
         assert_eq!(expired_clock(None, Some(past)), None);
+    }
+}
+
+#[cfg(test)]
+mod data_parse_tests {
+    //! The parser's reading of data properties and data ranges (design,
+    //! "Representation"). These are facts of the mapping to RDF (OWL 2
+    //! Mapping to RDF Graphs, Section 3.2) and of the design, not reasoning
+    //! questions; the reasoning tests are in `tests/tableaux_datatypes_test.rs`.
+    use super::*;
+    use crate::datatypes::{Dt, ValueSet};
+
+    const PREFIXES: &str = "@prefix : <http://example.org/> .\n\
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+        @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n";
+
+    fn parsed(body: &str) -> ParseResult {
+        let store = crate::graph::GraphStore::new();
+        store.load_turtle(&format!("{PREFIXES}{body}"), None).unwrap();
+        parse_owl(store.all_triples().unwrap())
+    }
+
+    fn id(r: &mut ParseResult, local: &str) -> u32 {
+        r.interner.intern(&format!("<http://example.org/{local}>"))
+    }
+
+    /// The range of the filler of the `∃p.D` told about class `c`.
+    fn filler(r: &mut ParseResult, c: &str) -> DRange {
+        let a = id(r, c);
+        r.axioms
+            .iter()
+            .find_map(|(sub, sup)| match (sub, sup) {
+                (Concept::Atom(x), Concept::Exists(_, f)) if *x == a => match **f {
+                    Concept::DataRange(d) => Some(d),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("a data existential on the class")
+    }
+
+    fn sets(r: &ParseResult, d: DRange) -> (ValueSet, ValueSet) {
+        r.data_ranges[&d.id].read()
+    }
+
+    const P: &str = ":p a owl:DatatypeProperty .\n";
+
+    #[test]
+    fn two_spellings_of_one_range_share_an_id() {
+        let mut r = parsed(&format!(
+            "{P}:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom \
+             [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 5 ] ) ] ] .\n\
+             :B a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom \
+             [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive \"05\"^^xsd:integer ] ) ] ] .\n"
+        ));
+        assert_eq!(filler(&mut r, "A"), filler(&mut r, "B"));
+    }
+
+    #[test]
+    fn a_constant_keeps_its_spelling() {
+        let mut r = parsed(&format!(
+            "{P}:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue \"01\"^^xsd:integer ] .\n\
+             :B a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( 1 ) ] ] .\n"
+        ));
+        let (a, b) = (filler(&mut r, "A"), filler(&mut r, "B"));
+        assert_ne!(a.id, b.id);
+        assert_eq!(sets(&r, a), sets(&r, b));
+    }
+
+    #[test]
+    fn a_datatype_definition_is_replaced_where_it_is_used() {
+        let digit = "[ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 0 ] [ xsd:maxInclusive 9 ] ) ]";
+        let mut r = parsed(&format!(
+            "{P}:digit a rdfs:Datatype ; owl:equivalentClass {digit} .\n\
+             :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :digit ] .\n\
+             :B a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom {digit} ] .\n"
+        ));
+        assert_eq!(filler(&mut r, "A"), filler(&mut r, "B"));
+        let d = id(&mut r, "digit");
+        assert!(!r.named_classes.contains(&d), "a datatype is no class");
+        let a = filler(&mut r, "A");
+        assert_eq!(sets(&r, a).0.count(), 10);
+    }
+
+    #[test]
+    fn data_roles_come_from_declarations_and_from_fillers() {
+        let mut r = parsed(
+            ":p a owl:DatatypeProperty , owl:FunctionalProperty .\n\
+             :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :q ; owl:someValuesFrom xsd:integer ] ,\n\
+               [ a owl:Restriction ; owl:onProperty :r ; owl:hasValue \"x\" ] ,\n\
+               [ a owl:Restriction ; owl:onProperty :s ; owl:maxQualifiedCardinality \"1\"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:string ] .\n\
+             :t a owl:FunctionalProperty .\n",
+        );
+        for p in ["p", "q", "r", "s"] {
+            let i = id(&mut r, p);
+            assert!(r.data_roles.contains(&i), "{p}");
+        }
+        let t = id(&mut r, "t");
+        assert!(!r.data_roles.contains(&t));
+        let p = id(&mut r, "p");
+        assert!(r.functional_roles.contains(&p));
+    }
+
+    #[test]
+    fn a_data_range_of_a_property_is_a_role_range() {
+        let mut r = parsed(":p rdfs:range xsd:integer .\n");
+        let p = id(&mut r, "p");
+        let d = r
+            .role_ranges
+            .iter()
+            .find_map(|(q, c)| match c {
+                Concept::DataRange(d) if *q == p => Some(*d),
+                _ => None,
+            })
+            .expect("a data range on p");
+        assert_eq!(sets(&r, d).0, ValueSet::of_type(Dt::Integer));
+        assert!(r.data_roles.contains(&p));
+    }
+
+    #[test]
+    fn a_literal_assertion_is_a_value_only_on_a_property_typed_as_data() {
+        let mut r = parsed(
+            ":p a owl:DatatypeProperty .\n:q rdfs:range xsd:string .\n\
+             :a a owl:NamedIndividual ; :p 1 ; :q \"x\" .\n\
+             :b a owl:NamedIndividual , [ a owl:Restriction ; owl:onProperty :s ; owl:allValuesFrom xsd:string ] ; :s 1 .\n\
+             :o a owl:ObjectProperty .\n:c a owl:NamedIndividual ; :o 2 .\n",
+        );
+        let (a, p, q, s) = (id(&mut r, "a"), id(&mut r, "p"), id(&mut r, "q"), id(&mut r, "s"));
+        let on = |x: u32, y: u32| r.data_values.iter().any(|&(i, prop, _)| i == x && prop == y);
+        assert!(on(a, p) && on(a, q));
+        assert!(!r.data_values.iter().any(|&(_, prop, _)| prop == s));
+        assert_eq!(r.data_notes.get("data property assertion on a property declared only by use"), Some(&1));
+        assert_eq!(r.data_notes.get("literal value of an object property"), Some(&1));
+        assert!(r.role_assertions.is_empty(), "a literal is no value of an object property");
+    }
+
+    #[test]
+    fn a_negative_data_assertion_is_a_universal_on_the_complement() {
+        let mut r = parsed(&format!(
+            "{P}:a a owl:NamedIndividual .\n\
+             [] a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ; owl:assertionProperty :p ; owl:targetValue 1 .\n"
+        ));
+        let (a, p) = (id(&mut r, "a"), id(&mut r, "p"));
+        assert!(r.individual_anon_types[&a].iter().any(|c| matches!(c,
+            Concept::ForAll(q, f) if *q == p && matches!(**f, Concept::DataRange(DRange { neg: true, .. })))));
+    }
+
+    #[test]
+    fn disjoint_data_properties_are_a_data_pair() {
+        let mut r = parsed(":p a owl:DatatypeProperty .\n:q a owl:DatatypeProperty .\n:p owl:propertyDisjointWith :q .\n");
+        let (p, q) = (id(&mut r, "p"), id(&mut r, "q"));
+        assert_eq!(r.data_disjoint, vec![(p, q)]);
+        assert!(r.disjoint_roles.is_empty());
+    }
+
+    #[test]
+    fn the_notes_name_what_is_read_approximately() {
+        let r = parsed(&format!(
+            "{P}:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :undefined ] ,\n\
+               [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:date ] ,\n\
+               [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue \"abc\"^^xsd:integer ] ,\n\
+               [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:double ; \
+                 owl:withRestrictions ( [ xsd:minInclusive \"NaN\"^^xsd:double ] ) ] ] ,\n\
+               [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; \
+                 owl:withRestrictions ( [ xsd:minInclusive \"1.5\"^^xsd:double ] ) ] ] ,\n\
+               [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:token ] .\n"
+        ));
+        let notes: Vec<&str> = r.data_notes.keys().copied().collect();
+        assert_eq!(
+            notes,
+            vec![
+                "datatype outside the OWL 2 datatype map",
+                "facet value NaN",
+                "facet value outside the facet space",
+                "literal outside the lexical space of its datatype",
+                "string datatype defined by a pattern",
+            ]
+        );
+        assert_eq!(r.data_notes["datatype outside the OWL 2 datatype map"], 2);
     }
 }
