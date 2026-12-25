@@ -4146,7 +4146,7 @@ impl Tableau {
                 self.fail_dep = self.all_open();
                 return Some(false);
             }
-            if branch.expand(depth + 1) {
+            if branch.expand_deeper(depth + 1) {
                 *self = branch;
                 return Some(true);
             }
@@ -4190,6 +4190,55 @@ impl Tableau {
         self.budget.exhausted = true;
         self.fail_dep = self.all_open();
         true
+    }
+
+    /// How many levels of the search run on one stack. See `expand_deeper`.
+    /// Fewer than the default depth cap of 100, which ran on 2 MiB rayon
+    /// threads before `expand_deeper` existed, so the levels left on the
+    /// calling thread are no more than it held then.
+    const LEVELS_PER_STACK: usize = 64;
+
+    /// The stack of each thread `expand_deeper` starts, in bytes. The 64
+    /// levels of `tests/tableaux_deep_search_test.rs` took between 512 KiB
+    /// and 1 MiB in a debug build, where a level takes the most, so this is
+    /// sixteen times that at least.
+    const STACK_PER_LEVELS: usize = 16 << 20;
+
+    /// `expand` on a branch one choice point down, at `depth`.
+    ///
+    /// Each level of the search is a call of `expand` inside the one above,
+    /// so the stack a search needs grows with its depth, which
+    /// `tableaux_max_depth` bounds and `config.toml` may raise. On the calling
+    /// thread alone a deep enough search overflowed the stack, and the
+    /// process aborted instead of answering (a rayon worker's stack is
+    /// 2 MiB). So every `LEVELS_PER_STACK` levels the search goes on in a new
+    /// thread with a stack of its own, which this one waits for. The branch
+    /// is the whole search state, and the cap is a global, so the new thread
+    /// sees all that this one would. A search shallower than that starts no
+    /// thread. When no thread can be started, the branch stops as it does at
+    /// the depth cap: it found no model and refuted nothing.
+    fn expand_deeper(&mut self, depth: usize) -> bool {
+        if !depth.is_multiple_of(Self::LEVELS_PER_STACK) {
+            return self.expand(depth);
+        }
+        let joined = std::thread::scope(|s| {
+            std::thread::Builder::new()
+                .name("owl-dl search".to_string())
+                .stack_size(Self::STACK_PER_LEVELS)
+                .spawn_scoped(s, || self.expand(depth))
+                .ok()
+                .map(|h| h.join())
+        });
+        match joined {
+            Some(Ok(found)) => found,
+            // A panic in the search is the caller's, as on one thread.
+            Some(Err(panic)) => std::panic::resume_unwind(panic),
+            None => {
+                self.budget.exhausted = true;
+                self.fail_dep = self.all_open();
+                false
+            }
+        }
     }
 
     fn expand(&mut self, depth: usize) -> bool {
@@ -4829,7 +4878,7 @@ impl Tableau {
                         let (keep, remove) = branch.merge_order(a, b);
                         branch.merge_nodes(keep, remove);
                         branch.ctx = branch.all_open();
-                        if branch.expand(depth + 1) {
+                        if branch.expand_deeper(depth + 1) {
                             *self = branch;
                             return true;
                         }
@@ -4924,7 +4973,7 @@ impl Tableau {
                         branch.ctx = d;
                         branch.add_label(nid, disjunct.clone());
                         branch.ctx = branch.all_open();
-                        if branch.expand(depth + 1) {
+                        if branch.expand_deeper(depth + 1) {
                             // Only the model emitter asks for the graph back. See
                             // `Tableau::capture`.
                             if self.capture {
