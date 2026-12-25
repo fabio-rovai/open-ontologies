@@ -99,7 +99,6 @@ fn classes(body: &str, expected: &[&str]) {
 }
 
 /// Complete and inconsistent.
-#[allow(dead_code)]
 fn inconsistent(body: &str) {
     let v = owl_dl(body);
     complete(&v);
@@ -284,6 +283,119 @@ fn the_el_classifier_reads_a_self_restriction_as_a_name() {
         "EL does not model a self restriction: {:?}",
         r.incompleteness
     );
+}
+
+// ── 2. Reflexive and irreflexive properties ───────────────────────────
+
+/// HermiT: `A` unsatisfiable. Every element is its own `r`-successor.
+#[test]
+fn a_reflexive_role_puts_the_node_under_its_own_universal() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty , owl:ReflexiveProperty . :B a owl:Class .
+        :A a owl:Class ; owl:disjointWith :B ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:allValuesFrom :B ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. A reflexive functional role has one successor,
+/// the element itself.
+#[test]
+fn a_reflexive_functional_role_has_only_the_loop() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty , owl:ReflexiveProperty , owl:FunctionalProperty . :B a owl:Class .
+        :A a owl:Class ; owl:disjointWith :B ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :B ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn an_irreflexive_role_has_no_loop() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty , owl:IrreflexiveProperty .
+        :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:hasSelf true ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. An `s` loop is an `r` loop when `s ⊑ r`.
+#[test]
+fn an_irreflexive_role_has_no_loop_through_a_sub_role() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty , owl:IrreflexiveProperty . :s a owl:ObjectProperty ; rdfs:subPropertyOf :r .
+        :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :s ; owl:hasSelf true ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` satisfiable. Each successor is a new node.
+#[test]
+fn an_irreflexive_chain_is_satisfiable() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty , owl:IrreflexiveProperty .
+        :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :A ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: inconsistent.
+#[test]
+fn an_asserted_loop_on_an_irreflexive_role_is_inconsistent() {
+    inconsistent(
+        r#"
+        :r a owl:ObjectProperty , owl:IrreflexiveProperty .
+        :a a owl:NamedIndividual ; :r :a .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. The domain is never empty.
+#[test]
+fn a_role_both_reflexive_and_irreflexive_is_inconsistent() {
+    inconsistent(
+        r#"
+        :r a owl:ObjectProperty , owl:ReflexiveProperty , owl:IrreflexiveProperty .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. Every element is in the bottom property with itself.
+#[test]
+fn a_reflexive_bottom_property_is_inconsistent() {
+    inconsistent(
+        r#"
+        owl:bottomObjectProperty a owl:ReflexiveProperty .
+        "#,
+    );
+}
+
+/// `owl:topObjectProperty` is not simple, so making it irreflexive is outside
+/// OWL 2 DL. The OWL API reports
+/// `UseOfNonSimplePropertyInIrreflexivePropertyAxiom` and HermiT refuses the
+/// ontology, so there is no answer to check against. The top property relates
+/// every element to itself, so the axiom has no model, and the report keeps
+/// that `false`: it withholds only a `consistent: true` outside DL.
+#[test]
+fn an_irreflexive_top_property_is_outside_dl() {
+    let v = owl_dl(
+        r#"
+        owl:topObjectProperty a owl:IrreflexiveProperty .
+        "#,
+    );
+    assert_eq!(v["owl2_dl"]["in_owl2_dl"], false, "{v}");
+    assert_eq!(v["consistent"], false, "{v}");
 }
 
 // ── Certificates ──────────────────────────────────────────────────────

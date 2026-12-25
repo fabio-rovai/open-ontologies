@@ -33,16 +33,17 @@
 //! | {a}    | oneOf, object hasValue     | ✅     |
 //! | a = b  | sameAs                     | ✅     |
 //! | a ≠ b  | differentFrom, AllDifferent | ✅    |
+//! | ∃R.Self | hasSelf                   | ✅     |
+//! | Ref    | ReflexiveProperty          | ✅     |
+//! | Irr    | IrreflexiveProperty        | ✅     |
 //! |        | AsymmetricProperty         | ❌     |
-//! |        | ReflexiveProperty          | ❌     |
-//! |        | IrreflexiveProperty        | ❌     |
 //!
-//! The ❌ rows are constraints on an EDGE or a pair of edges rather than on a
-//! node's concept membership, and the tableau has no label that says
-//! them. They are reported by `DlReasoner::unmodelled_constructs`, which is how
-//! a reader learns that an answer did not take them into account. That reporting
-//! is the whole point: `owl:AsymmetricProperty` used to be in neither column, so
-//! an ontology using it got a clean verdict and no warning.
+//! The ❌ row is a constraint on a pair of edges rather than on a node's
+//! concept membership, and the tableau has no rule that says it. It is
+//! reported by `DlReasoner::unmodelled_constructs`, which is how a reader
+//! learns that an answer did not take it into account. That reporting is the
+//! whole point: `owl:AsymmetricProperty` used to be in neither column, so an
+//! ontology using it got a clean verdict and no warning.
 //!
 //! A ✅ in this table is a claim about behaviour and has been wrong. `Fun` and
 //! `InvFun` carried one for a long time while the rule that enforces them could
@@ -102,6 +103,8 @@ const OWL_DISJOINT_UNION_OF: &str = "<http://www.w3.org/2002/07/owl#disjointUnio
 const OWL_EQUIV_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#equivalentProperty>";
 const OWL_TRANSITIVE: &str = "<http://www.w3.org/2002/07/owl#TransitiveProperty>";
 const OWL_SYMMETRIC: &str = "<http://www.w3.org/2002/07/owl#SymmetricProperty>";
+const OWL_REFLEXIVE: &str = "<http://www.w3.org/2002/07/owl#ReflexiveProperty>";
+const OWL_IRREFLEXIVE: &str = "<http://www.w3.org/2002/07/owl#IrreflexiveProperty>";
 const OWL_INVERSE_OF: &str = "<http://www.w3.org/2002/07/owl#inverseOf>";
 const OWL_FUNCTIONAL: &str = "<http://www.w3.org/2002/07/owl#FunctionalProperty>";
 const OWL_INV_FUNCTIONAL: &str = "<http://www.w3.org/2002/07/owl#InverseFunctionalProperty>";
@@ -659,6 +662,28 @@ impl OwlParser {
         for (&a, &b) in &inverse_roles {
             object_properties.insert(a);
             object_properties.insert(b);
+        }
+
+        // `Reflexive(r)` is `⊤ ⊑ ∃r.Self` and `Irreflexive(r)` is
+        // `⊤ ⊑ ¬∃r.Self` (SROIQ; Horrocks, Kutz and Sattler, KR 2006). As
+        // GCIs they sit on every node, which is what they say. This runs once
+        // the declared inverses are in `self.inverse`, so `role_of` reads a
+        // subject `[ owl:inverseOf r ]` as the inverse already declared.
+        for (s, types) in &subject_types {
+            let reflexive = types.iter().any(|t| t == OWL_REFLEXIVE);
+            let irreflexive = types.iter().any(|t| t == OWL_IRREFLEXIVE);
+            if !(reflexive || irreflexive) {
+                continue;
+            }
+            let r = self.role_of(s);
+            object_properties.insert(r);
+            if reflexive {
+                axioms.push((Concept::Top, Concept::SelfRole(r)));
+            }
+            if irreflexive {
+                axioms.push((Concept::Top, Concept::NotSelfRole(r)));
+            }
+            self.self_restrictions = true;
         }
 
         // Collect sub-property relations
@@ -8038,7 +8063,8 @@ impl DlReasoner {
             ["owl:sameAs", "owl:differentFrom", "owl:oneOf", "owl:hasValue", "owl:AllDifferent"];
         // Read by the tableau's edge rules, stage R1 of SROIQ (Horrocks, Kutz
         // and Sattler, KR 2006). The EL classifier has none of them.
-        const BY_EDGE_RULES: [&str; 1] = ["owl:hasSelf"];
+        const BY_EDGE_RULES: [&str; 3] =
+            ["owl:hasSelf", "owl:ReflexiveProperty", "owl:IrreflexiveProperty"];
         let count = |q: &str| -> u64 {
             let Ok(raw) = graph.sparql_select_union(q) else { return 0 };
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else { return 0 };
