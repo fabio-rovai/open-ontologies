@@ -2960,3 +2960,79 @@ fn a_zero_other_than_the_positive_zero_constant_exists() {
         Hermit::Consistent(&[]),
     );
 }
+
+// ── 17. Values of anonymous individuals ──────────────────────────────────
+//
+// A blank node that gives a data property a literal is an anonymous
+// individual (Structural Specification, Section 5.6.2), and HermiT reads
+// its values. The tableau read a blank node only when a named class typed
+// it, so these values were dropped with no report.
+
+/// HermiT: inconsistent, typed `owl:Thing` or not typed at all.
+#[test]
+fn two_values_of_a_functional_property_on_a_blank_node_clash() {
+    for typed in ["a owl:Thing ;", ""] {
+        inconsistent(&format!(
+            r#"
+        :fp a owl:DatatypeProperty , owl:FunctionalProperty .
+        [] {typed} :fp 1 , 2 .
+        "#
+        ));
+    }
+}
+
+/// HermiT: inconsistent.
+#[test]
+fn a_value_outside_the_range_on_a_blank_node_clashes() {
+    inconsistent(
+        r#"
+        :fp a owl:DatatypeProperty ; rdfs:range xsd:string .
+        [] :fp 1 .
+        "#,
+    );
+}
+
+/// HermiT: consistent, both. `"x"` is a string, and `1` and
+/// `"01"^^xsd:integer` are one value.
+#[test]
+fn values_of_a_blank_node_that_fit_are_consistent() {
+    classes(
+        r#"
+        :fp a owl:DatatypeProperty ; rdfs:range xsd:string .
+        [] :fp "x" .
+        "#,
+        &[],
+    );
+    classes(
+        r#"
+        :fp a owl:DatatypeProperty , owl:FunctionalProperty .
+        [] :fp 1 , "01"^^xsd:integer .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: inconsistent.
+#[test]
+fn a_blank_node_value_on_the_bottom_data_property_clashes() {
+    inconsistent(
+        r#"
+        [] owl:bottomDataProperty "x" .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. Read as an individual for its value, the blank node
+/// has its edge read too, and the two domains are disjoint.
+#[test]
+fn a_blank_node_value_and_its_edge_meet() {
+    inconsistent(
+        r#"
+        :fp a owl:DatatypeProperty ; rdfs:domain :A .
+        :A a owl:Class ; owl:disjointWith :B .
+        :r a owl:ObjectProperty ; rdfs:domain :B .
+        :b a owl:NamedIndividual .
+        [] :fp "x" ; :r :b .
+        "#,
+    );
+}

@@ -1553,7 +1553,15 @@ impl OwlParser {
         let already: HashSet<&str> = individual_subjects.iter().map(|s| s.as_str()).collect();
         let mut untyped_role_subjects: Vec<String> = Vec::new();
         for (subject, pairs) in &self.index.by_subject {
-            if !subject.starts_with('<') || already.contains(subject.as_str()) {
+            // A blank node that gives a typed data property a literal is an
+            // anonymous individual (Section 5.6.2), as HermiT reads it: no
+            // class expression or axiom of the RDF mapping has a data
+            // property as a predicate. Left out, `[] :fp 1 , 2` on a
+            // functional `:fp` came back consistent and complete. A blank
+            // node with object edges alone is still left out, by the rule
+            // above.
+            let blank = subject.starts_with("_:");
+            if !(subject.starts_with('<') || blank) || already.contains(subject.as_str()) {
                 continue;
             }
             let id = self.interner.intern(subject);
@@ -1570,11 +1578,13 @@ impl OwlParser {
             // it is what makes the ontology inconsistent. So is a literal on
             // a typed data property, whose value is a node under its subject.
             let asserts_a_role = pairs.iter().any(|(p, o)| {
+                let literal = o.starts_with('"');
                 p != RDF_TYPE
-                    && (object_properties.contains(&self.interner.intern(p))
-                        || p == OWL_BOTTOM_OBJECT
-                        || p == OWL_BOTTOM_DATA
-                        || (o.starts_with('"') && self.typed_data.contains(&self.interner.intern(p))))
+                    && ((!blank
+                        && (object_properties.contains(&self.interner.intern(p))
+                            || p == OWL_BOTTOM_OBJECT
+                            || p == OWL_BOTTOM_DATA))
+                        || (literal && (p == OWL_BOTTOM_DATA || self.typed_data.contains(&self.interner.intern(p)))))
             });
             if asserts_a_role {
                 untyped_role_subjects.push(subject.clone());
