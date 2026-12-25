@@ -191,3 +191,45 @@ fn mcp_ingest_and_map_honor_their_documented_format_field() {
             .contains("Unsupported data format: unknown")
     );
 }
+
+#[test]
+fn mcp_generated_mappings_take_the_first_column_as_the_identifier() {
+    let dir = tempfile::tempdir().unwrap();
+    // The extension says JSON, so only `format` tells how to read the header.
+    let file = dir.path().join("staff.json");
+    let csv = dir.path().join("staff.csv");
+    for path in [&file, &csv] {
+        std::fs::write(path, "id,name,active\ne1,Ana,true\ne2,Bob,true\n").unwrap();
+    }
+    let mut mcp = McpChild::start(&dir.path().join("state"));
+    mcp.request(
+        1,
+        "initialize",
+        json!({
+            "protocolVersion":"2025-03-26", "capabilities":{},
+            "clientInfo":{"name":"ingest-format-test", "version":"1"}
+        }),
+    );
+    mcp.send(json!({"jsonrpc":"2.0", "method":"notifications/initialized"}));
+    let mapping = mcp.tool(2, "onto_map", json!({"data_path":file, "format":"csv"}));
+    assert_eq!(mapping["mapping"]["id_field"], "id", "{mapping}");
+    mcp.tool(
+        3,
+        "onto_ingest",
+        json!({"path":file, "format":"csv", "base_iri":"https://example.org/a/"}),
+    );
+    mcp.tool(
+        4,
+        "onto_extend",
+        json!({"data_path":csv, "base_iri":"https://example.org/b/"}),
+    );
+    for (id, base) in [(5, "https://example.org/a/"), (6, "https://example.org/b/")] {
+        let query = format!("SELECT ?s WHERE {{ ?s a <{base}Thing> }} ORDER BY ?s");
+        let people = mcp.tool(id, "onto_query", json!({"query":query}));
+        assert_eq!(
+            people["results"],
+            json!([{"s":format!("<{base}e1>")}, {"s":format!("<{base}e2>")}]),
+            "{people}"
+        );
+    }
+}
