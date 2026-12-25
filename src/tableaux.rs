@@ -9,8 +9,10 @@
 //! the tableau of Horrocks and Sattler (JAR 39, 2007). It also reads self
 //! restrictions, reflexive, irreflexive and asymmetric properties, disjoint
 //! object properties and negative object property assertions, with the SROIQ
-//! rules of Horrocks, Kutz and Sattler (KR 2006). Property chains, keys and
-//! datatypes are not implemented, so this is a strict fragment of OWL 2 DL.
+//! rules of Horrocks, Kutz and Sattler (KR 2006). It reads property chains
+//! through the automata of the same paper, one for each role at or above the
+//! head of a chain (`crate::role_automata`). Keys and datatypes are not
+//! implemented, so this is a strict fragment of OWL 2 DL.
 //! `owl:oneOf` over individuals and an object `owl:hasValue` are read as
 //! nominals; a data `owl:hasValue` is approximated as an atomic concept named
 //! after the value, and datatype ranges are skipped.
@@ -43,16 +45,18 @@
 //! | Dis    | propertyDisjointWith (object properties) | ✅ |
 //! | Dis    | AllDisjointProperties (object properties) | ✅ |
 //! | ¬R(a,b) | NegativePropertyAssertion (object)       | ✅ |
-//! | R ∘ S ⊑ T | propertyChainAxiom       | ❌     |
+//! | R ∘ S ⊑ T | propertyChainAxiom       | ✅     |
 //! | Key    | hasKey                     | ❌     |
 //!
-//! The tableau does not read the ❌ rows, a disjointness between data
+//! The tableau does not read the ❌ row, a disjointness between data
 //! properties or a negative assertion about a data value. Each is reported in
 //! `constructs_not_modelled` (`DlReasoner::constructs_not_modelled`), which is
 //! how a reader learns that an answer did not take it into account. That
 //! reporting is the whole point: `owl:AsymmetricProperty` used to be in
 //! neither the table nor that list, so an ontology using it got a clean
-//! verdict and no warning.
+//! verdict and no warning. When the property hierarchy is not regular, or the
+//! automata would exceed their budget, it leaves the chains out and lists
+//! them, with the reason.
 //!
 //! A ✅ in this table is a claim about behaviour and has been wrong. `Fun` and
 //! `InvFun` carried one for a long time while the rule that enforces them could
@@ -8073,6 +8077,26 @@ fn close_roles(
 // ── The public entry points ─────────────────────────────────────────────
 
 impl DlReasoner {
+    /// A refutation is searched for over `tbox_axioms` and the ABox, which
+    /// hold no property chain. One found there refutes the whole ontology,
+    /// so it stands. When none is found and the ontology has a chain, the
+    /// reason says the chains were left out.
+    fn note_chains_left_out(
+        &self,
+        outcome: crate::dl_refute::RefuteOutcome,
+    ) -> crate::dl_refute::RefuteOutcome {
+        match outcome {
+            crate::dl_refute::RefuteOutcome::NotFound(mut why) if self.tbox.chains_used => {
+                why.push_str(
+                    "; the property chains (owl:propertyChainAxiom) were left out, which the \
+                     calculus cannot state",
+                );
+                crate::dl_refute::RefuteOutcome::NotFound(why)
+            }
+            other => other,
+        }
+    }
+
     /// The TBox axioms, as the OWL parser read them, in the `lean/Dl` fragment.
     fn tbox_axioms(&self) -> Vec<DlAxiom> {
         let s = &self.source;
@@ -8222,6 +8246,18 @@ impl DlReasoner {
                 "the axioms use a self restriction (owl:hasSelf, or a reflexive or irreflexive \
                  property) or disjoint properties (owl:propertyDisjointWith, \
                  owl:AllDisjointProperties, or an asymmetric property), which the lean/Dl \
+                 fragment cannot state, so no model is written for oo-dlmodel to check"
+                    .to_string(),
+            ));
+        }
+        // `lean/Dl` has no property chain, so a model written for it would
+        // be checked against the axioms without the chains, which a model
+        // satisfies more easily than the ones the reasoner answered for. A
+        // chain never reaches `DlAxiom`, so nothing in the checked set would
+        // say it. So none is written.
+        if self.tbox.chains_used {
+            return Ok(ModelOutcome::Refused(
+                "the axioms use a property chain (owl:propertyChainAxiom), which the lean/Dl \
                  fragment cannot state, so no model is written for oo-dlmodel to check"
                     .to_string(),
             ));
@@ -8876,6 +8912,7 @@ impl DlReasoner {
             dir,
             crate::dl_refute::DEFAULT_BUDGET,
         )
+        .map(|o| self.note_chains_left_out(o))
     }
 
     /// Certify that the TBox is INCONSISTENT. The mirror of
@@ -8908,6 +8945,7 @@ impl DlReasoner {
             dir,
             crate::dl_refute::DEFAULT_BUDGET,
         )
+        .map(|o| self.note_chains_left_out(o))
     }
 
     /// Certify that the ABox is INCONSISTENT with the TBox.
@@ -8933,6 +8971,7 @@ impl DlReasoner {
             dir,
             crate::dl_refute::DEFAULT_BUDGET,
         )
+        .map(|o| self.note_chains_left_out(o))
     }
 
     /// Certify that the ABox is consistent with the TBox.

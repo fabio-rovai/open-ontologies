@@ -1253,3 +1253,82 @@ fn an_irreflexive_chain_head_is_refused() {
     );
     outside_dl(&v);
 }
+
+// ── 13. Certificates ──────────────────────────────────────────────────
+
+/// `lean/Dl` has no property chain, so a model written for it would be
+/// checked against weaker axioms than the ones answered for. HermiT:
+/// consistent.
+#[test]
+fn no_model_certificate_is_written_for_a_property_chain() {
+    let dir = tempfile::tempdir().unwrap();
+    let reasoner = DlReasoner::from_graph(&store(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] .
+        "#,
+    ))
+    .unwrap();
+    match reasoner.certify_tbox_consistent(dir.path()).unwrap() {
+        ModelOutcome::Refused(why) => assert!(why.contains("owl:propertyChainAxiom"), "{why}"),
+        other => panic!("expected a refusal, got {}", other.describe()),
+    }
+    assert_eq!(files_in(dir.path()), 0);
+}
+
+/// A refutation of a subset of the axioms refutes the whole set. The
+/// refutation is searched for over axioms with no chain in them, so it
+/// still certifies, and the axioms file never names the head. HermiT: `A`
+/// unsatisfiable.
+#[test]
+fn a_refutation_leaves_out_the_chain() {
+    let dir = tempfile::tempdir().unwrap();
+    let reasoner = DlReasoner::from_graph(&store(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf :B , [ owl:complementOf :B ] .
+        :C a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] .
+        "#,
+    ))
+    .unwrap();
+    let outcome = reasoner
+        .certify_class_unsatisfiable("<http://example.org/A>", dir.path())
+        .unwrap();
+    assert!(outcome.is_certified(), "{}", outcome.describe());
+    let axioms = std::fs::read_to_string(dir.path().join("axioms.tsv")).unwrap();
+    assert!(!axioms.contains("example.org/t"), "{axioms}");
+}
+
+/// When the refutation needs the chain, there is none, and the reason says
+/// what was left out. HermiT: `A` unsatisfiable.
+#[test]
+fn a_refutation_that_needs_the_chain_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let reasoner = DlReasoner::from_graph(&store(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+    ))
+    .unwrap();
+    match reasoner
+        .certify_class_unsatisfiable("<http://example.org/A>", dir.path())
+        .unwrap()
+    {
+        RefuteOutcome::NotFound(why) => assert!(why.contains("owl:propertyChainAxiom"), "{why}"),
+        other => panic!("expected no refutation, got {}", other.describe()),
+    }
+}
