@@ -367,12 +367,61 @@ def engine_view(r):
         "reason_ms": agents.get("total_time_ms"),
         "binding_bound": (r.get("budget") or {}).get("binding_bound"),
         "foreign": foreign,
+        "inferred_declarations": inferred_declaration_lines(r),
     }
 
 
 def ctx_of(view):
     return {"complete": view["complete"], "flags": view["flags"], "budget": view["budget"],
             "outside_dl": view.get("outside_dl", False)}
+
+
+def inferred_declaration_lines(r):
+    """The declarations the engine says its answer assumed, as N-Triples lines.
+
+    A graph that uses an entity it never types is outside OWL 2 DL. The engine
+    then infers a declaration from the use and says its answer holds for the
+    ontology with those declarations (`owl2_dl.answer_holds_for`). The OWL API
+    infers none, or a different one: an untyped property between two IRIs is
+    read as an annotation property, so its assertions and its axioms leave the
+    logic. Asked about the bare file, HermiT answers for another ontology."""
+    o2 = r.get("owl2_dl") or {}
+    if o2.get("answer_holds_for") != "this_ontology_with_inferred_declarations":
+        return []
+    return sorted({(d.get("triple") or "").strip() for d in o2.get("inferred_declarations") or []} - {""})
+
+
+def declared_document(env, path, lines):
+    """One document holding `path` and the declarations the engine inferred.
+
+    It is the engine's N-Triples of `path` (a change of syntax, no reasoning)
+    with `lines` appended. The OWL API types an entity from the document it
+    parses, not from a file merged in afterwards, so the declarations have to
+    be in the same document. Returns (path, None), or (None, error)."""
+    out = env.tmpfile(".nt")
+    proc = subprocess.run([env.args.engine, "convert", str(path), "--to", "ntriples", "--output", str(out),
+                           "--no-connect", "--data-dir", str(env.me().dir / "engine")],
+                          capture_output=True, text=True, timeout=600)
+    if proc.returncode != 0 or not out.exists():
+        return None, ((proc.stderr or "") + (proc.stdout or "")).strip()[-300:]
+    with out.open("a", encoding="utf-8") as f:
+        f.write("\n" + "\n".join(lines) + "\n")
+    return out, None
+
+
+def hermit_input(env, files, ours):
+    """The files HermiT is asked about, and a note when they are not `files`.
+
+    With no inferred declarations HermiT reads what the engine read. With some,
+    it reads the first document as the engine read it, declarations included,
+    and the rest as they are, so both reasoners answer for one ontology."""
+    lines = ((ours.get("view") or {}).get("inferred_declarations") or []) if ours.get("status") == "ok" else []
+    if not lines:
+        return list(files), None
+    doc, err = declared_document(env, files[0], lines)
+    if doc is None:
+        return list(files), {"inferred_declarations": len(lines), "conversion_failed": err}
+    return [doc] + list(files[1:]), {"inferred_declarations": len(lines), "hermit_read": str(doc)}
 
 
 # ---------------------------------------------------------------------------
@@ -1528,8 +1577,17 @@ def minimise_subset(env, source, q, target, max_evals, imports="-", fixed=()):
 def query_case(env, name, files, imports="-", expected=None, hermit_files=None):
     """Ask both reasoners every query question about one ontology."""
     ours = env.engine(files)
-    hq = env.hermit(hermit_files or files, imports)
-    return compare_case(name, files, ours, hq, expected)
+    hfiles, note = hermit_input(env, hermit_files or files, ours)
+    hq = env.hermit(hfiles, imports)
+    row = compare_case(name, files, ours, hq, expected)
+    if note:
+        row["declared_for_hermit"] = note
+    return row
+
+
+def minimise_source(row, original):
+    """The document a row is minimised over: the one HermiT read."""
+    return (row.get("declared_for_hermit") or {}).get("hermit_read") or str(original)
 
 
 def compare_case(name, files, ours, hq, expected=None):
@@ -1585,12 +1643,17 @@ def compare_case(name, files, ours, hq, expected=None):
     return row
 
 
-def entail_case(env, name, premise_files, conclusion, imports, expected_entailed, outdir):
-    """Does the premise entail the conclusion? Per axiom, through the reductions."""
+def entail_case(env, name, premise_files, conclusion, imports, expected_entailed, outdir, hermit_premise=None):
+    """Does the premise entail the conclusion? Per axiom, through the reductions.
+
+    `hermit_premise`: the premise as HermiT reads it, when the engine inferred
+    declarations for it (see `hermit_input`); the premise itself otherwise."""
     a = env.args
     row = {"name": name, "conclusion": str(conclusion), "w3c_expected_entailed": expected_entailed}
-    e = env.call(["entail", a.hermit_timeout_ms, imports, str(premise_files[0]), str(conclusion), str(outdir)],
-                 cap=a.hermit_timeout_ms / 1000.0 * 14 + 120)
+    if hermit_premise:
+        row["hermit_premise"] = str(hermit_premise)
+    e = env.call(["entail", a.hermit_timeout_ms, imports, str(hermit_premise or premise_files[0]), str(conclusion),
+                  str(outdir)], cap=a.hermit_timeout_ms / 1000.0 * 14 + 120)
     if e.get("status") != "ok":
         row.update(verdict="TIMEOUT" if e.get("status") in ("timeout", "resource_error") else "NOT_COMPARED",
                    detail="oracle: {} {}".format(e.get("status"), e.get("error")), diffs=[], goals=[])
@@ -1794,7 +1857,8 @@ def w3c_case(env, test):
     # premise and resolves its owl:imports to the same documents.
     row = query_case(env, test["id"] + " [consistency]", files, imports, expected, hermit_files=[premise])
     row.update(base, premise_source=source, question_set="query")
-    row["minimise"] = {"source": str(premise), "imports": imports, "files": [str(f) for f in files]}
+    row["minimise"] = {"source": minimise_source(row, premise), "imports": imports,
+                       "files": [str(f) for f in files]}
     rows.append(row)
     for kind, key_rdf, key_fs, exp in (("PositiveEntailmentTest", "conclusion_rdfxml", "conclusion_fs", True),
                                        ("NegativeEntailmentTest", "nonconclusion_rdfxml", "nonconclusion_fs", False)):
@@ -1810,9 +1874,11 @@ def w3c_case(env, test):
             rows.append({**base, "name": test["id"] + " [entailment]", "verdict": "NOT_COMPARED", "diffs": [],
                          "detail": "no conclusion ontology"})
             continue
-        er = entail_case(env, test["id"] + " [entailment]", files, concl, imports, exp, d / "reductions")
+        er = entail_case(env, test["id"] + " [entailment]", files, concl, imports, exp, d / "reductions",
+                         hermit_premise=(row.get("declared_for_hermit") or {}).get("hermit_read"))
         er.update(base, premise_source=source, question_set="entail")
-        er["minimise"] = {"source": str(premise), "imports": imports, "files": [str(f) for f in files]}
+        er["minimise"] = {"source": minimise_source(row, premise), "imports": imports,
+                          "files": [str(f) for f in files]}
         rows.append(er)
     return rows
 
@@ -1839,10 +1905,13 @@ def repo_case(env, path):
                  "not_accepted": True,
                  "detail": "the owl-dl profile does not accept it: {}: {}".format(ours["status"], ours.get("detail")),
                  "ours": summarise_ours(ours)}]
-    hq = env.hermit([path])
+    hfiles, note = hermit_input(env, [path], ours)
+    hq = env.hermit(hfiles)
     row = compare_case(rel, [path], ours, hq)
     row.update(corpus="repo", bytes=size)
-    row["minimise"] = {"source": str(path), "imports": "-", "files": [str(path)]}
+    if note:
+        row["declared_for_hermit"] = note
+    row["minimise"] = {"source": minimise_source(row, path), "imports": "-", "files": [str(path)]}
     return [row]
 
 
@@ -2099,6 +2168,20 @@ def comparator_checks():
     for tag in (gen_tag("owl2", FEATURES), gen_tag("owl2", FEATURES[:6]), gen_tag("owl2", sub)):
         if not re.fullmatch(r"[A-Za-z0-9.-]+", tag):
             failures.append("gen_tag: {!r} has a character an IRI or a file name may not carry".format(tag))
+    # HermiT is given the engine's inferred declarations only when the engine
+    # says its answer assumed them, each once.
+    decl = "<http://ex.org/p> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> " \
+           "<http://www.w3.org/2002/07/owl#ObjectProperty> ."
+    r = {"owl2_dl": {"answer_holds_for": "this_ontology_with_inferred_declarations",
+                     "inferred_declarations": [{"triple": decl}, {"triple": decl + " "}, {"because": "no triple"}]}}
+    if inferred_declaration_lines(r) != [decl]:
+        failures.append("inferred_declaration_lines: {!r} from one declaration".format(inferred_declaration_lines(r)))
+    r["owl2_dl"]["answer_holds_for"] = "this_ontology"
+    if inferred_declaration_lines(r) or inferred_declaration_lines({}):
+        failures.append("inferred_declaration_lines: declarations read from an answer that assumed none")
+    if minimise_source({"declared_for_hermit": {"hermit_read": "/d.nt"}}, "/o.ttl") != "/d.nt" or \
+            minimise_source({}, "/o.ttl") != "/o.ttl":
+        failures.append("minimise_source: a case is not minimised over the document HermiT read")
     return failures
 
 
@@ -2209,6 +2292,10 @@ def write_report(args, meta, controls, corpora, repros):
             "flagged_differences_by_kind": dict(how),
             "cases_with_a_flagged_wrong_answer": flagged_wrong_cases,
             "questions_compared": sum(r.get("questions") or 0 for r in rows),
+            "hermit_given_inferred_declarations": sum(
+                1 for r in rows if (r.get("declared_for_hermit") or {}).get("hermit_read")),
+            "inferred_declarations_not_given": sum(
+                1 for r in rows if "conversion_failed" in (r.get("declared_for_hermit") or {})),
             "timing": timing(rows),
             "constructs": construct_table(rows),
         }
@@ -2253,6 +2340,16 @@ def markdown(rep):
                 c, ", ".join("{} {}".format(k, v) for k, v in sorted(s["flagged_differences_by_kind"].items())),
                 s["cases_with_a_flagged_wrong_answer"]))
     L.append("")
+    given = [(c, s["hermit_given_inferred_declarations"], s["inferred_declarations_not_given"])
+             for c, s in rep["summary"].items()
+             if s.get("hermit_given_inferred_declarations") or s.get("inferred_declarations_not_given")]
+    if given:
+        L.append("Cases outside OWL 2 DL for a missing declaration, where the engine answered with declarations "
+                 "it inferred from use and HermiT was given the same document with those declarations:\n")
+        for c, n, failed in given:
+            L.append("- {}: {} case(s){}".format(c, n, "; the conversion failed on {}, so HermiT read the bare "
+                                                    "file".format(failed) if failed else ""))
+        L.append("")
     L.append("## Every case with a blocking wrong answer\n")
     for c, rows in rep["cases"].items():
         bad = [r for r in rows if r["verdict"] in BLOCKING]
