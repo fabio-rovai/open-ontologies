@@ -17,8 +17,10 @@
 //! Where this engine reads a construct approximately or not at all, the test
 //! asserts that the run reports it and claims no answer HermiT contradicts.
 
+use open_ontologies::dl_refute::RefuteOutcome;
 use open_ontologies::graph::GraphStore;
 use open_ontologies::reason::Reasoner;
+use open_ontologies::tableaux::{DlReasoner, ModelOutcome};
 use std::collections::BTreeSet;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -1961,5 +1963,660 @@ fn two_forms_of_one_value_do_not_count_twice() {
         "#,
         &[("b", "C")],
         &[("a", "C")],
+    );
+}
+
+// ── 10. Outside the datatype map, and readings that differ ───────────────
+
+/// HermiT: consistent. `xsd:date` is not in the OWL 2 datatype map, so the run
+/// reports it and withholds `consistent`.
+#[test]
+fn a_date_is_outside_the_map() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "2020-01-01"^^xsd:date ; :p "2020-01-02"^^xsd:date .
+        "#,
+        "datatype outside the OWL 2 datatype map",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_date_restriction_is_outside_the_map() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:date ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:integer ] .
+        "#,
+        "datatype outside the OWL 2 datatype map",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT refuses the file (`MalformedLiteralException`). OWL 2 DL bars the
+/// literal (Structural Specification, Section 5.7); under the RDF-Based
+/// Semantics it denotes no data value (Section 4.2) and a data property
+/// relates individuals to data values only (Table 5.1), so the ontology is
+/// inconsistent.
+#[test]
+fn an_ill_typed_literal_is_reported() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :a a owl:NamedIndividual ; :p "abc"^^xsd:integer .
+        "#,
+        "literal outside the lexical space of its datatype",
+        Hermit::Refused("MalformedLiteralException"),
+    );
+    assert_eq!(v["consistent"], false, "{v}");
+}
+
+/// HermiT refuses the file (`MalformedLiteralException`). Under the RDF-Based
+/// Semantics `{"abc"^^xsd:integer}` holds no data value, so `A` is
+/// unsatisfiable.
+#[test]
+fn an_ill_typed_literal_in_an_enumeration_holds_no_value() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "abc"^^xsd:integer ) ] ] .
+        "#,
+        "literal outside the lexical space of its datatype",
+        Hermit::Refused("MalformedLiteralException"),
+    );
+    assert!(unsat(&v).is_superset(&set(&["A"])), "{v}");
+}
+
+/// HermiT: refuses the file (MalformedLiteralException). The data of
+/// `tests/w3c-shacl/core/property/datatype-ill-formed-data.ttl`, where `p` is
+/// a data property by its use. HermiT, given that declaration as the
+/// differential gives it, refuses the file (`MalformedLiteralException`):
+/// `300` and `c` are no `xsd:byte`.
+#[test]
+fn the_ill_formed_values_of_the_shacl_datatype_test_are_inconsistent() {
+    let v = flagged(
+        r#"
+        :i :p "300"^^xsd:byte , "55"^^xsd:integer , "c"^^xsd:byte .
+        "#,
+        "literal outside the lexical space of its datatype",
+        Hermit::Refused("MalformedLiteralException"),
+    );
+    assert_eq!(v["consistent"], false, "{v}");
+}
+
+/// HermiT refuses the file (`UnsupportedFacetException`).
+#[test]
+fn a_facet_value_outside_the_facet_space_is_reported() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive "1.5"^^xsd:double ] ) ] ] .
+        "#,
+        "facet value outside the facet space",
+        Hermit::Refused("UnsupportedFacetException"),
+    );
+}
+
+/// HermiT: `A` unsatisfiable. An undeclared datatype is outside OWL 2 DL; read
+/// as an unknown set, it and its complement still clash on one value.
+#[test]
+fn an_undefined_datatype_and_its_complement_clash() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :dt ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf :dt ] ] .
+        "#,
+        "datatype outside the OWL 2 datatype map",
+        Hermit::Consistent(&["A"]),
+    );
+    assert_eq!(unsat(&v), set(&["A"]), "{v}");
+}
+
+/// HermiT: `A` satisfiable. By the specification no value is `>= NaN`; HermiT
+/// ignores the bound.
+#[test]
+fn a_nan_facet_is_read_both_ways() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "1.0"^^xsd:double ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:double ; owl:withRestrictions ( [ xsd:minInclusive "NaN"^^xsd:double ] ) ] ] .
+        "#,
+        "facet value NaN",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable. HermiT counts UTF-16 code units, so it gives the
+/// character length two.
+#[test]
+fn a_character_outside_the_basic_plane_has_length_one_by_the_specification() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "😀" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:length 1 ] ) ] ] .
+        "#,
+        "length of a string with a character outside the Basic Multilingual Plane",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: `A` satisfiable.
+#[test]
+fn a_character_outside_the_basic_plane_has_length_two_for_hermit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "😀" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:length 2 ] ) ] ] .
+        "#,
+        "length of a string with a character outside the Basic Multilingual Plane",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: inconsistent. By XML Schema 1.1, `24:00:00` is `00:00:00` of the
+/// next day, one value.
+#[test]
+fn hour_twenty_four_is_read_both_ways() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "2000-01-01T24:00:00Z"^^xsd:dateTime ; :p "2000-01-02T00:00:00Z"^^xsd:dateTime .
+        "#,
+        "hour 24 in an xsd:dateTime literal",
+        Hermit::Inconsistent,
+    );
+}
+
+/// HermiT: consistent. By the specification the two value spaces are disjoint,
+/// so the two values differ.
+#[test]
+fn hex_and_base64_of_the_same_octets_are_read_both_ways() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "0203"^^xsd:hexBinary ; :p "AgM="^^xsd:base64Binary .
+        "#,
+        "xsd:hexBinary and xsd:base64Binary values with the same octets",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` satisfiable. `rdf:langString` is not in the OWL 2 datatype map.
+#[test]
+fn a_lang_string_is_outside_the_map() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom rdf:langString ] .
+        "#,
+        "datatype outside the OWL 2 datatype map",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: no answer. The oracle's class path lacks the canonicaliser HermiT
+/// loads for `rdf:XMLLiteral`.
+#[test]
+fn an_xml_literal_is_reported() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :a a owl:NamedIndividual ; :p "<b>x</b>"^^rdf:XMLLiteral .
+        "#,
+        "rdf:XMLLiteral value",
+        Hermit::Refused("NoClassDefFoundError"),
+    );
+}
+
+/// HermiT: `A` unsatisfiable. Stage D1 reads `xsd:pattern` as no constraint
+/// and says so.
+#[test]
+fn a_pattern_is_read_approximately_until_d2() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "3"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "a|b" ] ) ] ] .
+        "#,
+        "xsd:pattern facet",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `xsd:token` has no double spaces; D1 reads it as
+/// `xsd:string`.
+#[test]
+fn a_pattern_defined_string_type_is_read_approximately_until_d2() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a  b" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:token ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT refuses the file (`MalformedLiteralException`): `a b` is no
+/// `xsd:NCName`. Stage D1 does not check the type's pattern, so it reads the
+/// literal as some string and says so.
+#[test]
+fn a_literal_of_a_pattern_defined_type_is_read_approximately_until_d2() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :a a owl:NamedIndividual ; :p "a b"^^xsd:NCName .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Refused("MalformedLiteralException"),
+    );
+}
+
+/// HermiT: inconsistent, since it keeps the spaces of `" en "`. By the
+/// specification `xsd:language` collapses them, so the two values are one `en`
+/// and the ontology is consistent. Stage D1 claims neither.
+#[test]
+fn a_padded_literal_of_a_pattern_defined_type_is_read_approximately_until_d2() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p " en "^^xsd:language ; :p "en" .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Inconsistent,
+    );
+}
+
+/// HermiT: consistent. `a b` is no `xsd:NCName`, so it lies in the complement
+/// of `xsd:NCName[maxLength 5]`. Stage D1 reads the restricted type as some
+/// string of at most five characters, which `lo` cannot claim.
+#[test]
+fn a_faceted_type_defined_by_a_pattern_is_read_approximately_until_d2() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a b" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:onDatatype xsd:NCName ; owl:withRestrictions ( [ xsd:maxLength 5 ] ) ] ] ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable. D1 reads `rdf:langRange` as any language tag.
+#[test]
+fn a_language_range_is_read_approximately_until_d2() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en" ] ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x"@de ) ] ] .
+        "#,
+        "rdf:langRange facet",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: consistent. By the specification `+0` and `-0` are two values of
+/// `xsd:double`; HermiT reads two such constants as one (it keeps them apart
+/// for `xsd:float`).
+#[test]
+fn double_zeros_are_read_both_ways() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "0.0"^^xsd:double ; :p "-0.0"^^xsd:double .
+        "#,
+        "xsd:double constants +0 and -0",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` satisfiable. HermiT identifies the two constants by their
+/// octets.
+#[test]
+fn hex_and_base64_constants_with_the_same_octets_meet() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "0203"^^xsd:hexBinary ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "AgM="^^xsd:base64Binary ) ] ] .
+        "#,
+        "xsd:hexBinary and xsd:base64Binary values with the same octets",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: consistent. By the specification `"01"` and `1` are one value, so
+/// the ontology is inconsistent; HermiT compares the target of a negative data
+/// assertion with a constant by its spelling.
+#[test]
+fn a_negative_data_assertion_against_another_spelling_is_read_both_ways() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :a a owl:NamedIndividual ; :p "01"^^xsd:integer .
+        [] a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ; owl:assertionProperty :p ; owl:targetValue 1 .
+        "#,
+        "negative data assertion on a value spelled two ways",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: inconsistent. HermiT, given the declaration
+/// `p a owl:DatatypeProperty` the engine infers from the data restriction, as
+/// the differential gives it: inconsistent. Without it the OWL API reads
+/// `a p 1` as an annotation.
+#[test]
+fn an_assertion_on_a_property_typed_by_use_is_a_data_assertion() {
+    inconsistent(
+        r#"
+        :a a owl:NamedIndividual , [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:string ] ; :p 1 .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. HermiT, given the declaration
+/// `p a owl:DatatypeProperty` the engine infers from the literal values, as
+/// the differential gives it: inconsistent.
+#[test]
+fn two_values_of_a_functional_property_typed_by_use_are_two() {
+    inconsistent(
+        r#"
+        :p a owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p 1 ; :p 2 .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. A datatype range is what the OWL API reads a data
+/// property from.
+#[test]
+fn a_datatype_range_makes_an_undeclared_property_a_data_property() {
+    inconsistent(
+        r#"
+        :p rdfs:range xsd:string .
+        :a a owl:NamedIndividual ; :p 1 .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. `p` has a datatype range, so `1` and `2` are its
+/// values.
+#[test]
+fn a_datatype_range_makes_two_values_of_a_functional_property_clash() {
+    inconsistent(
+        r#"
+        :p a owl:FunctionalProperty ; rdfs:range xsd:integer .
+        :a a owl:NamedIndividual ; :p 1 ; :p 2 .
+        "#,
+    );
+}
+
+/// HermiT: consistent. A literal is no value of an object property; the run
+/// leaves the assertion out and says so.
+#[test]
+fn a_literal_value_of_an_object_property_is_reported() {
+    flagged(
+        r#"
+        :p a owl:ObjectProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p 1 ; :p 2 .
+        "#,
+        "literal value of an object property",
+        Hermit::Consistent(&[]),
+    );
+}
+
+// ── 12. Reporting and certificates ───────────────────────────────────────
+
+/// The six data constructs the tableau used to list, in one ontology: a
+/// data restriction, a value against a data range, a data `owl:hasValue`,
+/// an `owl:oneOf` over literals, disjoint data properties and a negative
+/// data assertion.
+const ALL_SIX: &str = r#"
+:p a owl:DatatypeProperty ; rdfs:range xsd:decimal ; owl:propertyDisjointWith :q .
+:q a owl:DatatypeProperty .
+:A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] ,
+    [ a owl:Restriction ; owl:onProperty :q ; owl:hasValue "x" ] ,
+    [ a owl:Restriction ; owl:onProperty :q ; owl:allValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x" "y" ) ] ] .
+:a a owl:NamedIndividual ; :p 5 .
+[] a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ; owl:assertionProperty :p ; owl:targetValue 6 .
+"#;
+
+/// HermiT: consistent, `A` satisfiable. The tableau reads all six by
+/// value, so it lists none of them and calls the run complete.
+#[test]
+fn the_tableau_lists_none_of_the_six_data_constructs() {
+    classes(ALL_SIX, &[]);
+}
+
+/// The EL classifier reads a data restriction as a name and drops a
+/// datatype range, so for it both stay listed.
+#[test]
+fn the_el_classifier_still_lists_its_two_data_entries() {
+    let listed: Vec<String> = DlReasoner::unmodelled_constructs(&store(ALL_SIX))
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect();
+    assert!(
+        listed.contains(&"datatype restriction".to_string()),
+        "{listed:?}"
+    );
+    assert!(
+        listed.contains(&"data value tested against a data range".to_string()),
+        "{listed:?}"
+    );
+}
+
+/// HermiT: consistent, `A` satisfiable (the OWL API reads the restriction
+/// as an error class). A data restriction on two properties needs a data
+/// range of arity two, which the map has none of, so it is a set this
+/// engine does not know, and it is reported.
+#[test]
+fn a_data_restriction_on_several_properties_is_reported() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty . :q a owl:DatatypeProperty .
+        :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperties ( :p :q ) ; owl:allValuesFrom xsd:integer ] .
+        "#,
+        "data restriction on several properties",
+        Hermit::Consistent(&[]),
+    );
+}
+
+fn files_in(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir).map(|d| d.count()).unwrap_or(0)
+}
+
+/// `lean/Dl` has no data values, so a model of an axiom with a data range
+/// would be checked against a weaker axiom set. HermiT: consistent, `A`
+/// satisfiable.
+#[test]
+fn no_model_certificate_is_written_for_a_data_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let reasoner = DlReasoner::from_graph(&store(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] .
+        "#,
+    ))
+    .unwrap();
+    match reasoner.certify_tbox_consistent(dir.path()).unwrap() {
+        ModelOutcome::Refused(why) => assert!(why.contains("data range"), "{why}"),
+        other => panic!("expected a refusal, got {}", other.describe()),
+    }
+    assert_eq!(files_in(dir.path()), 0);
+}
+
+/// A refutation of a subset of the axioms refutes the whole set, so the
+/// axiom with a data range is left out and the rest still certify. HermiT:
+/// `A` unsatisfiable.
+#[test]
+fn a_refutation_leaves_out_the_data_axiom() {
+    let dir = tempfile::tempdir().unwrap();
+    let reasoner = DlReasoner::from_graph(&store(
+        r#"
+        :p a owl:DatatypeProperty . :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf :B , [ owl:complementOf :B ] .
+        :C a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] .
+        "#,
+    ))
+    .unwrap();
+    let outcome = reasoner
+        .certify_class_unsatisfiable("<http://example.org/A>", dir.path())
+        .unwrap();
+    assert!(outcome.is_certified(), "{}", outcome.describe());
+    let axioms = std::fs::read_to_string(dir.path().join("axioms.tsv")).unwrap();
+    assert!(!axioms.contains("example.org/C"), "{axioms}");
+}
+
+/// When the refutation needs the data axioms there is none, and the reason
+/// says what was left out. HermiT: `A` unsatisfiable, since no value is an
+/// integer and a string.
+#[test]
+fn a_refutation_that_needs_the_data_axioms_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let reasoner = DlReasoner::from_graph(&store(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] ,
+            [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:string ] .
+        "#,
+    ))
+    .unwrap();
+    match reasoner
+        .certify_class_unsatisfiable("<http://example.org/A>", dir.path())
+        .unwrap()
+    {
+        RefuteOutcome::NotFound(why) => {
+            assert!(why.contains("data property or a data range"), "{why}")
+        }
+        other => panic!("expected no refutation, got {}", other.describe()),
+    }
+}
+
+// ── 13. Complements as labels, and untyped subjects of values ────────────
+
+/// HermiT: inconsistent. A complement in a range is the negated label of
+/// its operand, so `5` is no value of it.
+#[test]
+fn a_complement_range_excludes_a_value_of_its_operand() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty ; rdfs:range [ a rdfs:Datatype ; owl:datatypeComplementOf xsd:integer ] .
+        :a a owl:NamedIndividual ; :p 5 .
+        "#,
+    );
+}
+
+/// HermiT: consistent. Control: a string is outside `xsd:integer`.
+#[test]
+fn a_complement_range_admits_a_value_outside_its_operand() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty ; rdfs:range [ a rdfs:Datatype ; owl:datatypeComplementOf xsd:integer ] .
+        :a a owl:NamedIndividual ; :p "x" .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: inconsistent. Nothing is outside `rdfs:Literal`, so a range of its
+/// complement admits no value.
+#[test]
+fn the_complement_of_literal_admits_no_value() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty ; rdfs:range [ a rdfs:Datatype ; owl:datatypeComplementOf rdfs:Literal ] .
+        :a a owl:NamedIndividual ; :p "x" .
+        "#,
+    );
+}
+
+/// HermiT: `A` unsatisfiable. A filler and the complement of the same range
+/// on one value clash.
+#[test]
+fn a_filler_and_its_complement_clash() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] ,
+            [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf xsd:integer ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: inconsistent. `i` has no type, and its two values on a functional
+/// data property still make it an individual with two values.
+#[test]
+fn an_untyped_subject_of_two_values_is_an_individual() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :i :p 1 , 2 .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. The range reaches the value of an untyped subject.
+#[test]
+fn an_untyped_subject_of_a_value_meets_the_range() {
+    inconsistent(
+        r#"
+        :p a owl:DatatypeProperty ; rdfs:range xsd:integer .
+        :i :p "abc" .
+        "#,
+    );
+}
+
+/// HermiT: consistent. Control: `1` and `"01"^^xsd:integer` are one value.
+#[test]
+fn an_untyped_subject_of_one_value_spelled_twice_is_consistent() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :i :p 1 , "01"^^xsd:integer .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT refuses the file (`IllegalArgumentException`, a non-simple role
+/// in a cardinality restriction). That violation keeps the run from reading
+/// `p` with an inferred declaration, so `p` is a data property only by its
+/// restriction, and its value is left out and reported.
+#[test]
+fn a_value_on_a_property_declared_only_by_use_is_reported() {
+    flagged(
+        r#"
+        :r a owl:ObjectProperty , owl:TransitiveProperty .
+        :B a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+        :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] .
+        :a a owl:NamedIndividual ; :p "x" .
+        "#,
+        "data property assertion on a property declared only by use",
+        Hermit::Refused("IllegalArgumentException"),
     );
 }

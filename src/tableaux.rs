@@ -1426,8 +1426,11 @@ impl OwlParser {
             // `DataPropertyRange(p D)`: the range goes on the value's node,
             // where `add_role_edge` puts every range.
             if !is_domain && cls_str != OWL_THING && (self.data_roles.contains(&role) || self.is_data_range(&cls_str)) {
-                if let RawConcept::Data(id) = self.data_filler(&cls_str) {
-                    role_ranges.push((role, Concept::DataRange(DRange { id, neg: false })));
+                // `rdfs:Literal` constrains nothing; a complement is a
+                // negated label (`data_filler`).
+                match self.data_filler(&cls_str).to_nnf() {
+                    Concept::Top => {}
+                    range => role_ranges.push((role, range)),
                 }
                 continue;
             }
@@ -1525,8 +1528,9 @@ impl OwlParser {
         //     `:p a owl:ObjectProperty` can never double as an instance.
         //   - At least one predicate that is a DECLARED object property. That is
         //     the only reason this individual is wanted: it is the thing that
-        //     produces an edge. A subject carrying nothing but `rdfs:label` or a
-        //     `rdfs:subClassOf` is schema and stays out.
+        //     produces an edge. A literal on a typed data property is one too,
+        //     since it produces a data node. A subject carrying nothing but
+        //     `rdfs:label` or a `rdfs:subClassOf` is schema and stays out.
         // `object_properties` is complete by this point: it is filled from the
         // explicit typing, from the characteristic types, from both sides of
         // every `owl:inverseOf` pair and from every role a disjointness names,
@@ -1548,12 +1552,14 @@ impl OwlParser {
                 continue;
             }
             // An assertion on an empty property is one too, declared or not:
-            // it is what makes the ontology inconsistent.
-            let asserts_a_role = pairs.iter().any(|(p, _)| {
+            // it is what makes the ontology inconsistent. So is a literal on
+            // a typed data property, whose value is a node under its subject.
+            let asserts_a_role = pairs.iter().any(|(p, o)| {
                 p != RDF_TYPE
                     && (object_properties.contains(&self.interner.intern(p))
                         || p == OWL_BOTTOM_OBJECT
-                        || p == OWL_BOTTOM_DATA)
+                        || p == OWL_BOTTOM_DATA
+                        || (o.starts_with('"') && self.typed_data.contains(&self.interner.intern(p))))
             });
             if asserts_a_role {
                 untyped_role_subjects.push(subject.clone());
@@ -2156,6 +2162,15 @@ impl OwlParser {
     fn data_filler(&mut self, node: &str) -> RawConcept {
         if node == RDFS_LITERAL {
             return RawConcept::Top;
+        }
+        // A complement is its operand's label negated, so a range and its
+        // complement on one data node clash in `clash_dep` whatever the
+        // range's reading, an unknown one included: nothing is in a set and
+        // in its complement (design, "Data nodes").
+        if node.starts_with("_:")
+            && let Some(inner) = self.index.object(node, OWL_DATATYPE_COMPLEMENT_OF)
+        {
+            return RawConcept::Not(Box::new(self.data_filler(&inner)));
         }
         let (text, range) = self.data_range(node);
         let id = self.interner.intern(&format!("{{data:{text}}}"));
