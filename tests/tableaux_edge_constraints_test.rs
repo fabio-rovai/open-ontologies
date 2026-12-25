@@ -283,6 +283,14 @@ fn the_el_classifier_reads_a_self_restriction_as_a_name() {
         "EL does not model a self restriction: {:?}",
         r.incompleteness
     );
+    // The parser reads it now; what does not model it is this classifier.
+    assert!(
+        r.incompleteness
+            .iter()
+            .any(|l| l.starts_with("owl:hasSelf") && l.ends_with("not modelled by the EL classifier")),
+        "{:?}",
+        r.incompleteness
+    );
 }
 
 // ── 2. Reflexive and irreflexive properties ───────────────────────────

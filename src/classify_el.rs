@@ -693,7 +693,7 @@ pub fn classify(graph: &Arc<GraphStore>) -> anyhow::Result<ClassificationReport>
         ));
     }
     for (construct, n) in DlReasoner::unmodelled_constructs(graph) {
-        incompleteness.push(format!("{construct} ({n} occurrence(s)): not read by the parser"));
+        incompleteness.push(format!("{construct} ({n} occurrence(s)): not modelled by the EL classifier"));
     }
     if !consistent {
         incompleteness.push(
