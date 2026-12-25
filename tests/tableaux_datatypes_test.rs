@@ -2785,3 +2785,178 @@ fn merges_under_a_bounded_data_property_finish() {
         &[("C1", "C0"), ("C2", "C0")],
     );
 }
+
+// ── 16. Readings the mutation check found unpinned ───────────────────────
+//
+// Written for the mutations of Task 9, Step 6, that no test caught: the
+// sure reading of a range in realization, the complement of the anyURI and
+// XMLLiteral parts, and each departure from HermiT read as if `lo` were
+// `up` (a merge that leaves an inequality behind is pinned in
+// `value_relation_tests`). The first test is for a data node blocked as an
+// abstract one, which changes the search but no answer: a value is blocked
+// only by one with its labels, so it clashes where that one does, and the
+// checker reads every value of an unblocked node.
+
+/// HermiT: `A` unsatisfiable, `B` satisfiable. The two values of `A` start
+/// with equal labels, and the bound counts both.
+#[test]
+fn a_qualified_bound_counts_two_values_with_equal_labels() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:integer ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:decimal ] .
+        :B a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:integer ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:maxQualifiedCardinality "1"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 5 ] ) ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `b` is a `D` and `a` is not. `"x y"` is no `xsd:Name` in either
+/// reading of the type, so realization, which reads it approximately, does
+/// not make `a` a `D`.
+#[test]
+fn a_string_outside_an_approximate_range_realizes_nothing() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :D a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:Name ] .
+        :a a owl:NamedIndividual ; :p "x y" .
+        :b a owl:NamedIndividual ; :p "xy" .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&[]),
+    );
+    assert!(!inferred(&v, "a").contains("D"), "{v}");
+}
+
+/// HermiT: `A` and `B` satisfiable, `C` and `D` unsatisfiable. No URI and
+/// no XML literal is a string, so each lies in the complement of
+/// `xsd:string`, and none in the complement of its own type.
+#[test]
+fn a_uri_or_an_xml_literal_is_outside_the_strings() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:anyURI ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf xsd:string ] ] .
+        :B a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom rdf:XMLLiteral ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf xsd:string ] ] .
+        :C a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:anyURI ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf xsd:anyURI ] ] .
+        :D a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom rdf:XMLLiteral ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf rdf:XMLLiteral ] ] .
+        "#,
+        &["C", "D"],
+    );
+}
+
+/// HermiT throws on an `rdf:XMLLiteral` constant (`NoClassDefFoundError`, for
+/// its canonicaliser). By the specification `A` is satisfiable: other XML
+/// literals than the one excluded exist.
+#[test]
+fn an_xml_literal_other_than_one_constant_exists() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom rdf:XMLLiteral ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:oneOf ( "<b>x</b>"^^rdf:XMLLiteral ) ] ] ] .
+        "#,
+        "rdf:XMLLiteral value",
+        Hermit::Refused("NoClassDefFoundError"),
+    );
+    assert!(!unsat(&v).contains("A"), "{v}");
+}
+
+/// HermiT: `A` satisfiable, and `a` is not a `D`. By the specification `a`
+/// is a `D`, since `24:00:00` is the next day's midnight; HermiT reads the
+/// constant as another value, so neither answer is given.
+#[test]
+fn hour_twenty_four_neither_excludes_nor_realizes() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:dateTime ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:oneOf ( "2000-01-01T24:00:00Z"^^xsd:dateTime ) ] ] ] .
+        "#,
+        "hour 24 in an xsd:dateTime literal",
+        Hermit::Consistent(&[]),
+    );
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :D a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue "2000-01-01T24:00:00Z"^^xsd:dateTime ] .
+        :a a owl:NamedIndividual ; :p "2000-01-02T00:00:00Z"^^xsd:dateTime .
+        "#,
+        "hour 24 in an xsd:dateTime literal",
+        Hermit::Consistent(&[]),
+    );
+    assert!(!inferred(&v, "a").contains("D"), "{v}");
+}
+
+/// HermiT: `A` satisfiable. Excluding one string, whatever its length, leaves
+/// others.
+#[test]
+fn a_string_other_than_one_outside_the_plane_exists() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:string ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:oneOf ( "\U0001F600" ) ] ] ] .
+        :B a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:length 1 ] ) ] ] .
+        "#,
+        "length of a string with a character outside the Basic Multilingual Plane",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` satisfiable, with and without a hexBinary constant of the same
+/// octets. The range holds the empty hexBinary and the empty base64Binary;
+/// the specification excludes the second and HermiT the first.
+#[test]
+fn an_empty_binary_other_than_the_base64_constant_exists() {
+    let body = r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:unionOf (
+                    [ a rdfs:Datatype ; owl:onDatatype xsd:hexBinary ; owl:withRestrictions ( [ xsd:maxLength 0 ] ) ]
+                    [ a rdfs:Datatype ; owl:onDatatype xsd:base64Binary ; owl:withRestrictions ( [ xsd:maxLength 0 ] ) ] ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:oneOf ( ""^^xsd:base64Binary ) ] ] ] .
+        "#;
+    flagged(body, "xsd:base64Binary constant", Hermit::Consistent(&[]));
+    flagged(
+        &format!(
+            "{body}\n        :B a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue \"\"^^xsd:hexBinary ] ."
+        ),
+        "xsd:hexBinary and xsd:base64Binary values with the same octets",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` satisfiable. Between `-0` and `+0` inclusive both zeros lie,
+/// and excluding the constant `+0` leaves `-0`.
+#[test]
+fn a_zero_other_than_the_positive_zero_constant_exists() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:double ; owl:withRestrictions ( [ xsd:minInclusive "-0.0"^^xsd:double ] [ xsd:maxInclusive "0.0"^^xsd:double ] ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:oneOf ( "0.0"^^xsd:double ) ] ] ] .
+        :B a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue "-0.0"^^xsd:double ] .
+        "#,
+        "xsd:double constants +0 and -0",
+        Hermit::Consistent(&[]),
+    );
+}

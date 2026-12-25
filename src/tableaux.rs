@@ -10963,6 +10963,37 @@ mod value_relation_tests {
         assert_eq!(k.t.clash(), None);
     }
 
+    /// The same ontology. A recorded inequality follows a data node merged
+    /// into another, under the merge's choice points as well: the survivor
+    /// must differ from `b` as the merged node did.
+    #[test]
+    fn an_inequality_follows_a_merged_value() {
+        let mut k = planted(r#"
+            :p a owl:DatatypeProperty , owl:FunctionalProperty .
+            :C a owl:Class ; owl:hasKey ( :p ) .
+            :a a owl:NamedIndividual , :C , [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:boolean ] .
+            :b a owl:NamedIndividual , :C , [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:boolean ] .
+            :a owl:differentFrom :b .
+        "#);
+        let (a, b) = (k.value("a", &[]), k.value("b", &[]));
+        k.t.add_value_inequality(a, b, dep(&[1]));
+        let x = k.t.nodes[&a].parent.expect("a value has a parent");
+        let range = k.t.nodes[&a]
+            .labels
+            .iter()
+            .filter(|c| matches!(c, Concept::DataRange(_)))
+            .min()
+            .cloned()
+            .expect("a value has its range");
+        let a2 = k.t.create_neighbour(x, k.p, range, false);
+        assert_eq!(k.t.value_relation(a2, b), ValueRelation::Open);
+        k.t.ctx = dep(&[5]);
+        k.t.merge_nodes(a2, a);
+        k.t.ctx = Dep::new();
+        assert_eq!(k.t.value_relation(a2, b), ValueRelation::Different(dep(&[1, 5])));
+        assert_eq!(k.t.clash(), None);
+    }
+
     /// HermiT, with the key: inconsistent. The range `[1, 1]` fixes `b`'s value to
     /// `a`'s.
     #[test]
