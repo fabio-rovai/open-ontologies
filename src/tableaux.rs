@@ -7185,7 +7185,8 @@ impl DlReasoner {
             by_subject.entry(a).or_default().push((r, b));
         }
 
-        // Every individual, not only the ones carrying a NAMED rdf:type.
+        // Every individual, not only the ones carrying a NAMED rdf:type, and
+        // every subject of a data value.
         //
         // This used to iterate `individual_types`, which is keyed by exactly
         // those. An individual with no rdf:type at all — named only by its own
@@ -7211,6 +7212,10 @@ impl DlReasoner {
         for &(a, _, b) in &self.role_assertions {
             individuals.push(a);
             individuals.push(b);
+        }
+        // The subject of a data value is a node of the ABox check too.
+        for &(a, _, _) in &self.data_values {
+            individuals.push(a);
         }
         individuals.sort_unstable();
         individuals.dedup();
@@ -7306,6 +7311,19 @@ impl DlReasoner {
             Concept::And(parts) => parts
                 .iter()
                 .all(|p| self.satisfies(ind, types, asserted, p, by_subject)),
+            // A data restriction holds when asserted values surely meet it
+            // (design, "The EL classifier and realization"). `MinCard` counts
+            // distinct values, so two spellings of one value count once.
+            Concept::Exists(role, filler) if self.tbox.data_roles.contains(role) => {
+                self.sure_values(ind, *role).iter().any(|v| self.surely_in(filler, v))
+            }
+            Concept::MinCard(role, n, filler) if self.tbox.data_roles.contains(role) => {
+                let mut vs: Vec<datatypes::Value> =
+                    self.sure_values(ind, *role).into_iter().filter(|v| self.surely_in(filler, v)).collect();
+                vs.sort_unstable();
+                vs.dedup();
+                vs.len() >= *n as usize
+            }
             Concept::Exists(role, filler) => {
                 let Concept::Atom(target) = **filler else {
                     return false;
@@ -7327,12 +7345,8 @@ impl DlReasoner {
                         // class and an individual share an IRI: with `:a :r :X`,
                         // the class `X` matched the individual `X`, and `a` was
                         // inferred into `∃r.X` though nothing puts the
-                        // individual `X` in the class `X`. A literal object is:
-                        // a data `owl:hasValue` reads its filler as an atom
-                        // spelled as the value, a data assertion's object is
-                        // that same string, and a literal is never a class.
-                        (o == target && self.interner.resolve(o).starts_with('"'))
-                            || self.nominal_individual.get(&target) == Some(&o)
+                        // individual `X` in the class `X`.
+                        self.nominal_individual.get(&target) == Some(&o)
                             || self
                                 .individual_types
                                 .get(&o)
@@ -7368,6 +7382,36 @@ impl DlReasoner {
                 .super_to_sub
                 .get(&required)
                 .is_some_and(|subs| subs.contains(&asserted))
+    }
+
+    /// The values asserted for `ind` on data role `role` or a sub-property
+    /// of it, each read from the range `{v}` of its constant when that range
+    /// holds exactly one value. An ill-typed constant, or one read by
+    /// `Approx`, gives none, so it never realizes a type.
+    fn sure_values(&self, ind: u32, role: u32) -> Vec<datatypes::Value> {
+        self.data_values
+            .iter()
+            .filter(|&&(a, p, _)| a == ind && self.role_matches(p, role))
+            .filter_map(|&(_, _, range)| {
+                let (up, _) = self.tbox.data_sets.get(&range)?;
+                (up.count() == 1).then(|| up.values(1).remove(0))
+            })
+            .collect()
+    }
+
+    /// Whether value `v` surely meets `filler`: it is in `lo` of a positive
+    /// range, outside `up` of a negative one, and anything meets `⊤`. A range
+    /// read approximately realizes only what both of its readings support.
+    fn surely_in(&self, filler: &Concept, v: &datatypes::Value) -> bool {
+        match filler {
+            Concept::Top => true,
+            Concept::DataRange(d) => self
+                .tbox
+                .data_sets
+                .get(&d.id)
+                .is_some_and(|(up, not_lo)| if d.neg { !up.contains(v) } else { !not_lo.contains(v) }),
+            _ => false,
+        }
     }
 
     /// Build the single tableau the ABox check runs on, with one node per named

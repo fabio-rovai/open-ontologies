@@ -1846,3 +1846,120 @@ fn a_value_fixed_by_a_range_meets_another_asserted_value() {
         "#,
     );
 }
+
+// ── 9. Subsumption and realization ───────────────────────────────────────
+
+/// HermiT: `A ⊑ B`, and not `B ⊑ A`.
+#[test]
+fn at_least_ten_is_at_least_five() {
+    subsumed(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 10 ] ) ] ] .
+        :B a owl:Class ;
+            owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 5 ] ) ] ] .
+        "#,
+        &[("A", "B")],
+        &[("B", "A")],
+    );
+}
+
+/// HermiT: `A ⊑ B`, and not `B ⊑ A`.
+#[test]
+fn only_integers_is_only_decimals() {
+    subsumed(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:integer ] .
+        :B a owl:Class ;
+            owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:decimal ] .
+        "#,
+        &[("A", "B")],
+        &[("B", "A")],
+    );
+}
+
+/// HermiT: `C ⊑ D`; `D ⊑ C`. Equivalent classes, both ways.
+#[test]
+fn the_non_zero_integers_are_the_positive_and_the_negative() {
+    subsumed(
+        r#"
+        :p a owl:DatatypeProperty .
+        :C a owl:Class ;
+            owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:intersectionOf ( xsd:integer [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:oneOf ( 0 ) ] ] ) ] ] .
+        :D a owl:Class ;
+            owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:unionOf ( xsd:positiveInteger xsd:negativeInteger ) ] ] .
+        "#,
+        &[("C", "D"), ("D", "C")],
+        &[],
+    );
+}
+
+/// HermiT: `E ⊑ F`; `F ⊑ E`. Equivalent classes, both ways.
+#[test]
+fn two_booleans_are_true_and_false() {
+    subsumed(
+        r#"
+        :p a owl:DatatypeProperty .
+        :E a owl:Class ;
+            owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:boolean ] .
+        :F a owl:Class ;
+            owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue true ] [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue false ] ) ] .
+        "#,
+        &[("E", "F"), ("F", "E")],
+        &[],
+    );
+}
+
+/// HermiT: `a` is a `B`; `c` is not a `B`. `a` has `7`, so it is a `B`; `c`
+/// has `3`.
+#[test]
+fn a_value_realizes_a_range_class() {
+    typed(
+        r#"
+        :p a owl:DatatypeProperty .
+        :B a owl:Class ;
+            owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:integer ; owl:withRestrictions ( [ xsd:minInclusive 5 ] ) ] ] .
+        :a a owl:NamedIndividual ; :p 7 .
+        :c a owl:NamedIndividual ; :p 3 .
+        "#,
+        &[("a", "B")],
+        &[("c", "B")],
+    );
+}
+
+/// HermiT: `a` is a `B`; `b` is a `B`; `c` is not a `B`. `"01"` and `1.0` are
+/// both the value `1`.
+#[test]
+fn a_value_in_another_lexical_form_realizes_a_has_value_class() {
+    typed(
+        r#"
+        :p a owl:DatatypeProperty .
+        :B a owl:Class ;
+            owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue 1 ] .
+        :a a owl:NamedIndividual ; :p "01"^^xsd:integer .
+        :b a owl:NamedIndividual ; :p 1.0 .
+        :c a owl:NamedIndividual ; :p "1" .
+        "#,
+        &[("a", "B"), ("b", "B")],
+        &[("c", "B")],
+    );
+}
+
+/// HermiT: `b` is a `C`; `a` is not a `C`. `a` has one value, `b` has two.
+#[test]
+fn two_forms_of_one_value_do_not_count_twice() {
+    typed(
+        r#"
+        :p a owl:DatatypeProperty .
+        :C a owl:Class ;
+            owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onDataRange xsd:integer ] .
+        :a a owl:NamedIndividual ; :p 1 ; :p "01"^^xsd:integer .
+        :b a owl:NamedIndividual ; :p 1 ; :p 2 .
+        "#,
+        &[("b", "C")],
+        &[("a", "C")],
+    );
+}
