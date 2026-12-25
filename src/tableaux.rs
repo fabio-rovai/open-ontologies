@@ -83,6 +83,7 @@ use std::time::Instant;
 
 use rayon::prelude::*;
 
+use crate::datatypes::{self, Answer, ValueSet};
 use crate::graph::GraphStore;
 
 // ── Well-known IRIs (with <> brackets, matching Oxigraph output) ────────
@@ -520,6 +521,11 @@ impl LiteralCensus {
                 }
                 if p == OWL_TARGET_VALUE {
                     c.npa_targets.insert(o.clone());
+                }
+                // A facet value is a bound, compared by the order of its
+                // value space, never by identity, so it is no constant here.
+                if crate::datatypes::Facet::from_iri(p).is_some() {
+                    continue;
                 }
                 let Some((lex, dt, lang)) = split_literal(o) else { continue };
                 let Read::Value(_, v) = read_literal(&lex, dt.as_deref(), lang.as_deref()) else { continue };
@@ -2432,6 +2438,8 @@ struct Absorber<'a> {
     /// One fresh atom per distinct conjunction of named classes.
     and_names: HashMap<Vec<u32>, u32>,
     fresh: usize,
+    /// The data roles, which have no inverse to absorb through.
+    data_roles: HashSet<u32>,
 }
 
 impl<'a> Absorber<'a> {
@@ -2513,6 +2521,18 @@ impl<'a> Absorber<'a> {
         }
         let x = self.fresh_atom();
         self.exists_names.insert((r, f.clone()), x);
+        // A data role has no inverse to absorb through. `∃p.F ⊑ X` is
+        // `⊤ ⊑ X ⊔ ∀p.¬F`, which a node with no `p` value meets, so it is the
+        // domain `X ⊔ ∀p.¬F`, which `add_role_edge` puts on each node with a
+        // `p` edge. With `F = ⊤` it is the domain `X`, as for any role.
+        if self.data_roles.contains(&r) {
+            let d = match f {
+                Concept::Top => Concept::Atom(x),
+                other => disjunction(vec![Concept::Atom(x), Concept::ForAll(r, Box::new(other.negate()))]),
+            };
+            self.domains.push((r, d));
+            return x;
+        }
         match f {
             Concept::Top => self.domains.push((r, Concept::Atom(x))),
             Concept::Atom(c) => {
@@ -2600,6 +2620,14 @@ fn conjuncts(c: &Concept) -> Vec<Concept> {
 /// The most left-hand-side cases one conjunction may be split into by
 /// distributing its unions. Past this the axiom stays whole.
 const MAX_DISTRIBUTED_CASES: usize = 32;
+
+/// The steps the datatype checker may take on one question before it answers
+/// `Unknown`. A backtracking search over values that a clique matching did not
+/// settle is rare; this bounds the one that would not end.
+const DATA_ALLOWANCE: u64 = 100_000;
+
+/// The entries `ProcessedTBox::data_set_cache` holds before it is cleared.
+const DATA_CACHE: usize = 4096;
 
 /// Whether the conjunction `c` has a union among its conjuncts and few enough
 /// cases that distributing all of them stays small.
@@ -2839,6 +2867,25 @@ struct ProcessedTBox {
     /// `Tableau::edge_clash` looks up each stored edge's role instead of
     /// trying every pair on every edge.
     disjoint_by_role: HashMap<u32, Vec<(u32, u32)>>,
+    /// The data roles (design, "Data properties"). An edge on one leads to a
+    /// data node, which `Tableau::create_data_node` makes.
+    data_roles: HashSet<u32>,
+    /// Pairs of disjoint data properties: on one subject, every value of the
+    /// first differs from every value of the second.
+    data_disjoint: Vec<(u32, u32)>,
+    /// For each data range atom, the set a positive label names (`up`) and
+    /// the set a negative one names (the complement of `lo`), so the tableau
+    /// never reads past an approximation (design, "Rules").
+    data_sets: HashMap<u32, (ValueSet, ValueSet)>,
+    /// Whether the datatype clash can fire: a data range or a disjointness of
+    /// data properties was read. Set by `DlReasoner::from_graph`. Without
+    /// one, `clash` never calls `data_clash`.
+    data_in_play: bool,
+    /// The set each sorted list of data range labels names, shared by every
+    /// tableau of a reasoner: the set is a function of the labels, and the
+    /// clash asks for it on every turn of the fixpoint. Cleared when it
+    /// reaches `DATA_CACHE` entries.
+    data_set_cache: Arc<Mutex<HashMap<Vec<DRange>, ValueSet>>>,
     /// Whether the parser read a property chain, used or not. `emit`
     /// refuses a model certificate then.
     chains_used: bool,
@@ -2869,6 +2916,9 @@ struct RoleAxioms<'a> {
     role_ranges: &'a [(u32, Concept)],
     disjoint_roles: &'a [(u32, u32)],
     asymmetric_roles: &'a [u32],
+    /// The data roles: no inverse is minted for one, and absorption reads
+    /// `∃p.F` on the left of an axiom as a domain.
+    data_roles: &'a HashSet<u32>,
     chains: &'a [(Vec<u32>, u32)],
 }
 
@@ -2889,6 +2939,7 @@ impl ProcessedTBox {
             role_ranges,
             disjoint_roles,
             asymmetric_roles,
+            data_roles,
             chains,
         } = roles;
         // ── GCI absorption ──────────────────────────────────────────────
@@ -2959,6 +3010,7 @@ impl ProcessedTBox {
             exists_names: HashMap::new(),
             and_names: HashMap::new(),
             fresh: 0,
+            data_roles: data_roles.clone(),
         };
         for (sub, sup) in axioms {
             absorber.absorb(sub.clone(), sup.clone());
@@ -3013,7 +3065,9 @@ impl ProcessedTBox {
             roles_named.insert(*h);
         }
         for r in roles_named {
-            absorber.inverse_of(r);
+            if !data_roles.contains(&r) {
+                absorber.inverse_of(r);
+            }
         }
 
         // Inverse-functional: R inv-functional → ≤1 R⁻.⊤. Every role now has
@@ -3344,6 +3398,11 @@ impl ProcessedTBox {
             nominals: HashSet::new(),
             nominals_in_play: false,
             edge_constraints: false,
+            data_roles: data_roles.clone(),
+            data_disjoint: Vec::new(),
+            data_sets: HashMap::new(),
+            data_in_play: false,
+            data_set_cache: Arc::new(Mutex::new(HashMap::new())),
             disjoint_roles,
             disjoint_by_role,
             chains_used: !chains.is_empty(),
@@ -3446,6 +3505,10 @@ struct TNode {
     /// decided. `None` for an unblocked node AND for an indirectly blocked one,
     /// which has no blocker of its own: an ancestor is blocked.
     blocker: Option<u32>,
+    /// Whether this node is a data value (design, "Data nodes"): a leaf
+    /// under its subject with only data range labels, never blocked on its
+    /// own and never a blocker.
+    data: bool,
 }
 
 impl TNode {
@@ -3461,6 +3524,7 @@ impl TNode {
             created: Dep::new(),
             blocked: false,
             blocker: None,
+            data: false,
         }
     }
 
@@ -3490,6 +3554,19 @@ impl TNode {
         for &label in &sorted {
             if let Concept::Atom(a) = label {
                 let neg = Concept::NegAtom(*a);
+                if self.labels.contains(&neg) {
+                    return Some(self.deps_of([label, &neg]));
+                }
+            }
+        }
+        // A data range and its complement on one node. Read off the labels,
+        // so it covers a range this reading does not know: nothing is in a
+        // set and in its complement.
+        for &label in &sorted {
+            if let Concept::DataRange(d) = label
+                && !d.neg
+            {
+                let neg = Concept::DataRange(DRange { id: d.id, neg: true });
                 if self.labels.contains(&neg) {
                     return Some(self.deps_of([label, &neg]));
                 }
@@ -4123,6 +4200,10 @@ impl Tableau {
     /// successor, or with `nominal` a new nominal node, which has no parent
     /// and so is never blocked or pruned (the nodes the NN-rule makes).
     fn create_neighbour(&mut self, parent_id: u32, role: u32, filler: Concept, nominal: bool) -> u32 {
+        if self.tbox.data_roles.contains(&role) {
+            debug_assert!(!nominal, "the NN-rule never fires on a data role, which has no inverse");
+            return self.create_data_node(parent_id, role, filler);
+        }
         let succ = if nominal {
             self.fresh_node(None, None)
         } else {
@@ -4213,6 +4294,42 @@ impl Tableau {
         ));
 
         succ
+    }
+
+    /// A new data value of `parent_id` on the data role `role`, carrying
+    /// `filler` (design, "Data nodes"). It gets no GCI and no `∀u.C` of a
+    /// universal role, which are about individuals, and `add_role_edge` puts
+    /// the role's range on it and its domain on the parent. Every `∀S.D` on
+    /// the parent with `role ⊑* S` puts `D` on it, the ∀-rule for a new
+    /// successor; a data role is never transitive, so the ∀+ rule has
+    /// nothing to add.
+    fn create_data_node(&mut self, parent_id: u32, role: u32, filler: Concept) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut node = TNode::new(Some(parent_id), Some(role));
+        node.data = true;
+        node.created = self.ctx.clone();
+        self.nodes.insert(id, node);
+        self.add_role_edge(parent_id, role, id);
+        self.add_label(id, filler);
+        let edge_ctx = self.ctx.clone();
+        let mut parent_labels: Vec<Concept> = self.nodes[&parent_id].labels.iter().cloned().collect();
+        parent_labels.sort_unstable();
+        for label in &parent_labels {
+            let Concept::ForAll(r, f) = label else {
+                continue;
+            };
+            if *r != role && !self.tbox.super_to_sub.get(r).is_some_and(|subs| subs.contains(&role)) {
+                continue;
+            }
+            let mut d = edge_ctx.clone();
+            d.extend(self.label_dep(parent_id, label));
+            self.ctx = d;
+            self.add_label(id, *f.clone());
+            self.ctx = edge_ctx.clone();
+        }
+        self.trace.record(&format!("∃-rule: node {parent_id} creates data value {id} via role {role}"));
+        id
     }
 
     /// Merge two nodes (for ≤-rule / MaxCard). Combines labels, edges, redirects.
@@ -4387,7 +4504,17 @@ impl Tableau {
             }
         }
         let mut pruned: HashSet<u32> = HashSet::new();
-        let mut stack: Vec<u32> = children.get(&top).cloned().unwrap_or_default();
+        // The removed node's own data values are not deleted: `merge_nodes`
+        // moves them to the survivor with its edges, so a value asserted on an
+        // individual merged into another is kept (design, "The ≤-rule and
+        // merges"). A data value has no children, so nothing below one is.
+        let mut stack: Vec<u32> = children
+            .get(&top)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|c| !self.nodes[c].data)
+            .collect();
         while let Some(id) = stack.pop() {
             if pruned.insert(id) {
                 stack.extend(children.get(&id).into_iter().flatten().copied());
@@ -4432,7 +4559,7 @@ impl Tableau {
     /// that carries no nominal. An individual, the node under test and a node
     /// the NN-rule made have no parent; they are nominal nodes, never blocked.
     fn blockable(&self, id: u32) -> bool {
-        self.nodes.get(&id).is_some_and(|n| n.parent.is_some())
+        self.nodes.get(&id).is_some_and(|n| n.parent.is_some() && !n.data)
             && !(self.tbox.nominals_in_play && self.carries_nominal(id))
     }
 
@@ -4954,7 +5081,10 @@ impl Tableau {
                             }
                             if !self.universals.iter().any(|(c, _)| *c == label) {
                                 self.universals.push((label.clone(), dep.clone()));
-                                let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
+                                // A data value is no element of the abstract
+                                // domain, so a universal role's `∀` skips it.
+                                let mut ids: Vec<u32> =
+                                    self.nodes.iter().filter(|(_, n)| !n.data).map(|(&id, _)| id).collect();
                                 ids.sort_unstable();
                                 for id in ids {
                                     self.ctx = dep.clone();
@@ -5045,7 +5175,8 @@ impl Tableau {
                                 if tbox.universal_roles.contains(&s) {
                                     if !self.universals.iter().any(|(c, _)| *c == moved) {
                                         self.universals.push((moved.clone(), dep.clone()));
-                                        let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
+                                        let mut ids: Vec<u32> =
+                                            self.nodes.iter().filter(|(_, n)| !n.data).map(|(&id, _)| id).collect();
                                         ids.sort_unstable();
                                         for id in ids {
                                             self.ctx = dep.clone();
@@ -5566,9 +5697,189 @@ impl Tableau {
                 return Some(d.unwrap_or_else(|| self.all_open()));
             }
         }
+        if let Some(d) = self.data_clash() {
+            return Some(d);
+        }
         let (d, why) = self.edge_clash()?;
         self.trace.record(&why);
         Some(d)
+    }
+
+    /// The set of values data node `v` may hold, the intersection of what its
+    /// labels name (`up` for a positive label, the complement of `lo` for a
+    /// negative one), with the choice points of those labels. A `⊔` of two
+    /// ranges, which only the choose rule puts on a data node, names nothing
+    /// until the ⊔-rule picks a side.
+    fn value_set(&self, v: u32) -> (ValueSet, Dep) {
+        let mut ids: Vec<DRange> = self.nodes[&v]
+            .labels
+            .iter()
+            .filter_map(|l| if let Concept::DataRange(d) = l { Some(*d) } else { None })
+            .collect();
+        ids.sort_unstable();
+        let mut dep = Dep::new();
+        for d in &ids {
+            dep.extend(self.label_dep(v, &Concept::DataRange(*d)));
+        }
+        let cached = self.tbox.data_set_cache.lock().unwrap_or_else(|e| e.into_inner()).get(&ids).cloned();
+        let set = match cached {
+            Some(s) => s,
+            None => {
+                let mut s = ValueSet::literal();
+                for d in &ids {
+                    if let Some((up, not_lo)) = self.tbox.data_sets.get(&d.id) {
+                        s = s.intersect(if d.neg { not_lo } else { up });
+                    }
+                }
+                let mut cache = self.tbox.data_set_cache.lock().unwrap_or_else(|e| e.into_inner());
+                if cache.len() >= DATA_CACHE {
+                    cache.clear();
+                }
+                cache.insert(ids, s.clone());
+                s
+            }
+        };
+        (set, dep)
+    }
+
+    /// The choice points data node `v` exists under: its creation and every
+    /// edge from its parent to it.
+    fn data_node_dep(&self, v: u32) -> Dep {
+        let n = &self.nodes[&v];
+        let mut d = n.created.clone();
+        if let Some(pn) = n.parent.and_then(|p| self.nodes.get(&p)) {
+            for (&r, targets) in &pn.edges {
+                if targets.contains(&v) {
+                    d.extend(pn.edge_deps.get(&(r, v)).cloned().unwrap_or_else(|| self.all_open()));
+                }
+            }
+        }
+        d
+    }
+
+    /// The data values of node `x`, sorted.
+    fn data_values_of(&self, x: u32) -> Vec<u32> {
+        let mut out: Vec<u32> = self.nodes[&x]
+            .edges
+            .values()
+            .flatten()
+            .copied()
+            .filter(|t| self.nodes.get(t).is_some_and(|n| n.data))
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The groups of abstract nodes whose data values the checker decides
+    /// together: each node that is not blocked and has a data value.
+    fn data_groups(&self) -> Vec<Vec<u32>> {
+        let mut ids: Vec<u32> = self
+            .nodes
+            .iter()
+            .filter(|(_, n)| !n.data && !n.blocked)
+            .map(|(&id, _)| id)
+            .collect();
+        ids.sort_unstable();
+        ids.into_iter().filter(|&x| !self.data_values_of(x).is_empty()).map(|x| vec![x]).collect()
+    }
+
+    /// The pairs of `values` (as indices) that must hold different values,
+    /// with the choice points of each: two members of one inequality group,
+    /// and a value of `p` and a value of `q` under one parent for each pair
+    /// of disjoint data properties. A pair `(i, i)` is a node that must
+    /// differ from itself.
+    fn unequal_pairs(&self, parents: &[u32], values: &[u32]) -> Vec<(usize, usize, Dep)> {
+        let index: HashMap<u32, usize> = values.iter().enumerate().map(|(i, &v)| (v, i)).collect();
+        let mut out = Vec::new();
+        for i in 0..values.len() {
+            for j in i + 1..values.len() {
+                if let Some(d) = self.shared_group(values[i], values[j]) {
+                    out.push((i, j, d));
+                }
+            }
+        }
+        for &x in parents {
+            for &(p, q) in &self.tbox.data_disjoint {
+                let on = |r: u32| {
+                    let mut vs: Vec<u32> = self.successors(x, r).into_iter().filter(|v| index.contains_key(v)).collect();
+                    vs.sort_unstable();
+                    vs
+                };
+                let (ps, qs) = (on(p), on(q));
+                for &a in &ps {
+                    for &b in &qs {
+                        let mut d = self.edge_dep(x, p, a);
+                        d.extend(self.edge_dep(x, q, b));
+                        let (i, j) = (index[&a], index[&b]);
+                        out.push((i.min(j), i.max(j), d));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The datatype clash (Horrocks and Sattler, IJCAI 2001): under each
+    /// group of abstract nodes that are not blocked, one value must be
+    /// chosen for each data value from the set its labels name, different
+    /// wherever two must differ. The checker of Motik and Horrocks (ISWC
+    /// 2008) decides it. Its `Unknown`, a search that ran out of its
+    /// allowance, stops the run as a spent budget does, so it is never a
+    /// clash and never a model.
+    ///
+    /// A value whose own set is empty clashes on its labels and its
+    /// existence. Otherwise the clash depends on every label, edge and
+    /// inequality in the group: too large, never too small (see `Dep`).
+    fn data_clash(&mut self) -> Option<Dep> {
+        if !self.tbox.data_in_play {
+            return None;
+        }
+        for parents in self.data_groups() {
+            let mut values: Vec<u32> = parents.iter().flat_map(|&x| self.data_values_of(x)).collect();
+            values.sort_unstable();
+            values.dedup();
+            let mut sets = Vec::with_capacity(values.len());
+            let mut dep = Dep::new();
+            for &v in &values {
+                let (set, mut own) = self.value_set(v);
+                own.extend(self.data_node_dep(v));
+                if set.count() == 0 {
+                    self.trace.record(&format!("datatype clash: no value fits data node {v}"));
+                    return Some(own);
+                }
+                dep.extend(own);
+                sets.push(set);
+            }
+            let unequal = self.unequal_pairs(&parents, &values);
+            if let Some((i, _, d)) = unequal.iter().find(|(i, j, _)| i == j) {
+                let mut own = d.clone();
+                own.extend(self.data_node_dep(values[*i]));
+                self.trace.record(&format!("datatype clash: data node {} must differ from itself", values[*i]));
+                return Some(own);
+            }
+            if unequal.is_empty() {
+                continue;
+            }
+            let pairs: Vec<(usize, usize)> = unequal.iter().map(|&(i, j, _)| (i, j)).collect();
+            match datatypes::satisfiable(&sets, &pairs, DATA_ALLOWANCE) {
+                Answer::Sat => {}
+                Answer::Unsat => {
+                    for (_, _, d) in unequal {
+                        dep.extend(d);
+                    }
+                    self.trace.record(&format!("datatype clash: the values under nodes {parents:?} cannot differ as they must"));
+                    return Some(dep);
+                }
+                Answer::Unknown => {
+                    self.budget.exhausted = true;
+                    self.budget.stopped_by = Some("datatype checker");
+                    self.trace.record("datatype checker: its allowance ran out, so the run stops undecided");
+                    return Some(self.all_open());
+                }
+            }
+        }
+        None
     }
 
     /// Whether some stored edge says `x r y`, with the choice points that edge
@@ -5740,6 +6051,9 @@ impl Tableau {
         let mut index: HashMap<Vec<Concept>, Vec<u32>> = HashMap::new();
         for &nid in &node_ids {
             let node = &self.nodes[&nid];
+            if node.data {
+                continue;
+            }
             let Some(parent) = node.parent else {
                 // A root is never blocked and never blocks.
                 decided.insert(nid, None);
@@ -5770,6 +6084,19 @@ impl Tableau {
                     decided.insert(nid, None);
                     index.entry(sig).or_default().push(nid);
                 }
+            }
+        }
+        // A data value is blocked exactly when its parent is, and never
+        // blocks (design, "Blocking"). It is decided after every abstract
+        // node, so the order of ids does not matter: a merge can give a value
+        // a parent younger than itself.
+        for &nid in &node_ids {
+            let n = &self.nodes[&nid];
+            if n.data {
+                if n.parent.is_some_and(|p| blocked_now.contains(&p)) {
+                    blocked_now.insert(nid);
+                }
+                decided.insert(nid, None);
             }
         }
         for (nid, blocker) in decided {
@@ -5849,6 +6176,9 @@ pub struct DlReasoner {
     individual_anon_types: HashMap<u32, Vec<Concept>>,
     role_assertions: Vec<(u32, u32, u32)>,
     data_assertions: Vec<(u32, u32, u32)>,
+    /// What the parser read approximately or not at all, with counts, which
+    /// `constructs_not_modelled` reports (design, "Reporting").
+    data_notes: BTreeMap<&'static str, u64>,
     definitions: HashMap<u32, Concept>,
     /// Sub-class closure over asserted rdfs:subClassOf, used by realization.
     subclass_closure: HashMap<u32, HashSet<u32>>,
@@ -5988,11 +6318,20 @@ impl DlReasoner {
                 role_ranges: &result.role_ranges,
                 disjoint_roles: &result.disjoint_roles,
                 asymmetric_roles: &result.asymmetric_roles,
+                data_roles: &result.data_roles,
                 chains: &result.chains,
             },
             &mut result.interner,
         );
         tbox.edge_constraints = result.self_restrictions || !tbox.disjoint_roles.is_empty();
+        // The two readings of every data range, and whether the datatype
+        // clash has anything to read (design, "Rules").
+        for (&id, range) in &result.data_ranges {
+            let (up, lo) = range.read();
+            tbox.data_sets.insert(id, (up, lo.complement()));
+        }
+        tbox.data_disjoint = result.data_disjoint.clone();
+        tbox.data_in_play = !tbox.data_sets.is_empty() || !tbox.data_disjoint.is_empty();
 
         // The values of a functional data property and of its sub-properties
         // are nodes the functional bound counts: with `s q1 "a"` and `s q2
@@ -6104,6 +6443,7 @@ impl DlReasoner {
 
         let nominal_individual: HashMap<u32, u32> =
             result.nominals.iter().map(|(&i, &a)| (a, i)).collect();
+        let data_notes = std::mem::take(&mut result.data_notes);
         Ok(Self {
             nominals: result.nominals,
             nominal_individual,
@@ -6123,6 +6463,7 @@ impl DlReasoner {
             individual_anon_types: result.individual_anon_types,
             role_assertions: result.role_assertions,
             data_assertions: result.data_assertions,
+            data_notes,
             definitions: result.definitions,
             subclass_closure: closure,
             budget_ms: crate::runtime::tableaux_test_timeout_ms(),
@@ -8828,6 +9169,19 @@ impl DlReasoner {
                     .to_string(),
             ));
         }
+        // `lean/Dl` has no data values, so a model of axioms with a data
+        // range would be checked there against a weaker axiom set, and a
+        // completion graph with a data node would be read as one with an
+        // element no axiom about individuals was applied to. So none is
+        // written. A disjointness of data properties alone still certifies:
+        // a model can leave both properties empty.
+        if !self.tbox.data_sets.is_empty() || tableau.nodes.values().any(|n| n.data) {
+            return Ok(ModelOutcome::Refused(
+                "the axioms use a data range or a data value, which the lean/Dl fragment cannot \
+                 state, so no model is written for oo-dlmodel to check"
+                    .to_string(),
+            ));
+        }
         // `lean/Dl` has no property chain, so a model written for it would
         // be checked against the axioms without the chains, which a model
         // satisfies more easily than the ones the reasoner answered for. A
@@ -9128,6 +9482,9 @@ impl DlReasoner {
                 self.chains_unread,
             ));
         }
+        for (what, n) in &self.data_notes {
+            found.push((what.to_string(), *n));
+        }
         found
     }
 
@@ -9169,13 +9526,13 @@ impl DlReasoner {
     ///
     /// The tableau reads `owl:oneOf` over individuals, an object `owl:hasValue`,
     /// `owl:sameAs`, `owl:differentFrom` and `owl:AllDifferent` through
-    /// nominals, so for it they are modelled. A data value is no nominal: an
-    /// `owl:hasValue` on one and an `owl:oneOf` over them stay listed. The EL
-    /// classifier reads a nominal as an ordinary atom, so for it every one of
-    /// them is still listed. The same holds of the constructs the tableau's
-    /// edge rules read (`BY_EDGE_RULES`). A data value is no node either, so a
-    /// negative assertion with `owl:targetValue` and a disjointness between
-    /// data properties stay listed for the tableau. The same holds of
+    /// nominals, so for it they are modelled. It reads data restrictions, data
+    /// `owl:hasValue`, `owl:oneOf` over literals and disjoint data properties
+    /// by value, so for it they are modelled too, and what it reads
+    /// approximately is in the parser's notes. The EL classifier reads a
+    /// nominal as an ordinary atom, so for it every one of them is still
+    /// listed. The same holds of the constructs the tableau's edge rules read
+    /// (`BY_EDGE_RULES`). The same holds of
     /// `owl:propertyChainAxiom`, which the tableau reads through automata
     /// (`BY_AUTOMATA`).
     fn unmodelled_by(graph: &Arc<GraphStore>, tableau: bool) -> Vec<(String, u64)> {
@@ -9259,41 +9616,12 @@ impl DlReasoner {
         if tableau {
             let n = count(
                 "SELECT (COUNT(*) AS ?n) WHERE { \
-                 ?r <http://www.w3.org/2002/07/owl#hasValue> ?v FILTER(isLiteral(?v)) }",
-            );
-            if n > 0 {
-                found.push(("owl:hasValue on a data value".to_string(), n));
-            }
-            let n = count(
-                "SELECT (COUNT(DISTINCT ?c) AS ?n) WHERE { \
-                 ?c <http://www.w3.org/2002/07/owl#oneOf> ?l . \
-                 ?l <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>*/<http://www.w3.org/1999/02/22-rdf-syntax-ns#first> ?m \
-                 FILTER(isLiteral(?m)) }",
-            );
-            if n > 0 {
-                found.push(("owl:oneOf over data values".to_string(), n));
-            }
-            let n = count(
-                "SELECT (COUNT(*) AS ?n) WHERE { \
                  ?r <http://www.w3.org/2002/07/owl#hasSelf> ?v \
                  FILTER(!(isLiteral(?v) && STR(?v) = \"true\" \
                           && DATATYPE(?v) = <http://www.w3.org/2001/XMLSchema#boolean>)) }",
             );
             if n > 0 {
                 found.push(("owl:hasSelf with a value other than true".to_string(), n));
-            }
-            let n = count(
-                "SELECT (COUNT(*) AS ?n) WHERE { \
-                 { ?p <http://www.w3.org/2002/07/owl#propertyDisjointWith> ?q . \
-                   { ?p a <http://www.w3.org/2002/07/owl#DatatypeProperty> } \
-                   UNION { ?q a <http://www.w3.org/2002/07/owl#DatatypeProperty> } } \
-                 UNION { ?x a <http://www.w3.org/2002/07/owl#AllDisjointProperties> ; \
-                         <http://www.w3.org/2002/07/owl#members> ?l . \
-                         FILTER EXISTS { ?l <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>*/<http://www.w3.org/1999/02/22-rdf-syntax-ns#first> ?m . \
-                                         ?m a <http://www.w3.org/2002/07/owl#DatatypeProperty> } } }",
-            );
-            if n > 0 {
-                found.push(("owl:propertyDisjointWith on data properties".to_string(), n));
             }
             let n = count(
                 "SELECT (COUNT(DISTINCT ?x) AS ?n) WHERE { \
@@ -9305,11 +9633,12 @@ impl DlReasoner {
         }
         // A data restriction is known by its property's declaration or by
         // its filler. Nothing has to declare the property: the OWL API reads
-        // `∃p.xsd:integer` as a data restriction whatever `p` is, and with
-        // `∀p.xsd:string` beside it HermiT finds the class empty, which this
-        // reading never can. The bottom data property is left out, since it
-        // is modelled exactly (`ProcessedTBox::empty_roles`), and the top one,
-        // which is reported on its own below.
+        // `∃p.xsd:integer` as a data restriction whatever `p` is. The EL
+        // classifier reads a data restriction as a name, blind to values, so
+        // it stays listed there; the tableau reads it by value. The bottom
+        // data property is left out, since it is modelled exactly
+        // (`ProcessedTBox::empty_roles`), and the top one, which is reported
+        // on its own below.
         let q = "SELECT (COUNT(DISTINCT ?r) AS ?n) WHERE { \
                  { ?r <http://www.w3.org/2002/07/owl#onDataRange> ?range } \
                  UNION { ?r <http://www.w3.org/2002/07/owl#onProperties> ?properties } \
@@ -9330,7 +9659,8 @@ impl DlReasoner {
                                                  <http://www.w3.org/2002/07/owl#real>, \
                                                  <http://www.w3.org/2002/07/owl#rational>)))) } \
                  }";
-        if let Ok(raw) = graph.sparql_select_union(q)
+        if !tableau
+            && let Ok(raw) = graph.sparql_select_union(q)
             && let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw)
         {
             let n = v["results"][0]["n"]
@@ -9339,8 +9669,8 @@ impl DlReasoner {
                 .and_then(|s| s.parse::<u64>().ok())
                 .unwrap_or(0);
             if n > 0 {
-                // Read as a role to an opaque class: sound, and blind to
-                // values, so no datatype clash or value count is ever found.
+                // Read as a name: sound, and blind to values, so no datatype
+                // clash or value count is ever found.
                 found.push(("datatype restriction".to_string(), n));
             }
         }
@@ -9489,8 +9819,7 @@ impl DlReasoner {
             &mut interner,
             dir,
             crate::dl_refute::DEFAULT_BUDGET,
-            // TODO(Task 4): the data roles of the TBox.
-            &HashSet::new(),
+            &self.tbox.data_roles,
         )
         .map(|o| self.note_chains_left_out(o))
     }
@@ -9524,8 +9853,7 @@ impl DlReasoner {
             &mut interner,
             dir,
             crate::dl_refute::DEFAULT_BUDGET,
-            // TODO(Task 4): the data roles of the TBox.
-            &HashSet::new(),
+            &self.tbox.data_roles,
         )
         .map(|o| self.note_chains_left_out(o))
     }
@@ -9552,8 +9880,7 @@ impl DlReasoner {
             &mut interner,
             dir,
             crate::dl_refute::DEFAULT_BUDGET,
-            // TODO(Task 4): the data roles of the TBox.
-            &HashSet::new(),
+            &self.tbox.data_roles,
         )
         .map(|o| self.note_chains_left_out(o))
     }

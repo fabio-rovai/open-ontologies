@@ -545,26 +545,19 @@ fn an_unreadable_file_is_neither_verdict() {
 
 // ── 6. A real ontology, class by class ──────────────────────────────────
 
-/// The hand-written fixtures above prove the machinery works. This proves it
-/// works on something nobody wrote for it.
-///
-/// Every named class of a shipped ontology is put through the reasoner, and
-/// every class it reports satisfiable has its model checked by `oo-dlmodel`. The
-/// interesting number is the disagreements, which must be zero: the emitter's
-/// own gate and the verified checker have to agree on every single one, or one
-/// of the two is wrong.
-#[test]
-fn a_shipped_ontology_certifies_class_by_class() {
-    if skip() {
-        return;
-    }
-    let onto = repo().join("benchmark/generated/boro-building-ai.ttl");
+/// Every named class of a shipped ontology, each put through
+/// `certify_class_satisfiable`, with the outcome and the files it wrote.
+fn certify_each_class(
+    rel: &str,
+    scratch_name: &str,
+) -> Option<Vec<(String, ModelOutcome, PathBuf)>> {
+    let onto = repo().join(rel);
     if common::skip_unless(
         onto.exists(),
-        "benchmark/generated/boro-building-ai.ttl",
+        rel,
         "it ships with the repository; a checkout without benchmark/ cannot run this",
     ) {
-        return;
+        return None;
     }
 
     let store = Arc::new(GraphStore::new());
@@ -588,21 +581,55 @@ fn a_shipped_ontology_certifies_class_by_class() {
     classes.dedup();
     assert!(
         !classes.is_empty(),
-        "no named classes found, so this test would pass without checking anything"
+        "no named classes found in {rel}, so this test would pass without checking anything"
     );
 
-    let dir = scratch("shipped");
+    let dir = scratch(scratch_name);
+    Some(
+        classes
+            .into_iter()
+            .enumerate()
+            .map(|(i, class)| {
+                let d = dir.join(i.to_string());
+                let outcome = reasoner
+                    .certify_class_satisfiable(&class, &d)
+                    .unwrap_or_else(|e| panic!("certifying {class}: {e}"));
+                (class, outcome, d)
+            })
+            .collect(),
+    )
+}
+
+/// The hand-written fixtures above prove the machinery works. This proves it
+/// works on something nobody wrote for it.
+///
+/// Every named class of a shipped ontology is put through the reasoner, and
+/// every class it reports satisfiable has its model checked by `oo-dlmodel`. The
+/// interesting number is the disagreements, which must be zero: the emitter's
+/// own gate and the verified checker have to agree on every single one, or one
+/// of the two is wrong.
+///
+/// Rewritten when the tableau began to reason with data values. The ontology
+/// this test used, `boro-building-ai.ttl`, gives three data properties a
+/// datatype range, and a model certificate is now refused whenever a data range
+/// is in play, so that ontology is pinned as refused in the test below and the
+/// agreement is checked here on `pizza-ai.ttl`, which has no data range.
+#[test]
+fn a_shipped_ontology_certifies_class_by_class() {
+    if skip() {
+        return;
+    }
+    let Some(outcomes) = certify_each_class("benchmark/generated/pizza-ai.ttl", "shipped") else {
+        return;
+    };
+
     let mut certified = 0usize;
     let mut accepted = 0usize;
     let mut disagreements: Vec<String> = Vec::new();
-    for (i, class) in classes.iter().enumerate() {
-        let d = dir.join(i.to_string());
-        if let ModelOutcome::Certified { .. } = reasoner
-            .certify_class_satisfiable(class, &d)
-            .unwrap_or_else(|e| panic!("certifying {class}: {e}"))
-        {
+    for (class, outcome, d) in &outcomes {
+        if let ModelOutcome::Certified { .. } = outcome {
             certified += 1;
-            let (code, out) = check_dir(&d);
+            let (code, out) = check_dir(d);
             if code == 0 {
                 accepted += 1;
             } else {
@@ -622,6 +649,45 @@ fn a_shipped_ontology_certifies_class_by_class() {
         "no class of a consistent ontology was certified, so nothing was checked"
     );
     assert_eq!(certified, accepted);
+}
+
+/// `boro-building-ai.ttl` gives `floorArea`, `yearConstructed` and
+/// `numberOfFloors` the ranges `xsd:decimal`, `xsd:gYear` and `xsd:integer`.
+/// `lean/Dl` has no data values, so a model of those axioms would be checked
+/// against a weaker axiom set than the one the reasoner answered for. Every
+/// class the reasoner finds satisfiable is refused by name and no file is
+/// written for it. This pins what the test above checked on this ontology
+/// before the tableau reasoned with data values.
+#[test]
+fn a_shipped_ontology_with_data_ranges_is_refused_class_by_class() {
+    if skip() {
+        return;
+    }
+    let Some(outcomes) =
+        certify_each_class("benchmark/generated/boro-building-ai.ttl", "shipped-data")
+    else {
+        return;
+    };
+
+    let mut refused = 0usize;
+    for (class, outcome, d) in &outcomes {
+        match outcome {
+            ModelOutcome::Refused(why) => {
+                assert!(why.contains("data range"), "{class}: {why}");
+                assert!(
+                    !d.join("model.tsv").exists(),
+                    "{class}: a refused class wrote a model"
+                );
+                refused += 1;
+            }
+            ModelOutcome::Refuted => {}
+            other => panic!("{class}: expected a refusal, got {}", other.describe()),
+        }
+    }
+    assert!(
+        refused > 0,
+        "no class of a consistent ontology was refused, so nothing was checked"
+    );
 }
 
 /// An ontology using constructs the certificate layer does not model gets a

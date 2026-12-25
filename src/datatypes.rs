@@ -1460,7 +1460,11 @@ impl ValueSet {
         let mut s = ValueSet::empty();
         match v {
             Value::Real(q) => s.real = Reals::point(q),
+            // NaN is one value of each type, outside every range of keys
+            // (Section 4.3).
+            Value::Float(b) if f32::from_bits(*b).is_nan() => s.float.nan = true,
             Value::Float(b) => s.float.keys = Line::point(key32(*b)),
+            Value::Double(b) if f64::from_bits(*b).is_nan() => s.double.nan = true,
             Value::Double(b) => s.double.keys = Line::point(key64(*b)),
             Value::Str(t) => s.plain.untagged = Words::one(t.clone()),
             Value::Lang(t, tag) => {
@@ -2238,6 +2242,31 @@ mod set_tests {
         // A point holds no irrational.
         let one = ValueSet::of_value(&Value::Real(q(1)));
         assert_eq!(one.intersect(&rat.complement()).count(), 0);
+    }
+
+    /// `{NaN}` is one value of the type, outside every range of keys, so it
+    /// meets the type and no bounded range. Found by HermiT's answer on
+    /// `not_a_number_is_a_double`: the constant once read as a key no range
+    /// holds, and `∃p.{NaN} ⊓ ∀p.xsd:double` came back unsatisfiable.
+    #[test]
+    fn a_nan_constant_is_in_its_type() {
+        for nan in [double(f64::NAN), Value::Float(f32_bits(f32::NAN))] {
+            let one = ValueSet::of_value(&nan);
+            assert_eq!(one.count(), 1);
+            assert!(one.contains(&nan));
+            assert_eq!(one.values(2), vec![nan.clone()]);
+        }
+        let d = ValueSet::of_value(&double(f64::NAN));
+        assert_eq!(d.intersect(&ValueSet::of_type(Dt::Double)).count(), 1);
+        assert_eq!(d.intersect(&ValueSet::of_type(Dt::Float)).count(), 0);
+        let bounded = match restrict(
+            Dt::Double,
+            &[(Facet::MinInclusive, double(f64::NEG_INFINITY))],
+        ) {
+            Restricted::Exact(s) => s,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(d.intersect(&bounded).count(), 0);
     }
 
     #[test]

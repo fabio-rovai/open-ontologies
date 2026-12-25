@@ -5,6 +5,11 @@ use open_ontologies::graph::GraphStore;
 use open_ontologies::reason::Reasoner;
 use std::sync::Arc;
 
+/// `StringValued ⊑ ≥1 value.xsd:string ⊓ ≤0 value.xsd:integer`. A string
+/// is no integer, so a string value meets both. HermiT: consistent,
+/// `StringValued` satisfiable. Rewritten with stage D: the run used to list
+/// "datatype restriction" and say it was not complete; it reads both
+/// restrictions by value now and is complete.
 #[test]
 fn disjoint_data_ranges_do_not_collapse_to_unqualified_cardinality() {
     open_ontologies::runtime::set_tableaux_test_timeout_ms(0);
@@ -36,8 +41,8 @@ fn disjoint_data_ranges_do_not_collapse_to_unqualified_cardinality() {
 
     let result = Reasoner::run(&store, "owl-dl", false).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
-    assert_eq!(parsed["complete"], false);
-    assert!(parsed["constructs_not_modelled"]
+    assert_eq!(parsed["complete"], true, "{parsed}");
+    assert!(!parsed["constructs_not_modelled"]
         .as_array()
         .unwrap()
         .iter()

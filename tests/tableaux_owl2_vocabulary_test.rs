@@ -700,50 +700,55 @@ fn control_a_sub_property_of_the_top_data_property() {
 
 // ── a data restriction on an undeclared property ────────────────────────
 
-/// The count of `datatype restriction` under `constructs_not_modelled`.
-fn datatype_restrictions(body: &str) -> serde_json::Value {
-    let v = owl_dl(body);
-    assert_eq!(v["complete"], false, "{v}");
+/// The occurrences of `construct` under `constructs_not_modelled`, or null.
+fn occurrences(v: &serde_json::Value, construct: &str) -> serde_json::Value {
     v["constructs_not_modelled"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|c| c["construct"] == "datatype restriction")
+        .find(|c| c["construct"] == construct)
         .map(|c| c["occurrences"].clone())
         .unwrap_or(serde_json::Value::Null)
 }
 
 /// `A ⊑ ∃p.xsd:integer ⊓ ∀p.xsd:string` with `ex:p` declared nowhere. The
 /// OWL API reads both as data restrictions, from their fillers, and HermiT
-/// finds `A` unsatisfiable, since no value is an integer and a string. The
-/// fillers were read as opaque classes, `A` came back satisfiable with
-/// `complete: true`, and the report counted only restrictions on a declared
-/// `owl:DatatypeProperty`. Both are now counted.
+/// finds `A` unsatisfiable, since no value is an integer and a string.
+/// Rewritten with stage D: the run used to count both under "datatype
+/// restriction"; it reads them by value and finds `A` empty.
 #[test]
-fn a_data_restriction_on_an_undeclared_property_is_reported() {
-    let n = datatype_restrictions(
+fn a_data_restriction_on_an_undeclared_property_is_read() {
+    let v = owl_dl(
         r#"
         ex:A a owl:Class ; rdfs:subClassOf
             [ a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom xsd:integer ] ,
             [ a owl:Restriction ; owl:onProperty ex:p ; owl:allValuesFrom xsd:string ] .
         "#,
     );
-    assert_eq!(n, 2);
+    assert_eq!(v["complete"], true, "{v}");
+    assert_eq!(occurrences(&v, "datatype restriction"), serde_json::Value::Null, "{v}");
+    let unsat: Vec<&str> = v["unsatisfiable_classes"].as_array().unwrap().iter().filter_map(|c| c.as_str()).collect();
+    assert_eq!(unsat, vec!["<http://example.org/A>"], "{v}");
 }
 
-/// The same with a datatype the ontology declares, `ex:dt a rdfs:Datatype`.
-/// HermiT: consistent, `A` satisfiable, which this reading cannot confirm,
-/// so it is reported.
+/// The same with a datatype the ontology declares and never defines,
+/// `ex:dt a rdfs:Datatype`, which is outside the datatype map. HermiT:
+/// consistent, `A` satisfiable, which this reading cannot confirm, so it is
+/// reported. Rewritten with stage D: the entry is the datatype's now, not
+/// "datatype restriction".
 #[test]
 fn a_data_restriction_to_a_declared_datatype_is_reported() {
-    let n = datatype_restrictions(
+    let v = owl_dl(
         r#"
         ex:dt a rdfs:Datatype .
         ex:A a owl:Class ; rdfs:subClassOf
             [ a owl:Restriction ; owl:onProperty ex:p ; owl:someValuesFrom ex:dt ] .
         "#,
     );
-    assert_eq!(n, 1);
+    assert_eq!(v["complete"], false, "{v}");
+    assert_eq!(occurrences(&v, "datatype outside the OWL 2 datatype map"), serde_json::json!(1), "{v}");
+    assert_eq!(occurrences(&v, "datatype restriction"), serde_json::Value::Null, "{v}");
+    assert!(v["unsatisfiable_classes"].as_array().unwrap().is_empty(), "{v}");
 }
 
 // ── two literals as one value ───────────────────────────────────────────
