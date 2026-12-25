@@ -5,9 +5,8 @@ Native Rust SHOIQ tableaux reasoner. No JVM is required.
 The logic is SHOIQ: ALC with transitive roles, role hierarchies, inverse roles,
 nominals and qualified number restrictions. A `owl:oneOf` over individuals and
 an object `owl:hasValue` are read as nominals, and so are `owl:sameAs`,
-`owl:differentFrom` and `owl:AllDifferent` on named individuals. A data
-`owl:hasValue` or a data `owl:oneOf` is still flagged, and datatype ranges are
-skipped. The tableau reads `owl:hasSelf`, reflexive, irreflexive, and asymmetric
+`owl:differentFrom` and `owl:AllDifferent` on named individuals. The tableau
+reads `owl:hasSelf`, reflexive, irreflexive, and asymmetric
 properties, as well as disjoint object properties, negative object property
 assertions and property chains. The rules of Horrocks, Kutz and Sattler (KR 2006) are used to reason
 about these constructs. No model certificate is written when an axiom uses a
@@ -80,7 +79,7 @@ settle its kind, nothing is inferred and the answer is withheld as before.
 | `rdfs` | Subclass closure, domain/range inference. 6 of the 37 rules |
 | `owl-rl` | + transitive/symmetric/inverse, property chains, sameAs, functional properties, keys, equivalentClass. 24 of the 37 |
 | `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf, a qualified maximum cardinality of one. All 37 |
-| `owl-dl` | SHOIQ tableaux: satisfiability, classification, ABox reasoning, nominals, self restrictions, reflexive, irreflexive and asymmetric properties, disjoint properties, negative assertions and property chains. The graph is checked against OWL 2 DL first. A data hasValue or data oneOf is flagged and datatype ranges are skipped |
+| `owl-dl` | SHOIQ tableaux: satisfiability, classification, ABox reasoning, nominals, self restrictions, reflexive, irreflexive and asymmetric properties, disjoint properties, negative assertions and property chains. The graph is checked against OWL 2 DL first. |
 
 ## Durable derivation tracking
 
