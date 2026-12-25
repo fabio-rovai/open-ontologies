@@ -148,6 +148,11 @@ pub mod state;
 #[cfg(feature = "embeddings")]
 pub mod structembed;
 pub mod tableaux;
+// The automata of the role inclusions, which the tableau reads property
+// chains through. Private: only `tableaux` calls it. Until it does (stage R2,
+// Task 3), nothing reads it.
+#[allow(dead_code)]
+mod role_automata;
 pub mod toolfilter;
 /// First-order export (TPTP FOF and ISO/IEC 24707 CLIF) over the translation
 /// owl-lean's machine-checked adequacy theorem is about.
