@@ -6,6 +6,13 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **The `owl-dl` tableau reads property chains.** The owl-dl tableau now
+  reads property chains. In 2,000 random ontologies with nested chains, it
+  agreed with HermiT on 1,965, timed out on 35, and gave no wrong answer.
+  Before the change, it agreed on 113. When the chains would need an automaton
+  of more than 4,096 states, or the property hierarchy is not regular, it
+  leaves the chains out and lists them. It will not write a model certificate
+  for an ontology with a property chain.
 - **The `owl-dl` tableau reads six more OWL 2 constructs.** The owl-dl tableau
   now reads owl:hasSelf, reflexive, irreflexive and asymmetric properties,
   disjoint object properties, and negative object property assertions. The
