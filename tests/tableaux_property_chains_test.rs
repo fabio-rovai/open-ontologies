@@ -975,3 +975,281 @@ fn the_el_classifier_still_lists_a_chain() {
         r.incompleteness
     );
 }
+
+// ── 10. Nominals, the universal role and the empty roles ──────────────
+
+/// HermiT: `A` unsatisfiable. The `r` step goes to the individual `o`, whose `s`
+/// edge ends the path.
+#[test]
+fn a_chain_through_a_nominal() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :o a owl:NamedIndividual , [ a owl:Restriction ;
+            owl:onProperty :s ;
+            owl:someValuesFrom :B ] .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:hasValue :o ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: inconsistent. `b = c`, so `a r b` and `c s d` make `a t d`.
+#[test]
+fn a_chain_across_same_as() {
+    inconsistent(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :a a owl:NamedIndividual ; :r :b . :b a owl:NamedIndividual ; owl:sameAs :c .
+        :c a owl:NamedIndividual ; :s :d . :d a owl:NamedIndividual .
+        [] a owl:NegativePropertyAssertion ;
+            owl:sourceIndividual :a ;
+            owl:assertionProperty :t ;
+            owl:targetIndividual :d .
+        "#,
+    );
+}
+
+/// HermiT: `C` unsatisfiable. With the individual `a` an `A`, every element has a
+/// `u ∘ s` path to a `B`.
+#[test]
+fn the_universal_role_inside_a_chain() {
+    classes(
+        r#"
+        :s a owl:ObjectProperty . :B a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( owl:topObjectProperty :s ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] .
+        :C a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        :a a owl:NamedIndividual , :A .
+        "#,
+        &["C"],
+    );
+}
+
+/// HermiT: everything satisfiable. Without an individual nothing forces a `B`.
+#[test]
+fn the_universal_role_inside_a_chain_needs_a_witness() {
+    classes(
+        r#"
+        :s a owl:ObjectProperty . :B a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( owl:topObjectProperty :s ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] .
+        :C a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable, `D` satisfiable. No `r ∘ s` path exists.
+#[test]
+fn a_chain_into_the_empty_role() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        owl:bottomObjectProperty owl:propertyChainAxiom ( :r :s ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom owl:Thing ] ] .
+        :D a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom owl:Thing ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: everything satisfiable. A path through the empty role does not
+/// exist, so `∀t.⊥` holds.
+#[test]
+fn a_chain_through_the_empty_role() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r owl:bottomObjectProperty ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom owl:Thing ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom owl:Nothing ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: everything satisfiable. A chain into the universal role says
+/// nothing.
+#[test]
+fn a_chain_into_the_universal_role() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        owl:topObjectProperty owl:propertyChainAxiom ( :r :s ) .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom owl:Thing ] ] .
+        "#,
+        &[],
+    );
+}
+
+// ── 11. Blocking and backjumping ──────────────────────────────────────
+
+/// HermiT: `A` unsatisfiable. The third node of the `s` path is the first with a
+/// final state, and it only differs from the second by its state. Leaving
+/// the automaton states out of blocking blocks it and misses the clash.
+#[test]
+fn a_chain_longer_than_the_blocking_distance() {
+    classes(
+        r#"
+        :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :s :s :s ) .
+        :C a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :C ] .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :C ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :C ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: everything satisfiable. The `s` path blocks, and the state at the
+/// blocker is the one at the blocked node.
+#[test]
+fn a_recursive_chain_on_a_cyclic_tbox_is_satisfiable() {
+    classes(
+        r#"
+        :s a owl:ObjectProperty . :D a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :t :s ) .
+        :C a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :C ] .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :t ; owl:someValuesFrom :C ] ,
+            [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom :D ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. Two `s` steps down a cyclic TBox, `∀t⁻.E` climbs
+/// back to the `A`.
+#[test]
+fn an_upward_universal_along_a_cyclic_chain() {
+    classes(
+        r#"
+        :s a owl:ObjectProperty . :E a owl:Class .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :s :s ) .
+        :C a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :C ] ,
+            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :t ] ; owl:allValuesFrom :E ] .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :C ] ,
+            [ owl:complementOf :E ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: everything satisfiable. The `∀t.¬B` branch clashes through the chain,
+/// and the clash depends on that branch, so the other one is tried.
+#[test]
+fn a_chain_clash_backjumps_to_the_choice_it_depends_on() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :q a owl:ObjectProperty .
+        :A a owl:Class ; rdfs:subClassOf
+            [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+                [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] ] ,
+            [ owl:unionOf (
+                [ a owl:Restriction ; owl:onProperty :t ; owl:allValuesFrom [ owl:complementOf :B ] ]
+                [ a owl:Restriction ; owl:onProperty :q ; owl:maxCardinality "0"^^xsd:nonNegativeInteger ]
+            ) ] .
+        "#,
+        &[],
+    );
+}
+
+// ── 12. Outside OWL 2 DL ──────────────────────────────────────────────
+
+/// `r ∘ s ⊑ r` needs `s` below `r` in a regular order, and `s ∘ r ⊑ s`
+/// needs `r` below `s`, so no regular order exists. HermiT refuses the
+/// ontology ("the given property hierarchy is not regular"). The tableau
+/// builds no automaton and says why.
+#[test]
+fn an_irregular_pair_of_chains_is_refused() {
+    let v = owl_dl(
+        r#"
+        :r a owl:ObjectProperty ; owl:propertyChainAxiom ( :s :r ) .
+        :s a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :A a owl:Class .
+        "#,
+    );
+    outside_dl(&v);
+    assert!(
+        listed(&v).contains("an irregular property hierarchy"),
+        "{v}"
+    );
+}
+
+/// The head may lead a chain or end it, not both. HermiT refuses the
+/// ontology.
+#[test]
+fn a_chain_with_its_head_at_both_ends_is_refused() {
+    let v = owl_dl(
+        r#"
+        :s a owl:ObjectProperty .
+        :r a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s :r ) .
+        :A a owl:Class .
+        "#,
+    );
+    outside_dl(&v);
+    assert!(
+        listed(&v).contains("an irregular property hierarchy"),
+        "{v}"
+    );
+}
+
+/// The head of a chain is not simple, and a number restriction needs a
+/// simple role. HermiT refuses the ontology. The tableau counts the
+/// restriction as on a non-simple role.
+#[test]
+fn a_number_restriction_on_a_chain_head_is_refused() {
+    let v = owl_dl(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :t ;
+            owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+        "#,
+    );
+    outside_dl(&v);
+    assert!(
+        listed(&v).contains("cardinality restriction on a non-simple role"),
+        "{v}"
+    );
+}
+
+/// Irreflexivity needs a simple role too. HermiT refuses the ontology.
+#[test]
+fn an_irreflexive_chain_head_is_refused() {
+    let v = owl_dl(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; owl:propertyChainAxiom ( :r :s ) .
+        :B a owl:Class .
+        :t a owl:IrreflexiveProperty .
+        "#,
+    );
+    outside_dl(&v);
+}
