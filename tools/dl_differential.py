@@ -994,6 +994,16 @@ FEATURE_FLAG = {"oneOf": "owl:oneOf", "hasValue": "owl:hasValue", "chain": "owl:
                 "differentFrom": "owl:differentFrom", "npa": "owl:NegativePropertyAssertion",
                 "topRole": None}
 IND_FEATURES = {"oneOf", "hasValue", "key", "sameAs", "differentFrom", "npa"}
+# Opt-in features: `--features` accepts them, and the default round-robin
+# never draws one, so the cases a default run generates keep their names and
+# their axioms. "chains" draws one or two property chains of five shapes:
+# two members, the head first, the head last, three members, and the head
+# twice (transitivity written as a chain). The members come from the roles
+# below the head, a fifth of them inverse, so chains nest and every
+# hierarchy is regular.
+OPT_IN = ["chains"]
+FEATURE_FLAG["chains"] = "owl:propertyChainAxiom"
+CHAIN_SHAPES = ("plain", "first", "last", "three", "self")
 
 
 def gen_tag(family, features):
@@ -1030,6 +1040,8 @@ class Generator:
         nR = rng.randint(1, 3)
         if any(f in ("chain", "pdisj") for f in feats):
             nR = max(nR, 2)
+        if "chains" in feats:
+            nR = max(nR, 3)
         nI = 0
         if any(f in IND_FEATURES for f in feats) or rng.random() < 0.3:
             nI = rng.randint(2, 3)
@@ -1056,6 +1068,29 @@ class Generator:
             ax.append(("chain", tuple(parts), self.roles[k]))
             chain_roles = {p[1] for p in parts} | {self.roles[k]}
             nonsimple.add(self.roles[k])
+        if "chains" in feats:
+            for _ in range(rng.randint(1, 2)):
+                k = rng.randint(1, nR - 1)
+                head = self.roles[k]
+
+                def member():
+                    r = rng.choice(self.roles[:k])
+                    return ("inv", r) if rng.random() < 0.2 else ("r", r)
+
+                shape = rng.choice(CHAIN_SHAPES)
+                if shape == "plain":
+                    parts = [member(), member()]
+                elif shape == "first":
+                    parts = [("r", head), member()]
+                elif shape == "last":
+                    parts = [member(), ("r", head)]
+                elif shape == "three":
+                    parts = [member(), member(), member()]
+                else:
+                    parts = [("r", head), ("r", head)]
+                ax.append(("chain", tuple(parts), head))
+                chain_roles |= {p[1] for p in parts} | {head}
+                nonsimple.add(head)
         free = [r for r in self.roles if r not in chain_roles]
         if len(free) >= 2 and rng.random() < 0.2:
             a, b = rng.sample(free, 2)
@@ -1176,6 +1211,8 @@ class Generator:
             v = ("value", self.role(), a)
             return [rng.choice([("sub", C(), v), ("eq", C(), v), ("sub", v, self.ce(1))])]
         if f == "chain":
+            return []
+        if f == "chains":
             return []
         if f == "hasSelf":
             s = ("self", ("r", self.simple_role()))
@@ -2040,7 +2077,8 @@ def feature_present(f, axioms):
              "irrefl": "IrreflexiveObjectProperty", "asym": "AsymmetricObjectProperty",
              "pdisj": "DisjointObjectProperties", "key": "HasKey", "datatype": "Data",
              "sameAs": "SameIndividual", "differentFrom": "DifferentIndividuals",
-             "npa": "NegativeObjectPropertyAssertion", "topRole": "owl:topObjectProperty"}[f]
+             "npa": "NegativeObjectPropertyAssertion", "topRole": "owl:topObjectProperty",
+             "chains": "ObjectPropertyChain"}[f]
     return probe in text
 
 
@@ -2163,6 +2201,15 @@ def comparator_checks():
             failures.append("generator: the subset {} gave the features {} at {}".format(sub, feats, i))
     if (gen_tag("owl2", sub), gen_tag("owl2", FEATURES), gen_tag("shiq", sub)) != ("owl2.hasSelf.npa", "owl2", "shiq"):
         failures.append("gen_tag: a generated name does not say which feature subset made it")
+    # An opt-in feature is drawn only when asked for, and then it makes a chain.
+    for i in range(40):
+        axs, feats = Generator(7, "owl2", i, ["chains"]).build()
+        if feats != ["chains"] or not any(A[0] == "chain" for A in axs):
+            failures.append("generator: --features chains gave {} with no chain at {}".format(feats, i))
+    for i in range(2 * len(FEATURES)):
+        _, feats = Generator(7, "owl2", i).build()
+        if any(f in OPT_IN for f in feats):
+            failures.append("generator: the default round-robin drew {} at {}".format(feats, i))
     # A generated name is a file name and part of a base IRI. A `[` in it made
     # the engine refuse every file of a subset run, which then compared nothing.
     for tag in (gen_tag("owl2", FEATURES), gen_tag("owl2", FEATURES[:6]), gen_tag("owl2", sub)):
@@ -2455,7 +2502,8 @@ def main(argv=None):
     p.add_argument("--gen-shiq", type=int, default=0, metavar="N")
     p.add_argument("--gen-owl2", type=int, default=0, metavar="N")
     p.add_argument("--features", default="", metavar="NAMES",
-                   help="comma-separated subset of FEATURES for --gen-owl2 (default: all, round-robin)")
+                   help="comma-separated subset of FEATURES for --gen-owl2 (default: all, round-robin), "
+                        "or of OPT_IN (chains), which the default never draws")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--engine", default=DEFAULT_BIN)
     p.add_argument("--java", default="java")
@@ -2481,9 +2529,10 @@ def main(argv=None):
     args = p.parse_args(argv)
     only = {s.strip() for s in args.only.split(",") if s.strip()}
     args.feature_list = [s.strip() for s in args.features.split(",") if s.strip()]
-    unknown = [f for f in args.feature_list if f not in FEATURES]
+    unknown = [f for f in args.feature_list if f not in FEATURES + OPT_IN]
     if unknown:
-        print("unknown feature(s) {}; FEATURES: {}".format(", ".join(unknown), ", ".join(FEATURES)))
+        print("unknown feature(s) {}; FEATURES: {}; OPT_IN: {}".format(
+            ", ".join(unknown), ", ".join(FEATURES), ", ".join(OPT_IN)))
         return 2
 
     failures = comparator_checks()

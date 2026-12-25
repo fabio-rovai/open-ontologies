@@ -20,7 +20,7 @@
 //! normalise is dropped, which only loses entailments. The table between named
 //! classes is COMPLETE, and the report says `complete: true`, only when nothing
 //! was dropped: no axiom outside EL, no inverse or functional role, and none of
-//! the constructs the parser does not read at all (`owl:propertyChainAxiom`,
+//! the constructs this classifier does not read (`owl:propertyChainAxiom`,
 //! nominals, datatype restrictions, and the rest of
 //! [`DlReasoner::unmodelled_constructs`]). Otherwise `complete` is false and
 //! `incompleteness` names what was set aside.
@@ -523,7 +523,9 @@ fn self_as_name(c: &Concept, it: &mut Interner) -> Concept {
         Concept::ForAll(r, f) => Concept::ForAll(*r, Box::new(self_as_name(f, it))),
         Concept::MinCard(r, n, f) => Concept::MinCard(*r, *n, Box::new(self_as_name(f, it))),
         Concept::MaxCard(r, n, f) => Concept::MaxCard(*r, *n, Box::new(self_as_name(f, it))),
-        Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) => c.clone(),
+        Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) | Concept::ForAllPath(..) => {
+            c.clone()
+        }
     }
 }
 
@@ -923,8 +925,8 @@ mod tests {
         assert!(has(&r, "A", "B"));
     }
 
-    /// A property chain is EL but the parser does not read it, so the table
-    /// cannot be called complete.
+    /// A property chain is EL but this classifier does not read it, so the
+    /// table cannot be called complete.
     #[test]
     fn an_unread_construct_is_marked_incomplete() {
         let r = classify_ttl(

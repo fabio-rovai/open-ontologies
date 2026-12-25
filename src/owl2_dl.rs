@@ -49,11 +49,11 @@
 //! read through the same `TripleIndex` and the same `rdf:List` walker
 //! (`walk_list_checked`) that the tableau, `dlp.rs` and `rulesyntax.rs` share.
 //! The tableau's own `ParseResult` cannot be the input: it keeps only what the
-//! tableau reasons with, so property chains, `owl:hasSelf`, irreflexivity,
-//! asymmetry, disjoint properties, declarations and data properties are gone
-//! by the time it exists, and those are exactly what the global restrictions
-//! are about. [`Ontology::read`] collects them; [`check`] is a pure function
-//! of the result.
+//! tableau reasons with, in the form it reasons with. Declarations and data
+//! properties are gone by the time it exists, and an irreflexive property is
+//! a class axiom there, while the global restrictions are about what the
+//! ontology wrote. [`Ontology::read`] collects that; [`check`] is a pure
+//! function of the result.
 //!
 //! # The verdict, and what it does to the answer
 //!

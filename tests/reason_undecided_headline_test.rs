@@ -55,14 +55,36 @@ const BRANCHING_TBOX: &str = ":A a owl:Class . :B a owl:Class . :A owl:disjointW
     :P a owl:Class . :Q a owl:Class . :P owl:disjointWith :Q .\n\
     owl:Thing rdfs:subClassOf [ owl:unionOf ( :A :B ) ] , [ owl:unionOf ( :P :Q ) ] .\n";
 
-/// A property chain can entail the edge that violates an all-values restriction.
-/// `owl-dl` omits that axiom, so its finished search cannot prove consistency.
+/// A property chain entails the edge that violates an all-values
+/// restriction. Until stage R2 `owl-dl` left the chain out, so its finished
+/// search could not prove consistency; now it reads the chain and finds the
+/// clash (`a_property_chain_clash_is_proved_inconsistent`).
 const PROPERTY_CHAIN_CLASH: &str = ":hasParent a owl:ObjectProperty .\n\
     :hasGrandparent a owl:ObjectProperty ; owl:propertyChainAxiom ( :hasParent :hasParent ) .\n\
     :NoGrandparent a owl:Class ; owl:equivalentClass [ a owl:Restriction ; owl:onProperty :hasGrandparent ; owl:allValuesFrom owl:Nothing ] .\n\
     :a a owl:NamedIndividual , :NoGrandparent ; :hasParent :b .\n\
     :b a owl:NamedIndividual ; :hasParent :c .\n\
     :c a owl:NamedIndividual .\n";
+
+/// `R(i-1) ∘ R(i-1) ⊑ R(i)` for `i` up to 12, whose automata are over the
+/// tableau's state budget, so the tableau leaves the chains out, and an
+/// ABox the chains make inconsistent: `a R0 b R0 c` is an `R1` path and `a`
+/// has no `R1` successor. HermiT: inconsistent.
+fn chain_over_budget_clash() -> String {
+    let mut s = String::from(":R0 a owl:ObjectProperty .\n");
+    for i in 1..=12 {
+        s.push_str(&format!(
+            ":R{i} a owl:ObjectProperty ; owl:propertyChainAxiom ( :R{j} :R{j} ) .\n",
+            j = i - 1
+        ));
+    }
+    s.push_str(
+        ":a a owl:NamedIndividual , [ a owl:Restriction ; owl:onProperty :R1 ; owl:allValuesFrom owl:Nothing ] ; :R0 :b .\n\
+         :b a owl:NamedIndividual ; :R0 :c .\n\
+         :c a owl:NamedIndividual .\n",
+    );
+    s
+}
 
 fn store(ttl: &str) -> Arc<GraphStore> {
     let g = Arc::new(GraphStore::new());
@@ -131,13 +153,29 @@ fn the_uncapped_run_proves_the_repro_inconsistent() {
     assert_eq!(v["search_finished"], true, "{v:#}");
 }
 
+/// A property chain the tableau leaves out can entail the edge that
+/// violates an all-values restriction, so a finished search over the rest
+/// cannot prove consistency. The tableau reads chains since stage R2, so
+/// this pins the case where it still leaves them out: automata over their
+/// state budget. HermiT: inconsistent.
 #[test]
 fn an_unmodelled_property_chain_does_not_prove_the_kb_consistent() {
-    let v = owl_dl(&format!("{PREFIXES}{PROPERTY_CHAIN_CLASH}"), None);
+    let v = owl_dl(&format!("{PREFIXES}{}", chain_over_budget_clash()), None);
     assert_eq!(v["consistent"], serde_json::Value::Null, "{v:#}");
     assert_eq!(v["complete"], false, "{v:#}");
     assert_eq!(v["search_finished"], true, "{v:#}");
     assert_eq!(v["constructs_not_modelled"][0]["construct"], "owl:propertyChainAxiom", "{v:#}");
+}
+
+/// The clash `PROPERTY_CHAIN_CLASH` describes, which the tableau now finds:
+/// `a hasParent b hasParent c` is a `hasGrandparent` path, and `a` has no
+/// `hasGrandparent` successor. HermiT: inconsistent.
+#[test]
+fn a_property_chain_clash_is_proved_inconsistent() {
+    let v = owl_dl(&format!("{PREFIXES}{PROPERTY_CHAIN_CLASH}"), None);
+    assert_eq!(v["consistent"], false, "{v:#}");
+    assert_eq!(v["complete"], true, "{v:#}");
+    assert_eq!(v["search_finished"], true, "{v:#}");
 }
 
 #[test]
