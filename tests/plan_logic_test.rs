@@ -166,17 +166,31 @@ fn a_consistency_check_that_runs_out_of_budget_is_null_never_true() {
 
 #[test]
 fn a_construct_the_tableaux_does_not_model_makes_a_clean_answer_null() {
-    // owl:IrreflexiveProperty is read by no tableau rule here, so finding no
-    // clash over the remaining axioms is not a proof that the whole graph is
-    // consistent. (This used owl:sameAs until the tableau read it through
-    // nominals.)
-    let proposed = format!("{BASE}\nex:hasParent a owl:IrreflexiveProperty .\n");
+    // owl:hasKey is read by no tableau rule here, so finding no clash over the
+    // remaining axioms is not a proof that the whole graph is consistent.
+    // (This used owl:sameAs until the tableau read it through nominals, and
+    // owl:IrreflexiveProperty until the tableau read it as a self restriction
+    // on every node.)
+    let proposed = format!("{BASE}\nex:Person owl:hasKey ( ex:hasParent ) .\n");
     let p = plan(BASE, &proposed);
     assert!(p["logic"]["abox_consistent"].is_null(), "{p:#}");
     assert!(
-        p["logic"]["reason"].as_str().is_some_and(|r| r.contains("owl:IrreflexiveProperty")),
+        p["logic"]["reason"].as_str().is_some_and(|r| r.contains("owl:hasKey")),
         "{p:#}"
     );
+}
+
+/// The tableau reads `owl:IrreflexiveProperty` now, so a loop on an
+/// irreflexive property is a clash the logic check finds, not a construct it
+/// skips. HermiT: the proposed graph is inconsistent and the base is not.
+#[test]
+fn an_irreflexive_property_with_a_loop_makes_the_abox_inconsistent() {
+    let proposed = format!(
+        "{BASE}\nex:hasParent a owl:IrreflexiveProperty .\nex:alice ex:hasParent ex:alice .\n"
+    );
+    let p = plan(BASE, &proposed);
+    assert_eq!(p["logic"]["abox_consistent"], false, "{p:#}");
+    assert_eq!(p["logic"]["abox_consistent_before"], true, "{p:#}");
 }
 
 #[test]

@@ -6,6 +6,15 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **The `owl-dl` tableau reads six more OWL 2 constructs.** The owl-dl tableau
+  now reads owl:hasSelf, reflexive, irreflexive and asymmetric properties,
+  disjoint object properties, and negative object property assertions. The
+  owl-dl tableau agreed with HermiT on 1,971 out of 2,000 random ontologies that
+  use these constructs. It timed out on 29 of the 2,000 random ontologies and
+  gave no wrong answer. Before this change it agreed with HermiT on 166 of them.
+  No model certificate is written when an axiom uses a self restriction or
+  disjoint properties, because the Lean model cannot state them. A refutation is
+  still written, from the axioms that do not use a self restriction.
 - **A test set for whether a model picks the right tool (#508).**
   `benchmark/tool_choice` holds 40 requests in plain language, most written
   around tools that are easy to confuse, and a runner that scores a model's
@@ -171,6 +180,10 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **The DL differential asks HermiT about the ontology the engine answered
+  for.** The DL differential now gives HermiT the declarations the engine
+  inferred from use. A run in which no question was compared now reports not
+  measured instead of passing.
 - **`onto_reason_incremental` concludes from a new edge whose object is a blank
   node (#562).** In the past, if the object of a new edge was a blank node, the
   incremental reasoner would skip three rules (range, symmetric, inverse:
