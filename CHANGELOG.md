@@ -184,6 +184,13 @@ All notable changes to Open Ontologies are documented here.
   for.** The DL differential now gives HermiT the declarations the engine
   inferred from use. A run in which no question was compared now reports not
   measured instead of passing.
+- **`ingest`, `extend` and `map` take the first column of the file as the
+  identifier.** Without a mapping file they took the first column in
+  alphabetical order. A CSV file with the columns `id`, `name` and `active` got
+  its subjects from `active`, so all rows with `true` became one resource. CSV,
+  XLSX and Parquet files now keep their column order, as `induce` already did,
+  and so do the MCP tools and `batch`. JSON, NDJSON, XML and YAML rows still use
+  the alphabetical order, and so do SQL rows.
 - **`onto_reason_incremental` concludes from a new edge whose object is a blank
   node (#562).** In the past, if the object of a new edge was a blank node, the
   incremental reasoner would skip three rules (range, symmetric, inverse:

@@ -1296,7 +1296,7 @@ impl BatchRunner {
                 Err(e) => return json!({"error": e.to_string()}),
             }
         } else {
-            let headers = DataIngester::extract_headers(&rows);
+            let headers = DataIngester::headers_in_order(path, &rows);
             MappingConfig::from_headers(&headers, &base, &format!("{}Thing", base))
         };
 

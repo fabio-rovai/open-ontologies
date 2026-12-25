@@ -559,13 +559,22 @@ impl DataIngester {
         }
     }
 
-    /// Collect unique keys from all rows, sorted alphabetically.
     /// Column names in the order the FILE gives them, when the format has an
     /// order (CSV and XLSX: the header row; Parquet: the schema), else sorted. `extract_headers` sorts,
     /// which loses which column came first, and the first column is the
-    /// identifier candidate for induction.
+    /// identifier candidate for induction and the `id_field` of a generated mapping.
     pub fn headers_in_order(path: &str, rows: &[HashMap<String, String>]) -> Vec<String> {
-        let ordered: Option<Vec<String>> = match Self::detect_format(path) {
+        Self::headers_in_order_with_format(path, None, rows)
+    }
+
+    /// `headers_in_order` for rows read with an explicitly requested format.
+    pub fn headers_in_order_with_format(
+        path: &str,
+        format: Option<&str>,
+        rows: &[HashMap<String, String>],
+    ) -> Vec<String> {
+        let format = format.unwrap_or_else(|| Self::detect_format(path));
+        let ordered: Option<Vec<String>> = match format {
             "csv" => std::fs::read_to_string(path).ok().and_then(|c| {
                 let mut r = csv::ReaderBuilder::new().has_headers(true).from_reader(c.as_bytes());
                 r.headers().ok().map(|h| h.iter().map(|x| x.to_string()).collect())
@@ -621,6 +630,7 @@ impl DataIngester {
         }
     }
 
+    /// Collect unique keys from all rows, sorted alphabetically.
     pub fn extract_headers(rows: &[HashMap<String, String>]) -> Vec<String> {
         let mut keys: Vec<String> = rows
             .iter()

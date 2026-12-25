@@ -1172,7 +1172,11 @@ impl OpenOntologiesServer {
                 }
             }
         } else {
-            let headers = DataIngester::extract_headers(&rows);
+            let headers = DataIngester::headers_in_order_with_format(
+                &input.path,
+                input.format.as_deref(),
+                &rows,
+            );
             MappingConfig::from_headers(&headers, base_iri, &format!("{}Thing", base_iri))
         };
 
@@ -1461,7 +1465,11 @@ impl OpenOntologiesServer {
             Ok(r) => r,
             Err(e) => return Self::err_json(format!("Failed to parse {}: {}", input.data_path, e)),
         };
-        let headers = DataIngester::extract_headers(&rows);
+        let headers = DataIngester::headers_in_order_with_format(
+            &input.data_path,
+            input.format.as_deref(),
+            &rows,
+        );
 
         // Get ontology classes and properties from the store
         let classes_query = r#"SELECT DISTINCT ?c WHERE {
@@ -2932,7 +2940,7 @@ impl OpenOntologiesServer {
                 }
             }
         } else {
-            let headers = DataIngester::extract_headers(&rows);
+            let headers = DataIngester::headers_in_order(&input.data_path, &rows);
             MappingConfig::from_headers(&headers, base_iri, &format!("{}Thing", base_iri))
         };
 

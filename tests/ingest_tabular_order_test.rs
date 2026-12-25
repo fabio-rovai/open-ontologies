@@ -70,3 +70,69 @@ fn csv_order_and_sorted_fallback_and_extra_keys_are_preserved() {
         ["amount", "date", "extra", "record_id"]
     );
 }
+
+const STAFF: &str = "id,name,active\ne1,Ana,true\ne2,Bob,true\ne3,Chloe,false\n";
+
+/// Runs the CLI over one persistent store and returns the JSON it prints.
+fn cli(state: &std::path::Path, args: &[&str]) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_open-ontologies"))
+        .env("OPEN_ONTOLOGIES_STORAGE_MODE", "persistent")
+        .args(["--no-connect", "--data-dir"])
+        .arg(state)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn a_generated_mapping_takes_the_first_column_as_the_identifier() {
+    let tmp = tempfile::tempdir().unwrap();
+    let staff = tmp.path().join("staff.csv");
+    std::fs::write(&staff, STAFF).unwrap();
+    // The extension says JSON, so only `--format` tells how to read the header.
+    let renamed = tmp.path().join("staff.json");
+    std::fs::write(&renamed, STAFF).unwrap();
+    let (staff, renamed) = (staff.to_str().unwrap(), renamed.to_str().unwrap());
+
+    let map = cli(&tmp.path().join("map"), &["map", staff]);
+    assert_eq!(map["suggested_mapping"]["id_field"], "id");
+    assert_eq!(
+        map["data_fields"],
+        serde_json::json!(["id", "name", "active"])
+    );
+
+    let batch = tmp.path().join("batch.json");
+    std::fs::write(
+        &batch,
+        serde_json::json!([{"command": "ingest", "args": [staff]}]).to_string(),
+    )
+    .unwrap();
+    let runs: [(&str, Vec<&str>); 4] = [
+        ("ingest", vec!["ingest", staff]),
+        ("format", vec!["ingest", renamed, "--format", "csv"]),
+        ("extend", vec!["extend", staff]),
+        ("batch", vec!["batch", batch.to_str().unwrap()]),
+    ];
+    for (name, args) in runs {
+        let state = tmp.path().join(name);
+        cli(&state, &args);
+        let query = "SELECT ?s WHERE { ?s a <http://example.org/data/Thing> } ORDER BY ?s";
+        let people: Vec<String> = cli(&state, &["query", query])["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["s"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            people,
+            ["e1", "e2", "e3"].map(|id| format!("<http://example.org/data/{id}>")),
+            "{name}"
+        );
+    }
+}
