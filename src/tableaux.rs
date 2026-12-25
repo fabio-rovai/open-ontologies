@@ -117,6 +117,7 @@ const OWL_IRREFLEXIVE: &str = "<http://www.w3.org/2002/07/owl#IrreflexivePropert
 const OWL_ASYMMETRIC: &str = "<http://www.w3.org/2002/07/owl#AsymmetricProperty>";
 const OWL_PROPERTY_DISJOINT_WITH: &str = "<http://www.w3.org/2002/07/owl#propertyDisjointWith>";
 const OWL_ALL_DISJOINT_PROPERTIES: &str = "<http://www.w3.org/2002/07/owl#AllDisjointProperties>";
+const OWL_PROPERTY_CHAIN: &str = "<http://www.w3.org/2002/07/owl#propertyChainAxiom>";
 const OWL_DATATYPE_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#DatatypeProperty>";
 const OWL_NEGATIVE_PROPERTY_ASSERTION: &str =
     "<http://www.w3.org/2002/07/owl#NegativePropertyAssertion>";
@@ -542,6 +543,8 @@ impl OwlParser {
         let mut object_properties: HashSet<u32> = HashSet::new();
         let mut disjoint_roles: Vec<(u32, u32)> = Vec::new();
         let mut asymmetric_roles: Vec<u32> = Vec::new();
+        let mut chains: Vec<(Vec<u32>, u32)> = Vec::new();
+        let mut chains_unread: u64 = 0;
         let mut individual_types: HashMap<u32, HashSet<u32>> = HashMap::new();
         let mut individual_anon_types: HashMap<u32, Vec<Concept>> = HashMap::new();
         let mut role_assertions: Vec<(u32, u32, u32)> = Vec::new();
@@ -767,6 +770,44 @@ impl OwlParser {
         disjoint_roles.dedup();
         asymmetric_roles.sort_unstable();
         asymmetric_roles.dedup();
+
+        // Property chains, `S1 ∘ ... ∘ Sn ⊑ R` (SROIQ; Horrocks, Kutz and
+        // Sattler, KR 2006), read as `(members, head)`. A member or the head
+        // may be an inverse written as a blank node, which `role_of` reads.
+        // A list that is empty or broken, or that names a literal or a data
+        // property, is no chain: it is counted in `chains_unread`, which
+        // `DlReasoner::constructs_not_modelled` reports, and nothing is read
+        // from it. A one-member list is kept as written; `ProcessedTBox::new`
+        // reads it as a sub-property, as HermiT does. No inverse chain is
+        // added here, so the parse result holds the ontology's own axioms.
+        let mut chain_nodes: Vec<(String, String)> = self
+            .index
+            .by_subject
+            .iter()
+            .flat_map(|(s, pairs)| {
+                pairs
+                    .iter()
+                    .filter(|(p, _)| p == OWL_PROPERTY_CHAIN)
+                    .map(move |(_, o)| (s.clone(), o.clone()))
+            })
+            .collect();
+        // Sorted, so the roles are interned in the same order on every run.
+        chain_nodes.sort();
+        for (head, list) in chain_nodes {
+            let (members, defect) = self.index.walk_list_checked(&list);
+            let unreadable = |n: &String| n.starts_with('"') || datatype_props.contains(n);
+            if members.is_empty() || defect.is_some() || unreadable(&head) || members.iter().any(unreadable) {
+                chains_unread += 1;
+                continue;
+            }
+            let h = self.role_of(&head);
+            let w: Vec<u32> = members.iter().map(|m| self.role_of(m)).collect();
+            object_properties.insert(h);
+            object_properties.extend(w.iter().copied());
+            chains.push((w, h));
+        }
+        chains.sort();
+        chains.dedup();
 
         // Collect sub-property relations
         let subprop_pairs: Vec<(String, String)> = self
@@ -1559,6 +1600,8 @@ impl OwlParser {
             self_restrictions: self.self_restrictions,
             disjoint_roles,
             asymmetric_roles,
+            chains,
+            chains_unread,
         }
     }
 
@@ -1812,6 +1855,12 @@ pub(crate) struct ParseResult {
     /// The asymmetric object properties. `ProcessedTBox::new` reads each `r`
     /// as the disjoint pair `(r, r⁻)`.
     pub(crate) asymmetric_roles: Vec<u32>,
+    /// The property chains, `(members, head)`, sorted, as the ontology
+    /// writes them. `ProcessedTBox::new` adds the inverse of each.
+    pub(crate) chains: Vec<(Vec<u32>, u32)>,
+    /// How many `owl:propertyChainAxiom` lists could not be read as a chain:
+    /// empty, broken, or naming a literal or a data property.
+    pub(crate) chains_unread: u64,
 }
 
 /// The OWL parser's reading of a triple set, before `ProcessedTBox` absorbs it.
@@ -2278,6 +2327,7 @@ struct RoleAxioms<'a> {
     role_ranges: &'a [(u32, Concept)],
     disjoint_roles: &'a [(u32, u32)],
     asymmetric_roles: &'a [u32],
+    chains: &'a [(Vec<u32>, u32)],
 }
 
 impl ProcessedTBox {
@@ -2297,6 +2347,7 @@ impl ProcessedTBox {
             role_ranges,
             disjoint_roles,
             asymmetric_roles,
+            chains,
         } = roles;
         // ── GCI absorption ──────────────────────────────────────────────
         //
@@ -2415,6 +2466,10 @@ impl ProcessedTBox {
             roles_named.insert(b);
         }
         roles_named.extend(asymmetric_roles.iter().copied());
+        for (w, h) in chains {
+            roles_named.extend(w.iter().copied());
+            roles_named.insert(*h);
+        }
         for r in roles_named {
             absorber.inverse_of(r);
         }
@@ -2463,6 +2518,16 @@ impl ProcessedTBox {
         // and then transitively, which is what `successors` and the domain
         // and range folds below both need.
         let mut direct_roles: HashMap<u32, HashSet<u32>> = sub_to_super.clone();
+        // A one-member chain `( r )` under `t` says what `r ⊑ t` says, and
+        // HermiT reads it so. OWL 2 DL has no such chain, so `owl2_dl` puts
+        // the ontology outside OWL 2 DL as well.
+        for (w, h) in chains {
+            if let [r] = w.as_slice()
+                && r != h
+            {
+                direct_roles.entry(*r).or_default().insert(*h);
+            }
+        }
         let pairs: Vec<(u32, u32)> = direct_roles
             .iter()
             .flat_map(|(sub, sups)| sups.iter().map(move |sup| (*sub, *sup)))
@@ -5071,6 +5136,9 @@ pub struct DlReasoner {
     /// How many statements say an individual differs from itself. See
     /// `ParseResult::self_differences`.
     self_differences: u64,
+    /// How many `owl:propertyChainAxiom` lists the parser could not read as
+    /// a chain. See `ParseResult::chains_unread`.
+    chains_unread: u64,
     /// Every individual, with the atom of its nominal. See
     /// `ParseResult::nominals`.
     nominals: std::collections::BTreeMap<u32, u32>,
@@ -5157,6 +5225,7 @@ impl DlReasoner {
                 role_ranges: &result.role_ranges,
                 disjoint_roles: &result.disjoint_roles,
                 asymmetric_roles: &result.asymmetric_roles,
+                chains: &result.chains,
             },
             &mut result.interner,
         );
@@ -5280,6 +5349,7 @@ impl DlReasoner {
             abox_in_every_test,
             universal_counts: universal_counts.len() as u64,
             self_differences: result.self_differences,
+            chains_unread: result.chains_unread,
             tbox,
             named_classes: result.named_classes,
             thing_id: result.thing_id,
@@ -8229,6 +8299,12 @@ impl DlReasoner {
         }
         if self.self_differences > 0 {
             found.push(("an individual different from itself".to_string(), self.self_differences));
+        }
+        if self.chains_unread > 0 {
+            found.push((
+                "owl:propertyChainAxiom with an empty or broken list".to_string(),
+                self.chains_unread,
+            ));
         }
         found
     }
