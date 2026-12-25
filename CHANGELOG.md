@@ -187,6 +187,11 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **The owl-dl tableau no longer aborts when its depth cap is raised
+  (#577).** The owl-dl tableau no longer aborts on a stack overflow when
+  tableaux_max_depth is raised. Every 64 levels the search now continues in a
+  new thread with a 16 MiB stack, so the depth of the search is bounded by the
+  cap and not by the stack of the thread that started it.
 - **The DL differential asks HermiT about the ontology the engine answered
   for.** The DL differential now gives HermiT the declarations the engine
   inferred from use. A run in which no question was compared now reports not
