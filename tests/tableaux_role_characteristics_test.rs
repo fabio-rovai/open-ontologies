@@ -46,7 +46,7 @@ fn abox_is_consistent(body: &str) -> bool {
     abox.consistent
 }
 
-// ── 1. owl:AsymmetricProperty is not modelled, and must say so ──────────
+// ── 1. owl:AsymmetricProperty is modelled, or says it is not ────────────
 
 /// A construct that is neither implemented nor declared is the worst of both.
 ///
@@ -54,7 +54,9 @@ fn abox_is_consistent(body: &str) -> bool {
 /// take into account. `owl:AsymmetricProperty` was absent from the tableau AND
 /// absent from that list, so an ontology leaning on it got a clean verdict with
 /// no indication that a constraint had been dropped on the floor. Modelling it
-/// or declaring it are both acceptable; saying nothing is not.
+/// or declaring it are both acceptable; saying nothing is not. The tableau
+/// models it now (see the next test); this list is the certificate layer's and
+/// the EL classifier's, neither of which does, so it still names it.
 #[test]
 fn asymmetric_property_is_declared_unmodelled() {
     let store = Arc::new(GraphStore::new());
@@ -76,6 +78,30 @@ fn asymmetric_property_is_declared_unmodelled() {
         unmodelled.iter().any(|(label, _)| label == "owl:AsymmetricProperty"),
         "owl:AsymmetricProperty is used by this ontology and is not modelled by the \
          tableau, so it has to appear in the unmodelled list. Got: {unmodelled:?}"
+    );
+}
+
+/// The tableau reads `owl:AsymmetricProperty` as the disjoint pair of a role
+/// and its inverse. HermiT: inconsistent, since `ex:a` and `ex:b` are each
+/// other's parent. The tableau finds the clash, and asymmetry is not in its
+/// own list of what it left out, so the answer is complete.
+#[test]
+fn asymmetric_property_is_modelled_by_the_tableau() {
+    let body = "ex:parentOf a owl:ObjectProperty , owl:AsymmetricProperty .\n\
+                ex:P a owl:Class .\n\
+                ex:a a ex:P ; ex:parentOf ex:b .\n\
+                ex:b a ex:P ; ex:parentOf ex:a .\n";
+    assert!(
+        !abox_is_consistent(body),
+        "ex:a and ex:b are each other's parent through an asymmetric property"
+    );
+    let store = Arc::new(GraphStore::new());
+    store.load_turtle(&format!("{PREFIXES}{body}"), None).expect("ontology must parse");
+    let reasoner = DlReasoner::from_graph(&store).expect("reasoner must build");
+    let listed = reasoner.constructs_not_modelled(&store);
+    assert!(
+        !listed.iter().any(|(label, _)| label == "owl:AsymmetricProperty"),
+        "the tableau reads owl:AsymmetricProperty, so it must not list it: {listed:?}"
     );
 }
 

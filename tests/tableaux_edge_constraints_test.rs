@@ -398,6 +398,210 @@ fn an_irreflexive_top_property_is_outside_dl() {
     assert_eq!(v["consistent"], false, "{v}");
 }
 
+// ── 3. Disjoint and asymmetric properties ─────────────────────────────
+
+/// HermiT: inconsistent.
+#[test]
+fn one_pair_in_two_disjoint_roles_is_inconsistent() {
+    inconsistent(
+        r#"
+        :r a owl:ObjectProperty ; owl:propertyDisjointWith :s . :s a owl:ObjectProperty .
+        :a a owl:NamedIndividual ; :r :b ; :s :b . :b a owl:NamedIndividual .
+        "#,
+    );
+}
+
+/// HermiT: `A` unsatisfiable. A `t` edge is an `r` edge and an `s` edge.
+#[test]
+fn a_shared_sub_role_breaks_disjointness() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty ; owl:propertyDisjointWith :s . :s a owl:ObjectProperty .
+        :t a owl:ObjectProperty ; rdfs:subPropertyOf :r , :s .
+        :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :t ; owl:someValuesFrom owl:Thing ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` satisfiable. The two successors are different nodes.
+#[test]
+fn disjoint_roles_to_different_successors_are_satisfiable() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty ; owl:propertyDisjointWith :s . :s a owl:ObjectProperty . :B a owl:Class .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :B ] ,
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `r` and `s` are below a functional `t`, so
+/// the two successors are merged into one pair in both roles.
+#[test]
+fn a_merge_puts_one_pair_in_two_disjoint_roles() {
+    classes(
+        r#"
+        :t a owl:ObjectProperty , owl:FunctionalProperty .
+        :r a owl:ObjectProperty ; rdfs:subPropertyOf :t ; owl:propertyDisjointWith :s .
+        :s a owl:ObjectProperty ; rdfs:subPropertyOf :t .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom owl:Thing ] ,
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom owl:Thing ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: inconsistent.
+#[test]
+fn all_disjoint_properties_is_read_pairwise() {
+    inconsistent(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty . :t a owl:ObjectProperty .
+        [] a owl:AllDisjointProperties ; owl:members ( :r :s :t ) .
+        :a a owl:NamedIndividual ; :s :b ; :t :b . :b a owl:NamedIndividual .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. A list member `[ owl:inverseOf :s ]` is the inverse
+/// of `s`, and `:b :s :a` puts `(a, b)` in it beside `:a :r :b`.
+#[test]
+fn an_inverse_in_a_disjointness_list_is_read_as_the_inverse() {
+    inconsistent(
+        r#"
+        :r a owl:ObjectProperty . :s a owl:ObjectProperty .
+        [] a owl:AllDisjointProperties ; owl:members ( :r [ owl:inverseOf :s ] ) .
+        :a a owl:NamedIndividual ; :r :b . :b a owl:NamedIndividual ; :s :a .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent.
+#[test]
+fn an_asymmetric_role_both_ways_is_inconsistent() {
+    inconsistent(
+        r#"
+        :r a owl:ObjectProperty , owl:AsymmetricProperty .
+        :a a owl:NamedIndividual ; :r :b . :b a owl:NamedIndividual ; :r :a .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. An asymmetric role is irreflexive.
+#[test]
+fn an_asymmetric_loop_is_inconsistent() {
+    inconsistent(
+        r#"
+        :r a owl:ObjectProperty , owl:AsymmetricProperty .
+        :a a owl:NamedIndividual ; :r :a .
+        "#,
+    );
+}
+
+/// HermiT: inconsistent. `:r` is typed by its characteristic and nothing
+/// else, which the OWL API reports as an undeclared object property, so the
+/// answer is outside DL. The assertions on `:r` are edges all the same.
+#[test]
+fn an_asymmetric_role_typed_only_by_its_characteristic_keeps_its_edges() {
+    let v = owl_dl(
+        r#"
+        :r a owl:AsymmetricProperty .
+        :a a owl:NamedIndividual ; :r :b . :b a owl:NamedIndividual ; :r :a .
+        "#,
+    );
+    assert_eq!(v["consistent"], false, "{v}");
+}
+
+/// HermiT: `A` unsatisfiable. `r` and `r⁻` are below a functional `q`, so an
+/// `A`'s `r`-successor and its `r⁻`-successor are one node, related to the
+/// `A` by `r` both ways.
+#[test]
+fn an_inverse_edge_breaks_asymmetry() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty , owl:AsymmetricProperty ; rdfs:subPropertyOf :q .
+        [ owl:inverseOf :r ] rdfs:subPropertyOf :q .
+        :q a owl:ObjectProperty , owl:FunctionalProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom owl:Thing ] ,
+            [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :r ] ; owl:someValuesFrom owl:Thing ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` satisfiable.
+#[test]
+fn an_asymmetric_two_step_chain_is_satisfiable() {
+    classes(
+        r#"
+        :r a owl:ObjectProperty , owl:AsymmetricProperty .
+        :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ;
+            owl:someValuesFrom [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :A ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// Disjointness between data properties is a statement about data values,
+/// which are not nodes here, so it stays listed. Datatypes are a later stage.
+#[test]
+fn disjoint_data_properties_stay_listed() {
+    let v = owl_dl(
+        r#"
+        :p a owl:DatatypeProperty ; owl:propertyDisjointWith :q . :q a owl:DatatypeProperty .
+        "#,
+    );
+    assert_eq!(v["complete"], false, "{v}");
+    let listed: Vec<String> = v["constructs_not_modelled"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["construct"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        listed.contains(&"owl:propertyDisjointWith on data properties".to_string()),
+        "{listed:?}"
+    );
+}
+
+/// `owl:topObjectProperty` is not simple, so a disjointness that names it is
+/// outside OWL 2 DL. The OWL API reports
+/// `UseOfNonSimplePropertyInDisjointPropertiesAxiom` and HermiT refuses the
+/// ontology. The ontology has a model, in which `A` is empty, so the report
+/// withholds `consistent: true`.
+#[test]
+fn disjointness_with_the_top_property_is_outside_dl() {
+    let v = owl_dl(
+        r#"
+        :s a owl:ObjectProperty . owl:topObjectProperty owl:propertyDisjointWith :s .
+        :A a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom owl:Thing ] .
+        "#,
+    );
+    assert_eq!(v["owl2_dl"]["in_owl2_dl"], false, "{v}");
+    assert!(v["consistent"].is_null(), "{v}");
+}
+
+/// `owl:topObjectProperty` is not simple, so making it asymmetric is outside
+/// OWL 2 DL. The OWL API reports
+/// `UseOfNonSimplePropertyInAsymmetricObjectPropertyAxiom` and HermiT refuses
+/// the ontology. The top property relates every pair both ways, so the axiom
+/// has no model, and the report keeps that `false`.
+#[test]
+fn an_asymmetric_top_property_is_outside_dl() {
+    let v = owl_dl(
+        r#"
+        owl:topObjectProperty a owl:AsymmetricProperty .
+        "#,
+    );
+    assert_eq!(v["owl2_dl"]["in_owl2_dl"], false, "{v}");
+    assert_eq!(v["consistent"], false, "{v}");
+}
+
 // ── Certificates ──────────────────────────────────────────────────────
 
 const LOOPS: &str = r#"
@@ -466,4 +670,25 @@ fn a_refutation_that_needs_the_self_restriction_says_so() {
         RefuteOutcome::NotFound(why) => assert!(why.contains("owl:hasSelf"), "{why}"),
         other => panic!("expected no refutation, got {}", other.describe()),
     }
+}
+
+/// Disjoint roles never reach the axioms `lean/Dl` checks, so a model would
+/// be checked against a weaker set.
+#[test]
+fn no_model_certificate_is_written_for_disjoint_roles() {
+    let dir = tempfile::tempdir().unwrap();
+    let reasoner = DlReasoner::from_graph(&store(
+        r#"
+        :r a owl:ObjectProperty ; owl:propertyDisjointWith :s . :s a owl:ObjectProperty . :B a owl:Class .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :B ] ,
+            [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom :B ] .
+        "#,
+    ))
+    .unwrap();
+    match reasoner.certify_tbox_consistent(dir.path()).unwrap() {
+        ModelOutcome::Refused(why) => assert!(why.contains("disjoint properties"), "{why}"),
+        other => panic!("expected a refusal, got {}", other.describe()),
+    }
+    assert_eq!(files_in(dir.path()), 0);
 }

@@ -36,14 +36,15 @@
 //! | ∃R.Self | hasSelf                   | ✅     |
 //! | Ref    | ReflexiveProperty          | ✅     |
 //! | Irr    | IrreflexiveProperty        | ✅     |
-//! |        | AsymmetricProperty         | ❌     |
+//! | Asy    | AsymmetricProperty         | ✅     |
+//! | Dis    | propertyDisjointWith (object properties) | ✅ |
+//! | Dis    | AllDisjointProperties (object properties) | ✅ |
 //!
-//! The ❌ row is a constraint on a pair of edges rather than on a node's
-//! concept membership, and the tableau has no rule that says it. It is
-//! reported by `DlReasoner::unmodelled_constructs`, which is how a reader
-//! learns that an answer did not take it into account. That reporting is the
-//! whole point: `owl:AsymmetricProperty` used to be in neither column, so an
-//! ontology using it got a clean verdict and no warning.
+//! A construct the tableau does not read is reported by
+//! `DlReasoner::unmodelled_constructs`, which is how a reader learns that an
+//! answer did not take it into account. That reporting is the whole point:
+//! `owl:AsymmetricProperty` used to be in neither the table nor that list, so
+//! an ontology using it got a clean verdict and no warning.
 //!
 //! A ✅ in this table is a claim about behaviour and has been wrong. `Fun` and
 //! `InvFun` carried one for a long time while the rule that enforces them could
@@ -105,6 +106,10 @@ const OWL_TRANSITIVE: &str = "<http://www.w3.org/2002/07/owl#TransitiveProperty>
 const OWL_SYMMETRIC: &str = "<http://www.w3.org/2002/07/owl#SymmetricProperty>";
 const OWL_REFLEXIVE: &str = "<http://www.w3.org/2002/07/owl#ReflexiveProperty>";
 const OWL_IRREFLEXIVE: &str = "<http://www.w3.org/2002/07/owl#IrreflexiveProperty>";
+const OWL_ASYMMETRIC: &str = "<http://www.w3.org/2002/07/owl#AsymmetricProperty>";
+const OWL_PROPERTY_DISJOINT_WITH: &str = "<http://www.w3.org/2002/07/owl#propertyDisjointWith>";
+const OWL_ALL_DISJOINT_PROPERTIES: &str = "<http://www.w3.org/2002/07/owl#AllDisjointProperties>";
+const OWL_DATATYPE_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#DatatypeProperty>";
 const OWL_INVERSE_OF: &str = "<http://www.w3.org/2002/07/owl#inverseOf>";
 const OWL_FUNCTIONAL: &str = "<http://www.w3.org/2002/07/owl#FunctionalProperty>";
 const OWL_INV_FUNCTIONAL: &str = "<http://www.w3.org/2002/07/owl#InverseFunctionalProperty>";
@@ -522,6 +527,7 @@ impl OwlParser {
         let mut functional_roles: HashSet<u32> = HashSet::new();
         let mut inv_functional_roles: HashSet<u32> = HashSet::new();
         let mut object_properties: HashSet<u32> = HashSet::new();
+        let mut disjoint_roles: Vec<(u32, u32)> = Vec::new();
         let mut individual_types: HashMap<u32, HashSet<u32>> = HashMap::new();
         let mut individual_anon_types: HashMap<u32, Vec<Concept>> = HashMap::new();
         let mut role_assertions: Vec<(u32, u32, u32)> = Vec::new();
@@ -685,6 +691,65 @@ impl OwlParser {
             }
             self.self_restrictions = true;
         }
+
+        // Disjoint object properties, from `owl:propertyDisjointWith` and from
+        // each pair of an `owl:AllDisjointProperties` list. A pair with a
+        // declared data property is left out, since data values are not nodes
+        // here; `DlReasoner::unmodelled_by` reports the axiom instead. This
+        // runs here, before the ABox is read, so a role named only by these
+        // axioms is an object property and its assertions are edges.
+        let datatype_props: HashSet<String> = subject_types
+            .iter()
+            .filter(|(_, types)| types.iter().any(|t| t == OWL_DATATYPE_PROPERTY))
+            .map(|(s, _)| s.clone())
+            .collect();
+        let mut disjoint_nodes: Vec<(String, String)> = self
+            .index
+            .by_subject
+            .iter()
+            .flat_map(|(s, pairs)| {
+                pairs
+                    .iter()
+                    .filter(|(p, _)| p == OWL_PROPERTY_DISJOINT_WITH)
+                    .map(move |(_, o)| (s.clone(), o.clone()))
+            })
+            .collect();
+        let all_disjoint: Vec<String> = subject_types
+            .iter()
+            .filter(|(_, types)| types.iter().any(|t| t == OWL_ALL_DISJOINT_PROPERTIES))
+            .map(|(s, _)| s.clone())
+            .collect();
+        for x in all_disjoint {
+            let Some(head) = self.index.object(&x, OWL_MEMBERS) else { continue };
+            let members = self.index.walk_list(&head);
+            for i in 0..members.len() {
+                for j in i + 1..members.len() {
+                    disjoint_nodes.push((members[i].clone(), members[j].clone()));
+                }
+            }
+        }
+        for (a, b) in disjoint_nodes {
+            if datatype_props.contains(&a) || datatype_props.contains(&b) {
+                continue;
+            }
+            let (ra, rb) = (self.role_of(&a), self.role_of(&b));
+            object_properties.insert(ra);
+            object_properties.insert(rb);
+            disjoint_roles.push((ra, rb));
+        }
+        // `Asymmetric(r)` is `Disjoint(r, r⁻)` (SROIQ; Horrocks, Kutz and
+        // Sattler, KR 2006): no pair is in `r` both ways, a loop included. An
+        // inverse minted here joins the late inverse closure below.
+        for (s, types) in &subject_types {
+            if types.iter().any(|t| t == OWL_ASYMMETRIC) {
+                let r = self.role_of(s);
+                let inv = self.inverse_of(r);
+                object_properties.insert(r);
+                disjoint_roles.push((r, inv));
+            }
+        }
+        disjoint_roles.sort_unstable();
+        disjoint_roles.dedup();
 
         // Collect sub-property relations
         let subprop_pairs: Vec<(String, String)> = self
@@ -1179,8 +1244,9 @@ impl OwlParser {
         //     produces an edge. A subject carrying nothing but `rdfs:label` or a
         //     `rdfs:subClassOf` is schema and stays out.
         // `object_properties` is complete by this point: it is filled from the
-        // explicit typing, from the four characteristic types and from both sides
-        // of every `owl:inverseOf` pair, all above.
+        // explicit typing, from the characteristic types, from both sides of
+        // every `owl:inverseOf` pair and from every role a disjointness names,
+        // all above.
         let already: HashSet<&str> = individual_subjects.iter().map(|s| s.as_str()).collect();
         let mut untyped_role_subjects: Vec<String> = Vec::new();
         for (subject, pairs) in &self.index.by_subject {
@@ -1440,6 +1506,7 @@ impl OwlParser {
             data_assertions,
             definitions,
             self_restrictions: self.self_restrictions,
+            disjoint_roles,
         }
     }
 
@@ -1687,6 +1754,8 @@ pub(crate) struct ParseResult {
     pub(crate) self_differences: u64,
     /// Whether any `∃R.Self` or `¬∃R.Self` was read. See `OwlParser`.
     pub(crate) self_restrictions: bool,
+    /// Pairs of disjoint object properties, an asymmetric `r` as `(r, r⁻)`.
+    pub(crate) disjoint_roles: Vec<(u32, u32)>,
 }
 
 /// The OWL parser's reading of a triple set, before `ProcessedTBox` absorbs it.
@@ -2130,6 +2199,14 @@ struct ProcessedTBox {
     /// was read or two roles are disjoint. Set by `DlReasoner::from_graph`.
     /// Without one, `clash` never walks the edges.
     edge_constraints: bool,
+    /// Pairs of disjoint roles, an asymmetric `r` as `(r, r⁻)`. Read by
+    /// `Tableau::edge_clash`.
+    disjoint_roles: Vec<(u32, u32)>,
+    /// For each role, the pairs of `disjoint_roles` an edge on it can bear
+    /// on: those with a role, or the inverse of one, at or above it. So
+    /// `Tableau::edge_clash` looks up each stored edge's role instead of
+    /// trying every pair on every edge.
+    disjoint_by_role: HashMap<u32, Vec<(u32, u32)>>,
 }
 
 /// Role-level axioms, grouped so `ProcessedTBox::new` keeps a workable
@@ -2143,6 +2220,7 @@ struct RoleAxioms<'a> {
     inv_functional_roles: &'a HashSet<u32>,
     role_domains: &'a [(u32, Concept)],
     role_ranges: &'a [(u32, Concept)],
+    disjoint_roles: &'a [(u32, u32)],
 }
 
 impl ProcessedTBox {
@@ -2160,6 +2238,7 @@ impl ProcessedTBox {
             inv_functional_roles,
             role_domains,
             role_ranges,
+            disjoint_roles,
         } = roles;
         // ── GCI absorption ──────────────────────────────────────────────
         //
@@ -2272,6 +2351,10 @@ impl ProcessedTBox {
         for (a, b) in disjoint_pairs {
             collect_roles(a, &mut roles_named);
             collect_roles(b, &mut roles_named);
+        }
+        for &(a, b) in disjoint_roles {
+            roles_named.insert(a);
+            roles_named.insert(b);
         }
         for r in roles_named {
             absorber.inverse_of(r);
@@ -2454,6 +2537,35 @@ impl ProcessedTBox {
         if universal_roles.iter().any(|r| empty_roles.contains(r)) {
             gcis.push(Concept::Bottom);
         }
+        // Two disjoint roles that are both universal relate every pair, so no
+        // pair can be in only one of them and no model exists: the domain is
+        // never empty. `Asymmetric(u)` is `Disjoint(u, u⁻)`. Every other case
+        // clashes on a stored edge in `Tableau::edge_clash`.
+        if disjoint_roles
+            .iter()
+            .any(|(a, b)| universal_roles.contains(a) && universal_roles.contains(b))
+        {
+            gcis.push(Concept::Bottom);
+        }
+        // `related(x, r, y)` holds through an edge on a role at or below `r`,
+        // stored at `x`, or at or below `r⁻`, stored at `y`. So an edge on `t`
+        // can bear on a pair `(r, s)` only if `t` is at or below one of `r`,
+        // `s`, `r⁻` and `s⁻`.
+        let mut disjoint_by_role: HashMap<u32, Vec<(u32, u32)>> = HashMap::new();
+        for &(a, b) in disjoint_roles {
+            for r in [a, b] {
+                for top in std::iter::once(r).chain(inverse_roles.get(&r).copied()) {
+                    let below = super_to_sub_map.get(&top).into_iter().flatten().copied();
+                    for t in std::iter::once(top).chain(below) {
+                        disjoint_by_role.entry(t).or_default().push((a, b));
+                    }
+                }
+            }
+        }
+        for v in disjoint_by_role.values_mut() {
+            v.sort_unstable();
+            v.dedup();
+        }
         let mut universal_in_tbox = false;
         let mut universal_counts: BTreeSet<Concept> = BTreeSet::new();
         let absorbed_concepts = gcis
@@ -2487,6 +2599,8 @@ impl ProcessedTBox {
             nominals: HashSet::new(),
             nominals_in_play: false,
             edge_constraints: false,
+            disjoint_roles: disjoint_roles.to_vec(),
+            disjoint_by_role,
         }
     }
 }
@@ -4593,9 +4707,11 @@ impl Tableau {
 
     /// The clashes that are about edges rather than labels (SROIQ; Horrocks,
     /// Kutz and Sattler, KR 2006): `¬∃r.Self` on a node that is `r`-related to
-    /// itself. Blocked nodes are skipped, as in `clash`: a blocked node is
-    /// replaced by its blocker in the model. With the clash's choice points
-    /// comes the line `clash` puts in the explanation trace.
+    /// itself, and two nodes related by both roles of a disjoint pair, a loop
+    /// included, so an asymmetric role is irreflexive. Blocked nodes are
+    /// skipped, as in `clash`: a blocked node is replaced by its blocker in
+    /// the model. With the clash's choice points comes the line `clash` puts
+    /// in the explanation trace.
     fn edge_clash(&self) -> Option<(Dep, String)> {
         if !self.tbox.edge_constraints {
             return None;
@@ -4607,14 +4723,41 @@ impl Tableau {
             if n.blocked {
                 continue;
             }
-            let mut labels: Vec<&Concept> = n.labels.iter().collect();
-            labels.sort_unstable();
-            for l in labels {
-                if let Concept::NotSelfRole(r) = l
-                    && let Some(mut d) = self.related(x, *r, x)
-                {
-                    d.extend(self.label_dep(x, l));
+            let mut not_self: Vec<u32> = n
+                .labels
+                .iter()
+                .filter_map(|l| if let Concept::NotSelfRole(r) = l { Some(*r) } else { None })
+                .collect();
+            not_self.sort_unstable();
+            for r in not_self {
+                if let Some(mut d) = self.related(x, r, x) {
+                    d.extend(self.label_dep(x, &Concept::NotSelfRole(r)));
                     return Some((d, format!("Clash: node {x} carries ¬∃{r}.Self and is its own {r}-neighbour")));
+                }
+            }
+            if self.tbox.disjoint_by_role.is_empty() {
+                continue;
+            }
+            // Each stored edge, by its role, against the pairs it can bear
+            // on. A clash needs a stored edge on at least one of the two
+            // roles; the case with neither is the both-universal one, which
+            // `ProcessedTBox::new` makes `⊥`. Both directions are tried,
+            // since an edge stored at `x` can say `y r x`.
+            let mut edges: Vec<(u32, u32)> =
+                n.edges.iter().flat_map(|(&t, ys)| ys.iter().map(move |&y| (t, y))).collect();
+            edges.sort_unstable();
+            for (t, y) in edges {
+                let Some(pairs) = self.tbox.disjoint_by_role.get(&t) else { continue };
+                for &(r, s) in pairs {
+                    for (a, b) in [(x, y), (y, x)] {
+                        if let (Some(mut d), Some(e)) = (self.related(a, r, b), self.related(a, s, b)) {
+                            d.extend(e);
+                            return Some((
+                                d,
+                                format!("Clash: node {a} is related to node {b} by both {r} and {s}, which are disjoint"),
+                            ));
+                        }
+                    }
                 }
             }
         }
@@ -4942,10 +5085,11 @@ impl DlReasoner {
                 inv_functional_roles: &result.inv_functional_roles,
                 role_domains: &result.role_domains,
                 role_ranges: &result.role_ranges,
+                disjoint_roles: &result.disjoint_roles,
             },
             &mut result.interner,
         );
-        tbox.edge_constraints = result.self_restrictions;
+        tbox.edge_constraints = result.self_restrictions || !tbox.disjoint_roles.is_empty();
 
         // The parser makes a functional data property a role, so its values
         // are nodes the functional bound counts, but a sub-property of one
@@ -7726,15 +7870,18 @@ impl DlReasoner {
                     .to_string(),
             ));
         }
-        // `lean/Dl` has no self restriction, so a model written for it would
-        // be checked against a weaker axiom set than the one the reasoner
-        // answered for. Folding a blocked graph can also make the loop that
-        // `¬∃r.Self` forbids. So none is written.
-        if axioms.iter().any(|a| a.mentions_self()) {
+        // `lean/Dl` has no self restriction and no disjointness of roles, so
+        // a model written for it would be checked against a weaker axiom set
+        // than the one the reasoner answered for. Disjoint roles never reach
+        // `DlAxiom` at all, so nothing in the checked set would say them.
+        // Folding a blocked graph can also make the loop that `¬∃r.Self`
+        // forbids, or the pair two disjoint roles forbid. So none is written.
+        if !self.tbox.disjoint_roles.is_empty() || axioms.iter().any(|a| a.mentions_self()) {
             return Ok(ModelOutcome::Refused(
                 "the axioms use a self restriction (owl:hasSelf, or a reflexive or irreflexive \
-                 property), which the lean/Dl fragment cannot state, so no model is written for \
-                 oo-dlmodel to check"
+                 property) or disjoint properties (owl:propertyDisjointWith, \
+                 owl:AllDisjointProperties, or an asymmetric property), which the lean/Dl \
+                 fragment cannot state, so no model is written for oo-dlmodel to check"
                     .to_string(),
             ));
         }
@@ -8063,8 +8210,14 @@ impl DlReasoner {
             ["owl:sameAs", "owl:differentFrom", "owl:oneOf", "owl:hasValue", "owl:AllDifferent"];
         // Read by the tableau's edge rules, stage R1 of SROIQ (Horrocks, Kutz
         // and Sattler, KR 2006). The EL classifier has none of them.
-        const BY_EDGE_RULES: [&str; 3] =
-            ["owl:hasSelf", "owl:ReflexiveProperty", "owl:IrreflexiveProperty"];
+        const BY_EDGE_RULES: [&str; 6] = [
+            "owl:hasSelf",
+            "owl:ReflexiveProperty",
+            "owl:IrreflexiveProperty",
+            "owl:AsymmetricProperty",
+            "owl:propertyDisjointWith",
+            "owl:AllDisjointProperties",
+        ];
         let count = |q: &str| -> u64 {
             let Ok(raw) = graph.sparql_select_union(q) else { return 0 };
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else { return 0 };
@@ -8074,18 +8227,9 @@ impl DlReasoner {
                 .and_then(|s| s.parse::<u64>().ok())
                 .unwrap_or(0)
         };
-        // `owl:AsymmetricProperty` sits here rather than in the tableau, and the
-        // choice is worth stating. Asymmetry is a constraint on a PAIR of edges
-        // (`a r b` forbids `b r a`), not a concept membership, so unlike every
-        // characteristic the tableau does model it cannot be expressed as a label
-        // on a node in SHIQ without nominals — the ALCOIQ encoding needs `{a}` to
-        // say "the r-successor that is this individual". Modelling it would mean
-        // a new edge-level clash rule and a new termination argument. Declaring it
-        // costs a line and is honest, which is what this list is for. Until it was
-        // added here it was in NEITHER place: not implemented, and not declared,
-        // so an ontology leaning on asymmetry got a clean verdict with no sign
-        // that a constraint had been dropped. That is the one outcome this list
-        // exists to prevent.
+        // The tableau's edge rules read `owl:AsymmetricProperty` as a pair of
+        // disjoint roles, `r` and `r⁻`, so it stays listed for the EL
+        // classifier alone.
         const NOT_MODELLED: [(&str, &str); 14] = [
             ("owl:sameAs", "http://www.w3.org/2002/07/owl#sameAs"),
             ("owl:differentFrom", "http://www.w3.org/2002/07/owl#differentFrom"),
@@ -8154,6 +8298,19 @@ impl DlReasoner {
             );
             if n > 0 {
                 found.push(("owl:hasSelf with a value other than true".to_string(), n));
+            }
+            let n = count(
+                "SELECT (COUNT(*) AS ?n) WHERE { \
+                 { ?p <http://www.w3.org/2002/07/owl#propertyDisjointWith> ?q . \
+                   { ?p a <http://www.w3.org/2002/07/owl#DatatypeProperty> } \
+                   UNION { ?q a <http://www.w3.org/2002/07/owl#DatatypeProperty> } } \
+                 UNION { ?x a <http://www.w3.org/2002/07/owl#AllDisjointProperties> ; \
+                         <http://www.w3.org/2002/07/owl#members> ?l . \
+                         FILTER EXISTS { ?l <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest>*/<http://www.w3.org/1999/02/22-rdf-syntax-ns#first> ?m . \
+                                         ?m a <http://www.w3.org/2002/07/owl#DatatypeProperty> } } }",
+            );
+            if n > 0 {
+                found.push(("owl:propertyDisjointWith on data properties".to_string(), n));
             }
         }
         // A data restriction is known by its property's declaration or by

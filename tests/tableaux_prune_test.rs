@@ -81,12 +81,12 @@ fn finished(v: &serde_json::Value) {
     assert_eq!(v["abox"]["undecided"], false, "{v}");
 }
 
-/// `owl2-1-692` without its two axioms the engine does not model (an
-/// `owl:AsymmetricProperty` and a bound on an `owl:oneOf`). `a1 r0 a1`, `a1
-/// r1 a0`, `r0 ⊑ r1` and `r1` functional make `a0` and `a1` one element;
-/// `C1 ≡ ∃r0⁻.C1` gives it a generated `r0⁻` successor, and `r0` inverse
-/// functional merges that successor into it. HermiT: consistent, with
-/// `C3 ⊑ C1`.
+/// `owl2-1-692` without the two axioms the engine did not model when the
+/// case was found (an `owl:AsymmetricProperty` and a bound on an
+/// `owl:oneOf`). `a1 r0 a1`, `a1 r1 a0`, `r0 ⊑ r1` and `r1` functional make
+/// `a0` and `a1` one element; `C1 ≡ ∃r0⁻.C1` gives it a generated `r0⁻`
+/// successor, and `r0` inverse functional merges that successor into it.
+/// HermiT: consistent, with `C3 ⊑ C1`.
 #[test]
 fn owl2_1_692_without_its_unmodelled_axioms_is_consistent() {
     let v = owl_dl(
@@ -117,11 +117,12 @@ fn owl2_1_692_without_its_unmodelled_axioms_is_consistent() {
 }
 
 /// `owl2-1-692` as generated. HermiT: inconsistent, since `a1 r0 a1` and
-/// `r0 ⊑ r1` relate `a1` to itself by the asymmetric `r1`. The engine does
-/// not model asymmetry, so it withholds the answer, but the search now
-/// finishes. The `owl:oneOf` is read as nominals and is not reported.
+/// `r0 ⊑ r1` relate `a1` to itself by the asymmetric `r1`. The engine reads
+/// asymmetry now, as `r1` disjoint from its inverse, so it finds that clash
+/// and the answer is complete. The `owl:oneOf` is read as nominals. Neither
+/// is reported.
 #[test]
-fn owl2_1_692_as_generated_finishes_and_reports_what_it_does_not_model() {
+fn owl2_1_692_as_generated_finishes_and_is_inconsistent() {
     let v = owl_dl(
         r#"
         <http://oo-dl-differential.invalid/gen/ontology> a owl:Ontology .
@@ -146,15 +147,15 @@ fn owl2_1_692_as_generated_finishes_and_reports_what_it_does_not_model() {
         "#,
     );
     finished(&v);
-    assert_eq!(v["consistent"], serde_json::Value::Null, "{v}");
-    assert_eq!(v["complete"], false, "{v}");
+    assert_eq!(v["consistent"], false, "{v}");
+    assert_eq!(v["complete"], true, "{v}");
     let reported: Vec<&str> = v["constructs_not_modelled"]
         .as_array()
         .unwrap()
         .iter()
         .filter_map(|c| c["construct"].as_str())
         .collect();
-    assert!(reported.contains(&"owl:AsymmetricProperty"), "{v}");
+    assert!(!reported.contains(&"owl:AsymmetricProperty"), "{v}");
     assert!(!reported.contains(&"owl:oneOf"), "{v}");
 }
 
