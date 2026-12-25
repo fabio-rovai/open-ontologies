@@ -2620,3 +2620,117 @@ fn a_value_on_a_property_declared_only_by_use_is_reported() {
         Hermit::Refused("IllegalArgumentException"),
     );
 }
+
+// ── 14. Base64 constants, which HermiT reads as hexBinary values ─────────
+//
+// HermiT 1.4.3 types every `xsd:base64Binary` constant as the `xsd:hexBinary`
+// value with its octets, so there the constant is in a hexBinary range and in
+// no base64Binary range. The differential's `dt-bin` cases found it. Each
+// test gives HermiT's answer; the engine answers what both readings support.
+
+/// HermiT: `A` satisfiable. By the specification the base64Binary value is
+/// outside every hexBinary range, so `A` is unsatisfiable.
+#[test]
+fn a_base64_constant_meets_a_hex_range_in_one_reading() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:hexBinary ; owl:withRestrictions ( [ xsd:length "1"^^xsd:nonNegativeInteger ] ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue "AA=="^^xsd:base64Binary ] .
+        "#,
+        "xsd:base64Binary constant",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable. By the specification one octet is within a
+/// maximum length of one, so `A` is satisfiable.
+#[test]
+fn a_base64_constant_misses_a_base64_range_in_one_reading() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:base64Binary ; owl:withRestrictions ( [ xsd:maxLength "1"^^xsd:nonNegativeInteger ] ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue "AA=="^^xsd:base64Binary ] .
+        "#,
+        "xsd:base64Binary constant",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: consistent. By the specification the value is outside the range,
+/// so the ontology is inconsistent.
+#[test]
+fn an_asserted_base64_value_meets_a_hex_range_in_one_reading() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty ; rdfs:range xsd:hexBinary .
+        :a a owl:NamedIndividual ; :p "AA=="^^xsd:base64Binary .
+        "#,
+        "xsd:base64Binary constant",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: inconsistent, for a base64Binary value under a base64Binary range.
+/// By the specification the ontology is consistent.
+#[test]
+fn an_asserted_base64_value_misses_its_own_range_in_one_reading() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty ; rdfs:range xsd:base64Binary .
+        :a a owl:NamedIndividual ; :p "AgM="^^xsd:base64Binary .
+        "#,
+        "xsd:base64Binary constant",
+        Hermit::Inconsistent,
+    );
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:base64Binary ; owl:withRestrictions ( [ xsd:maxLength "1"^^xsd:nonNegativeInteger ] ) ] ] .
+        :a a owl:NamedIndividual , :A ; :p "AA=="^^xsd:base64Binary .
+        "#,
+        "xsd:base64Binary constant",
+        Hermit::Inconsistent,
+    );
+}
+
+/// HermiT: inconsistent. Two base64Binary constants with different octets are
+/// two values in both readings, so the engine still says so.
+#[test]
+fn two_base64_constants_with_different_octets_differ_in_both_readings() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p "AA=="^^xsd:base64Binary , "AQ=="^^xsd:base64Binary .
+        "#,
+        "xsd:base64Binary constant",
+        Hermit::Inconsistent,
+    );
+    assert_eq!(v["consistent"], false, "{v}");
+}
+
+/// HermiT: consistent, and `A` satisfiable. A hexBinary constant and the
+/// base64Binary datatype read alike in both, so neither is reported.
+#[test]
+fn a_hex_constant_and_the_base64_datatype_are_read_exactly() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty ; rdfs:range xsd:hexBinary .
+        :a a owl:NamedIndividual ; :p "0203"^^xsd:hexBinary .
+        "#,
+        &[],
+    );
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:base64Binary ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:base64Binary ; owl:withRestrictions ( [ xsd:maxLength "1"^^xsd:nonNegativeInteger ] ) ] ] .
+        "#,
+        &[],
+    );
+}

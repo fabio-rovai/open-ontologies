@@ -2053,6 +2053,15 @@ impl OwlParser {
                 let pair = ValueSet::of_value(&Value::Hex(o.clone())).union(&ValueSet::of_value(&Value::Base64(o.clone())));
                 return both(pair);
             }
+            // HermiT reads every `xsd:base64Binary` constant as the
+            // `xsd:hexBinary` value with its octets (HermiT 1.4.3 types the
+            // value `HEX_BINARY` when it parses it), so the constant is in a
+            // hexBinary range and in no base64Binary range there.
+            Value::Base64(o) => {
+                self.note("xsd:base64Binary constant");
+                let pair = ValueSet::of_value(&Value::Hex(o.clone())).union(&ValueSet::of_value(&v));
+                return both(pair);
+            }
             Value::Double(0 | 0x8000_0000_0000_0000) if self.census.double_zeros => {
                 self.note("xsd:double constants +0 and -0");
                 let zeros = ValueSet::of_value(&Value::Double(0)).union(&ValueSet::of_value(&Value::Double(0x8000_0000_0000_0000)));
