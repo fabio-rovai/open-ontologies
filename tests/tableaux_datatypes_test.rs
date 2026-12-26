@@ -17,6 +17,7 @@
 //! Where this engine reads a construct approximately or not at all, the test
 //! asserts that the run reports it and claims no answer HermiT contradicts.
 
+use open_ontologies::classify_el::classify;
 use open_ontologies::dl_refute::RefuteOutcome;
 use open_ontologies::graph::GraphStore;
 use open_ontologies::reason::Reasoner;
@@ -3035,4 +3036,55 @@ fn a_blank_node_value_and_its_edge_meet() {
         [] :fp "x" ; :r :b .
         "#,
     );
+}
+
+// ── 18. The EL classifier ────────────────────────────────────────────────
+
+/// The EL classifier's subsumptions and unsatisfiable classes for `body`, by
+/// local name.
+fn el(body: &str) -> (BTreeSet<(String, String)>, BTreeSet<String>) {
+    let r = classify(&store(body)).unwrap();
+    assert!(!r.complete, "a data restriction is not modelled: {:?}", r.incompleteness);
+    let pairs = r.subsumptions.iter().map(|(a, b)| (local(a), local(b))).collect();
+    let unsat = r.unsatisfiable.iter().map(|c| local(c)).collect();
+    (pairs, unsat)
+}
+
+const EL_CLASSES: &str = r#"
+    :p a owl:DatatypeProperty . :q a owl:DatatypeProperty .
+    :A a owl:Class . :C a owl:Class . :D a owl:Class . :E a owl:Class .
+"#;
+
+/// HermiT: `D ⊑ C` in each. A data restriction keeps its data role in the EL
+/// classifier, so the domain of the role, or of a role above it, applies to
+/// it as to an object restriction.
+#[test]
+fn the_el_classifier_puts_a_data_restriction_under_its_domain() {
+    for axioms in [
+        ":p rdfs:domain :C . :D rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] .",
+        ":p rdfs:domain :C . :D rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minCardinality \"1\"^^xsd:nonNegativeInteger ] .",
+        ":p rdfs:domain :C . :D rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue 3 ] .",
+        ":p rdfs:subPropertyOf :q . :q rdfs:domain :C . :D rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] .",
+    ] {
+        let (pairs, _) = el(&format!("{EL_CLASSES}{axioms}"));
+        assert!(pairs.contains(&("D".to_string(), "C".to_string())), "{axioms}: {pairs:?}");
+    }
+}
+
+/// HermiT: `A` unsatisfiable. No value of `p` is allowed, and one is required.
+#[test]
+fn the_el_classifier_finds_no_room_for_a_required_value() {
+    let (_, unsat) = el(&format!(
+        "{EL_CLASSES}:A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:maxCardinality \"0\"^^xsd:nonNegativeInteger ] , [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] ."
+    ));
+    assert_eq!(unsat, set(&["A"]));
+}
+
+/// HermiT: `D ⊑ E`. One data range is one name to the EL classifier.
+#[test]
+fn the_el_classifier_matches_one_data_range_on_both_sides() {
+    let (pairs, _) = el(&format!(
+        "{EL_CLASSES}:E owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] . :D rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] ."
+    ));
+    assert!(pairs.contains(&("D".to_string(), "E".to_string())), "{pairs:?}");
 }
