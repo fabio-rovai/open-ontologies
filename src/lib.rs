@@ -4,6 +4,7 @@
 pub mod align;
 pub mod align_fuzzy;
 pub mod anonymous_inverse;
+pub mod automata;
 pub mod batch;
 pub mod connect;
 pub mod daemon;
