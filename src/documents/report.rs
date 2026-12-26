@@ -8,6 +8,7 @@ use serde_json::Value;
 use super::gates::{
     MISSING_FIELD, NOT_A_TERM, QUOTE_NOT_IN_DOCUMENT, VALUE_NOT_IN_QUOTE, WRONG_KIND,
 };
+use super::settle::{ENTITY, Merge, RELATION};
 use super::store::{Conflict, RejectedView};
 
 /// What one reading, or the whole store, comes to.
@@ -22,6 +23,13 @@ pub struct Tally {
     pub skipped: usize,
     pub pending_chunks: usize,
     pub conflicts: Vec<Conflict>,
+    /// The merges the facts rest on.
+    pub settled: Vec<Merge>,
+    /// Groups the extractor proposed and the gate refused.
+    pub refused_groups: usize,
+    /// Why terms were not settled, when a settling reply could not be read or
+    /// its request failed.
+    pub not_settled: Vec<String>,
 }
 
 pub fn plural(n: usize, one: &str, many: &str) -> String {
@@ -125,9 +133,75 @@ pub fn dropped_sentence(rejected: &[RejectedView]) -> String {
     format!("Dropped {}.", and_list(&parts))
 }
 
+/// How many wordings and names were read as the same term, by group: `3
+/// wordings as the same relation and 2 names as the same entity`. A group is
+/// every merge onto one canonical term, which counts as a wording too.
+fn settled_counts(merges: &[Merge], kind: &str) -> (usize, usize) {
+    let mut groups: std::collections::BTreeMap<&str, std::collections::BTreeSet<String>> =
+        std::collections::BTreeMap::new();
+    for m in merges.iter().filter(|m| m.kind == kind) {
+        let terms = groups.entry(m.canonical_iri.as_str()).or_default();
+        terms.insert(super::names::normalise_label(&m.term));
+        terms.insert(super::names::normalise_label(&m.canonical));
+    }
+    (groups.len(), groups.values().map(|terms| terms.len()).sum())
+}
+
+/// The sentence a summary leads with when facts were settled under other
+/// terms: `Treated 3 wordings as the same relation, listed below.`
+pub fn settled_sentence(merges: &[Merge]) -> Option<String> {
+    let part = |kind: &str, one: &str, many: &str, things: &str| {
+        let (groups, wordings) = settled_counts(merges, kind);
+        match groups {
+            0 => None,
+            1 => Some(format!("{wordings} {things} as the same {one}")),
+            g => Some(format!("{wordings} {things} as {g} {many}")),
+        }
+    };
+    let parts: Vec<String> = [
+        part(RELATION, "relation", "relations", "wordings"),
+        part(ENTITY, "entity", "entities", "names"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| format!("Treated {}, listed below.", and_list(&parts)))
+}
+
+/// One merge in words: `"named chief executive" as "chief executive"`.
+pub fn merge_phrase(m: &Merge) -> String {
+    let q = |s: &str| format!("\"{s}\"");
+    if m.inverse {
+        format!(
+            "{} as the inverse of {} ({}, {})",
+            q(&m.term),
+            q(&m.canonical),
+            m.kind,
+            m.basis
+        )
+    } else {
+        format!(
+            "{} as {} ({}, {})",
+            q(&m.term),
+            q(&m.canonical),
+            m.kind,
+            m.basis
+        )
+    }
+}
+
 /// The plain summary a reading opens with.
 pub fn summary(t: &Tally) -> String {
     let mut out: Vec<String> = Vec::new();
+    if let Some(lead) = settled_sentence(&t.settled) {
+        out.push(lead);
+    }
+    if t.refused_groups > 0 {
+        out.push(format!(
+            "Refused {} the extractor proposed, listed below.",
+            plural(t.refused_groups, "group of terms", "groups of terms")
+        ));
+    }
     out.push(format!(
         "Read {} in {}.",
         plural(t.documents, "document", "documents"),
@@ -153,6 +227,16 @@ pub fn summary(t: &Tally) -> String {
         out.push(format!(
             "The extractor failed on {}, listed below.",
             plural(t.failed_chunks, "chunk", "chunks")
+        ));
+    }
+    if let Some(why) = t.not_settled.first() {
+        let more = match t.not_settled.len() {
+            1 => String::new(),
+            n => format!(", and {} more", plural(n - 1, "request", "requests")),
+        };
+        out.push(format!(
+            "Some terms were not settled: {}{more}.",
+            why.trim_end_matches('.')
         ));
     }
     if t.pending_chunks > 0 {
@@ -203,6 +287,37 @@ pub fn human(report: &Value) -> String {
                     s(&v["quote"])
                 ));
             }
+            for m in c["rests_on"].as_array().into_iter().flatten() {
+                if let Ok(m) = serde_json::from_value::<Merge>(m.clone()) {
+                    out.push_str(&format!("    rests on {}\n", merge_phrase(&m)));
+                }
+            }
+        }
+    }
+    if let Some(ms) = report["settled"].as_array().filter(|m| !m.is_empty()) {
+        out.push_str("\nTreated as the same\n");
+        for m in ms {
+            if let Ok(merge) = serde_json::from_value::<Merge>(m.clone()) {
+                out.push_str(&format!(
+                    "  {}, {}\n",
+                    merge_phrase(&merge),
+                    plural(m["facts"].as_u64().unwrap_or(0) as usize, "fact", "facts")
+                ));
+            }
+        }
+    }
+    if let Some(rs) = report["settling"]["refused"]
+        .as_array()
+        .filter(|r| !r.is_empty())
+    {
+        out.push_str("\nGroups of terms refused\n");
+        for r in rs {
+            out.push_str(&format!(
+                "  {} \"{}\": {}\n",
+                s(&r["kind"]),
+                s(&r["canonical"]),
+                s(&r["reason"])
+            ));
         }
     }
     if let Some(rs) = report["rejected"].as_array().filter(|r| !r.is_empty()) {

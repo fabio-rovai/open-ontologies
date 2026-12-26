@@ -543,6 +543,12 @@ enum Commands {
     /// between documents are listed with both sources. A document read before
     /// and unchanged is skipped; a changed one replaces its old facts.
     ///
+    /// Each chunk is sent with the terms already in use. Once every chunk is
+    /// back, one more request asks which new predicates and names mean the
+    /// same as another, so that facts worded differently are compared; the
+    /// answer is checked before it is applied, and every merge is listed with
+    /// the wording each document used.
+    ///
     /// `read` and `conflicts` always use the persistent store in the data
     /// directory (`--data-dir`, default ~/.open-ontologies), whatever the
     /// storage mode, so `conflicts` reports on what an earlier `read` stored.
@@ -586,6 +592,12 @@ enum Commands {
         /// .ttl, TriG with the sources graph for .trig.
         #[arg(long)]
         out: Option<String>,
+        /// Do not ask, once every chunk is read, which new predicates and
+        /// names mean the same as another. Facts are then compared only
+        /// where the documents word them alike; a name with a trailing legal
+        /// form and the same name without one are still one entity.
+        #[arg(long)]
+        no_settle: bool,
     },
     /// Print the contradictions among the documents read, from the store
     ///
@@ -3768,6 +3780,7 @@ async fn async_main() -> anyhow::Result<()> {
             base,
             ontology,
             out,
+            no_settle,
         } => {
             use open_ontologies::documents::{client, run};
             use std::io::IsTerminal;
@@ -3814,6 +3827,7 @@ async fn async_main() -> anyhow::Result<()> {
                 timeout: std::time::Duration::from_secs(timeout),
                 max_tokens,
                 progress: std::io::stderr().is_terminal(),
+                settle: !no_settle,
             };
             let mut report = run::read(&graph, &inputs, &options)
                 .await

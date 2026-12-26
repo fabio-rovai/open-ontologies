@@ -15,6 +15,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::chunk::Chunk;
+use super::settle::Terms;
 use super::vocab::{PropertyKind, Vocabulary};
 use crate::graph::GraphStore;
 
@@ -31,9 +32,9 @@ Each fact is one relationship or attribute the passage states outright. Leave ou
 - "quote" is the sentence the fact comes from, copied from the passage exactly, character for character. Do not shorten it, reword it or join two sentences.
 - "object" must appear word for word in the quote.
 - "subject" is the full name of the thing the fact is about, as the passage gives it, even when the quote calls it "it" or "the company".
+- The subject is the thing the attribute or relationship belongs to, and "predicate" names that attribute as a noun, such as "chief executive" or "founding year", not as a verb phrase and not from the other side. For "Jane Doe is the chief executive of Acme Ltd" and for "Acme Ltd named Jane Doe its chief executive", the subject is Acme Ltd, the predicate "chief executive" and the object Jane Doe; the predicate is never "is chief executive of" or "named chief executive".
 - "object_kind" is "entity" when the object is a named thing (a person, an organisation, a place, a product) and "value" when it is a date, a number, an amount or other text.
 - "subject_type" and, for an entity, "object_type" are short class names such as Company or Person. A value needs no "object_type".
-- "predicate" is a short phrase for the relationship, such as "chief executive" or "founded in".
 - "single_valued" is true when the subject can have only one such value at a time (its chief executive, its founding date) and false when it can have several (its directors, its products).
 - If the passage states no facts, reply {"facts": []}."#;
 
@@ -101,6 +102,52 @@ pub fn instructions(graph: &Arc<GraphStore>, vocab: &Vocabulary) -> String {
     out
 }
 
+/// The terms already in use, for the extractor to reuse: at most
+/// [`PROMPT_TERMS`] of them, the most used first. Empty when there are none.
+pub fn terms_section(terms: &Terms) -> String {
+    let (ps, es) = terms.listed();
+    if ps.is_empty() && es.is_empty() {
+        return String::new();
+    }
+    let q = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| format!("\"{s}\""));
+    let mut out = String::from(
+        "\n\nTerms already in use. When a fact means the same as one of these, write it with the term exactly as listed here, not with a new wording or another spelling of the name.\n",
+    );
+    if !ps.is_empty() {
+        out.push_str("\nPredicates:\n");
+        for p in &ps {
+            out.push_str(&format!(
+                "- {} (object_kind {})\n",
+                q(&p.label),
+                p.kind().words()
+            ));
+        }
+    }
+    if !es.is_empty() {
+        out.push_str("\nNames:\n");
+        for e in &es {
+            let types: Vec<&str> = e.types.iter().map(String::as_str).collect();
+            if types.is_empty() {
+                out.push_str(&format!("- {}\n", q(&e.name())));
+            } else {
+                out.push_str(&format!("- {} ({})\n", q(&e.name()), types.join(", ")));
+            }
+        }
+    }
+    let listed = ps.len() + es.len();
+    if listed < terms.total() {
+        out.push_str(&format!(
+            "\n{} terms are in use and the {listed} most used are listed.\n",
+            terms.total()
+        ));
+    }
+    out
+}
+
+/// What `onto_documents_read` adds to the instructions, with the terms in
+/// use in a field of their own.
+pub const TERMS_IN_USE: &str = "\n\nterms_in_use lists the predicates and names already in the store. When a fact means the same as one of them, write it with that term exactly as listed, not with a new wording or another spelling of the name.";
+
 /// The passage as the extractor is given it.
 pub fn passage(document_name: &str, chunk: &Chunk) -> String {
     let page = chunk
@@ -134,6 +181,19 @@ pub fn fact_schema() -> Value {
 /// array) in what is left read leniently. An object without a `facts` array is
 /// an error, which the caller can feed back once.
 pub fn parse_reply(reply: &str) -> Result<Vec<Value>, String> {
+    match first_json(reply)? {
+        Value::Array(facts) => Ok(facts),
+        Value::Object(mut o) => match o.remove("facts") {
+            Some(Value::Array(facts)) => Ok(facts),
+            _ => Err("the reply has no \"facts\" array".to_string()),
+        },
+        _ => Err("the reply holds no JSON object".to_string()),
+    }
+}
+
+/// The first JSON object or array in a reply, code fences dropped, read
+/// leniently.
+pub fn first_json(reply: &str) -> Result<Value, String> {
     let text = strip_fences(reply);
     if text.trim().is_empty() {
         return Err("the reply was empty".to_string());
@@ -142,16 +202,7 @@ pub fn parse_reply(reply: &str) -> Result<Vec<Value>, String> {
         .find(['{', '['])
         .ok_or("the reply holds no JSON object")?;
     let json = balanced(&text[start..]).ok_or("the reply's JSON object is not closed")?;
-    let value: Value =
-        serde_json::from_str(json).map_err(|e| format!("the reply is not valid JSON: {e}"))?;
-    match value {
-        Value::Array(facts) => Ok(facts),
-        Value::Object(mut o) => match o.remove("facts") {
-            Some(Value::Array(facts)) => Ok(facts),
-            _ => Err("the reply has no \"facts\" array".to_string()),
-        },
-        _ => Err("the reply holds no JSON object".to_string()),
-    }
+    serde_json::from_str(json).map_err(|e| format!("the reply is not valid JSON: {e}"))
 }
 
 fn strip_fences(reply: &str) -> String {

@@ -141,8 +141,8 @@ and `tests/tool_annotations_test.rs` fails if a registered tool has none.
 | `onto_dl_explain` | Explain why a class is unsatisfiable using DL tableaux reasoning. |
 | `onto_dlp_boundary` | Ask which of YOUR axioms the rule engine can actually SEE, before trusting a reasoning result. |
 | `onto_documents_add` | Check the facts read from chunks and store those that pass, each with its quote. |
-| `onto_documents_read` | Read documents into chunks to extract facts from. |
-| `onto_documents_report` | Report what was read, kept, dropped and contradicted. |
+| `onto_documents_read` | Read documents into chunks to extract facts from, with the terms already in use. |
+| `onto_documents_report` | Report what was read, kept, dropped, settled and contradicted, and the predicates in use. |
 | `onto_drift` | Detect drift between two ontology versions. |
 | `onto_embed` | Generate text + structural Poincaré embeddings for all classes in the loaded ontology. |
 | `onto_enforce` | Enforce design patterns on the loaded ontology. |

@@ -10,7 +10,9 @@
 //! [`extract`] is what the extractor is asked and how its reply is read,
 //! [`gates`] decides which facts are kept, and [`store`] writes them with
 //! their sources, reads a changed document again, and finds the
-//! contradictions. [`session`] and [`report`] are the steps and the output
+//! contradictions. [`settle`] brings two wordings of one term together: by
+//! rule for a legal form, and for anything else by asking the model and
+//! gating its answer. [`session`] and [`report`] are the steps and the output
 //! the command line and the MCP tools share; [`tools`] are the MCP tools, and
 //! [`run`] and [`client`] the command line's reading through an
 //! OpenAI-compatible endpoint.
@@ -26,6 +28,7 @@ pub mod report;
 pub mod resolve;
 pub mod run;
 pub mod session;
+pub mod settle;
 pub mod store;
 pub mod tools;
 pub mod vocab;
@@ -55,6 +58,8 @@ pub struct Scope {
     pub already_read: usize,
     /// Files this run did not read, each with the reason.
     pub skipped: Vec<Value>,
+    /// What this run's settling pass did, when it ran.
+    pub settling: Option<settle::Settling>,
 }
 
 /// What the store holds: every document read, the facts kept and dropped,
@@ -77,6 +82,10 @@ pub fn report_on(graph: &Arc<GraphStore>, scope: &Scope) -> anyhow::Result<Value
         .collect();
     let kept_by = store::kept_by_document(graph)?;
     let conflicts = store::conflicts(graph)?;
+    let settled: Vec<_> = store::settled(graph)?
+        .into_iter()
+        .filter(|m| m.documents.iter().any(|d| wanted(d)))
+        .collect();
     let mut pending = Vec::new();
     let mut failed = Vec::new();
     for d in &docs {
@@ -103,6 +112,13 @@ pub fn report_on(graph: &Arc<GraphStore>, scope: &Scope) -> anyhow::Result<Value
         skipped: scope.skipped.len(),
         pending_chunks: pending.len(),
         conflicts: conflicts.clone(),
+        settled: settled.iter().map(|m| m.merge.clone()).collect(),
+        refused_groups: scope.settling.as_ref().map_or(0, |s| s.gated.refused.len()),
+        not_settled: scope
+            .settling
+            .as_ref()
+            .map(|s| s.not_settled())
+            .unwrap_or_default(),
     };
     let documents: Vec<Value> = docs
         .iter()
@@ -117,15 +133,21 @@ pub fn report_on(graph: &Arc<GraphStore>, scope: &Scope) -> anyhow::Result<Value
             json!({"path": d.path, "sha256": d.sha256, "format": d.format, "chunks": d.chunks, "facts": kept_by.get(&d.iri).copied().unwrap_or(0), "read_at": d.read_at, "status": status})
         })
         .collect();
-    Ok(json!({
+    let mut out = json!({
         "summary": report::summary(&tally),
         "documents": documents,
         "kept": tally.kept,
         "dropped": rejected.len(),
         "conflicts": conflicts,
+        "settled": settled,
+        "predicates": store::predicates_in_use(graph, scope.only.as_ref())?,
         "rejected": rejected,
         "failed_chunks": failed,
         "pending_chunks": pending,
         "skipped": scope.skipped,
-    }))
+    });
+    if let Some(s) = &scope.settling {
+        out["settling"] = s.to_json();
+    }
+    Ok(out)
 }

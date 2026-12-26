@@ -65,6 +65,9 @@ pub struct Accepted {
     pub asserts: Vec<Triple>,
     /// The terms minted for it.
     pub mints: Vec<NamedNode>,
+    /// Stored turned round, as the inverse of the predicate it was written
+    /// with: set by [`super::settle::Resolver::apply`].
+    pub inverse: bool,
 }
 
 /// A fact that failed a gate.
@@ -284,6 +287,7 @@ pub fn check(
         quote_span,
         asserts,
         mints,
+        inverse: false,
     })
 }
 
