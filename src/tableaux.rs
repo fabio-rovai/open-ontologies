@@ -10194,6 +10194,18 @@ impl DlReasoner {
                     .to_string(),
             ));
         }
+        // `lean/Dl` has no key, so a model of the individuals would be
+        // checked against an axiom set without the keys the reasoner
+        // answered for. A model with no individual in it satisfies every
+        // key, since a key binds named individuals only, so the TBox and
+        // class certificates stand.
+        if !ind_to_node.is_empty() && self.key_axioms > 0 {
+            return Ok(ModelOutcome::Refused(format!(
+                "the ontology has {} owl:hasKey axiom(s), which the lean/Dl fragment cannot state, \
+                 so no model of its individuals is written for oo-dlmodel to check",
+                self.key_axioms
+            )));
+        }
         // `lean/Dl` has no data values, so a model of axioms with a data
         // range would be checked there against a weaker axiom set, and a
         // completion graph with a data node would be read as one with an
@@ -10849,6 +10861,7 @@ impl DlReasoner {
             &self.tbox.data_roles,
         )
         .map(|o| self.note_chains_left_out(o))
+        .map(|o| self.note_keys(o))
     }
 
     /// Certify that the TBox is INCONSISTENT. The mirror of
@@ -10883,6 +10896,7 @@ impl DlReasoner {
             &self.tbox.data_roles,
         )
         .map(|o| self.note_chains_left_out(o))
+        .map(|o| self.note_keys(o))
     }
 
     /// Certify that the ABox is INCONSISTENT with the TBox.
@@ -10910,6 +10924,7 @@ impl DlReasoner {
             &self.tbox.data_roles,
         )
         .map(|o| self.note_chains_left_out(o))
+        .map(|o| self.note_keys(o))
     }
 
     /// Certify that the ABox is consistent with the TBox.
@@ -10939,6 +10954,23 @@ impl DlReasoner {
             });
         }
         self.emit(&tableau, &ind_to_node, self.abox_axioms(), dir)
+    }
+
+    /// `outcome`, with the keys the refutation calculus left out named in
+    /// the reason when it found nothing. `dl_refute` has no key, and a
+    /// refutation of a subset of the axioms is one of the whole set, so a
+    /// certificate it writes stands; when it writes none, the reader is
+    /// told what it could not use.
+    fn note_keys(&self, outcome: crate::dl_refute::RefuteOutcome) -> crate::dl_refute::RefuteOutcome {
+        match outcome {
+            crate::dl_refute::RefuteOutcome::NotFound(why) if self.key_axioms > 0 => {
+                crate::dl_refute::RefuteOutcome::NotFound(format!(
+                    "{why}; {} owl:hasKey axiom(s) were left out, which the calculus cannot state",
+                    self.key_axioms
+                ))
+            }
+            other => other,
+        }
     }
 }
 

@@ -1191,3 +1191,57 @@ case! {
     :c a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] .
     "# => consistent
 }
+
+// ── 11. Certificates ──────────────────────────────────────────────────
+
+use open_ontologies::dl_refute::RefuteOutcome;
+use open_ontologies::tableaux::ModelOutcome;
+
+fn reasoner(body: &str) -> DlReasoner {
+    DlReasoner::from_graph(&store(body)).unwrap()
+}
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("oo-keys-{}-{}", name, std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// k01. A model of the individuals would be checked without the key, so
+/// none is written, and the reason says why.
+#[test]
+fn the_abox_model_certificate_is_refused_with_a_key() {
+    let dir = scratch("abox");
+    let r = reasoner(&format!("{BASE}:C owl:hasKey ( :p ) .\n:a a :C ; :p :z . :b a :C ; :p :z .\n"));
+    match r.certify_abox_consistent(&dir).unwrap() {
+        ModelOutcome::Refused(why) => assert!(why.contains("owl:hasKey"), "{why}"),
+        other => panic!("expected a refusal, got {}", other.describe()),
+    }
+    assert!(!dir.join("model.tsv").exists());
+}
+
+/// k01. A model with no individual in it satisfies every key, so the TBox
+/// certificate stands.
+#[test]
+fn the_tbox_model_certificate_stands_with_a_key() {
+    let dir = scratch("tbox");
+    let r = reasoner(&format!("{BASE}:C owl:hasKey ( :p ) .\n:a a :C ; :p :z . :b a :C ; :p :z .\n"));
+    let out = r.certify_tbox_consistent(&dir).unwrap();
+    assert!(out.is_certified(), "{}", out.describe());
+}
+
+/// k02. HermiT: inconsistent, through the key. The refutation calculus has
+/// no key, so it finds nothing, and says which axioms it left out.
+#[test]
+fn a_refutation_that_needs_a_key_says_so() {
+    let dir = scratch("refute");
+    let r = reasoner(&format!(
+        "{BASE}:C owl:hasKey ( :p ) .\n:a a :C ; :p :z ; owl:differentFrom :b . :b a :C ; :p :z .\n"
+    ));
+    match r.certify_abox_inconsistent(&dir).unwrap() {
+        RefuteOutcome::NotFound(why) => assert!(why.contains("1 owl:hasKey axiom(s) were left out"), "{why}"),
+        RefuteOutcome::Certified { .. } => panic!("a refutation without the key"),
+        RefuteOutcome::Refused(why) => panic!("refused: {why}"),
+    }
+}
