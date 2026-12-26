@@ -18,6 +18,8 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::automata::{Dfa, STATES};
+
 pub const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 pub const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 pub const OWL: &str = "http://www.w3.org/2002/07/owl#";
@@ -1174,37 +1176,198 @@ impl<E: Word> Words<E> {
     }
 }
 
+/// A set of strings: by length with finite exceptions while no pattern is
+/// involved, as an automaton once one is, or `Unknown`, a set the automaton
+/// allowance could not hold, of which nothing is claimed: it holds every
+/// string for `contains`, counts as infinite, and makes the checker answer
+/// `Unknown`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Text {
+    Words(Words<String>),
+    Auto(Box<Dfa>),
+    Unknown,
+}
+
+impl Text {
+    pub fn none() -> Self {
+        Text::Words(Words::none())
+    }
+    pub fn all() -> Self {
+        Text::Words(Words::all())
+    }
+    pub fn one(w: String) -> Self {
+        Text::Words(Words::one(w))
+    }
+    pub fn by_length(lens: Line<i128>) -> Self {
+        Text::Words(Words::by_length(lens))
+    }
+    pub fn auto(d: Dfa) -> Self {
+        Text::Auto(Box::new(d))
+    }
+    pub fn is_unknown(&self) -> bool {
+        matches!(self, Text::Unknown)
+    }
+    fn is_none(&self) -> bool {
+        match self {
+            Text::Words(w) => *w == Words::none(),
+            Text::Auto(d) => d.is_empty(),
+            Text::Unknown => false,
+        }
+    }
+    fn is_all(&self) -> bool {
+        match self {
+            Text::Words(w) => *w == Words::all(),
+            Text::Auto(d) => **d == Dfa::all(),
+            Text::Unknown => false,
+        }
+    }
+    /// The set as an automaton, `None` past the allowance.
+    fn dfa(&self) -> Option<Dfa> {
+        let w = match self {
+            Text::Auto(d) => return Some((**d).clone()),
+            Text::Unknown => return None,
+            Text::Words(w) => w,
+        };
+        let mut d = Dfa::none();
+        for (a, b) in &w.lens.0 {
+            let first = match a {
+                Cut::Below(v) => *v,
+                Cut::Above(v) => v + 1,
+                _ => 0,
+            };
+            let last = match b {
+                Cut::Above(v) => Some(*v),
+                Cut::Below(v) => Some(v - 1),
+                _ => None,
+            };
+            let first = u64::try_from(first.max(0)).ok()?;
+            let last = match last {
+                Some(l) if l < first as i128 => continue,
+                Some(l) => Some(u64::try_from(l).ok()?),
+                None => None,
+            };
+            d = d.product(&Dfa::lengths(first, last, STATES)?, false, STATES)?;
+        }
+        for p in &w.plus {
+            d = d.product(&Dfa::word(p), false, STATES)?;
+        }
+        for m in &w.minus {
+            d = d.product(&Dfa::word(m).complement(), true, STATES)?;
+        }
+        Some(d)
+    }
+    pub fn contains(&self, w: &str) -> bool {
+        match self {
+            Text::Words(x) => x.contains(&w.to_string()),
+            Text::Auto(d) => d.contains(w),
+            Text::Unknown => true,
+        }
+    }
+    pub fn complement(&self) -> Self {
+        match self {
+            Text::Words(w) => Text::Words(w.complement()),
+            Text::Auto(d) => Text::auto(d.complement()),
+            Text::Unknown => Text::Unknown,
+        }
+    }
+    /// The intersection (`and`) or the union. Two sets by length stay so;
+    /// otherwise both become automata, and the result is `Unknown` past the
+    /// allowance, except where an empty or full side decides it.
+    pub fn zip(&self, o: &Self, and: bool) -> Self {
+        if let (Text::Words(a), Text::Words(b)) = (self, o) {
+            return Text::Words(a.zip(b, and));
+        }
+        match (and, self.is_none(), self.is_all(), o.is_none(), o.is_all()) {
+            (true, true, ..) | (true, _, _, true, _) => return Text::none(),
+            (false, _, true, ..) | (false, _, _, _, true) => return Text::all(),
+            (true, _, true, ..) | (false, true, ..) => return o.clone(),
+            (true, _, _, _, true) | (false, _, _, true, _) => return self.clone(),
+            _ => {}
+        }
+        match (self.dfa(), o.dfa()) {
+            (Some(a), Some(b)) => a.product(&b, and, STATES).map_or(Text::Unknown, Text::auto),
+            _ => Text::Unknown,
+        }
+    }
+    pub fn count(&self) -> u128 {
+        match self {
+            Text::Words(w) => w.count(),
+            Text::Auto(d) => d.count(),
+            Text::Unknown => INF,
+        }
+    }
+    /// The first `k` strings. Called on finite sets only.
+    pub fn words(&self, k: usize) -> Vec<String> {
+        match self {
+            Text::Words(w) => w.words(k),
+            Text::Auto(d) => d.words(k),
+            Text::Unknown => Vec::new(),
+        }
+    }
+}
+
+/// A key of `Plain::tags`: one language tag, or a basic language range of
+/// RFC 4647 (Section 2.1), which stands for the tag it spells and every tag
+/// that starts with it and a hyphen. Both are in lower case.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TagKey {
+    Tag(String),
+    Range(String),
+}
+
+/// Whether basic filtering (RFC 4647, Section 3.3.1) matches `tag` to `range`.
+fn in_range(tag: &str, range: &str) -> bool {
+    tag == range || tag.strip_prefix(range).is_some_and(|t| t.starts_with('-'))
+}
+
 /// `rdf:PlainLiteral` (Section 4.3): strings with no tag, which are the
-/// `xsd:string` values, and strings with a lower-case tag. `rest` is the set
-/// of strings for every tag not in `tags`. A tag counts toward no length.
+/// `xsd:string` values, and strings with a lower-case tag. The strings of a
+/// tag are those of its own key in `tags`, else of the longest range there
+/// that matches it, else `rest`. A tag counts toward no length.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plain {
-    pub untagged: Words<String>,
-    pub tags: BTreeMap<String, Words<String>>,
-    pub rest: Words<String>,
+    pub untagged: Text,
+    pub tags: BTreeMap<TagKey, Text>,
+    pub rest: Text,
 }
 
 impl Plain {
     fn none() -> Self {
         Plain {
-            untagged: Words::none(),
+            untagged: Text::none(),
             tags: BTreeMap::new(),
-            rest: Words::none(),
+            rest: Text::none(),
         }
     }
-    fn map(&self, f: impl Fn(&Words<String>) -> Words<String>) -> Self {
+    /// The strings of every tag `key` stands for. Each tag a range key
+    /// stands for, among the keys of a zip, has the same strings in either
+    /// operand: those of the longest range of that operand that the key's
+    /// own range matches.
+    fn get(&self, key: &TagKey) -> &Text {
+        if let Some(t) = self.tags.get(key) {
+            return t;
+        }
+        let (TagKey::Tag(name) | TagKey::Range(name)) = key;
+        self.tags
+            .iter()
+            .filter_map(|(k, t)| match k {
+                TagKey::Range(r) if in_range(name, r) => Some((r.len(), t)),
+                _ => None,
+            })
+            .max_by_key(|(n, _)| *n)
+            .map_or(&self.rest, |(_, t)| t)
+    }
+    fn map(&self, f: impl Fn(&Text) -> Text) -> Self {
         Plain {
             untagged: f(&self.untagged),
-            tags: self.tags.iter().map(|(t, w)| (t.clone(), f(w))).collect(),
+            tags: self.tags.iter().map(|(k, t)| (k.clone(), f(t))).collect(),
             rest: f(&self.rest),
         }
     }
     fn zip(&self, o: &Self, and: bool) -> Self {
         let mut tags = BTreeMap::new();
-        for t in self.tags.keys().chain(o.tags.keys()) {
-            let a = self.tags.get(t).unwrap_or(&self.rest);
-            let b = o.tags.get(t).unwrap_or(&o.rest);
-            tags.insert(t.clone(), a.zip(b, and));
+        for k in self.tags.keys().chain(o.tags.keys()) {
+            tags.insert(k.clone(), self.get(k).zip(o.get(k), and));
         }
         Plain {
             untagged: self.untagged.zip(&o.untagged, and),
@@ -1212,13 +1375,26 @@ impl Plain {
             rest: self.rest.zip(&o.rest, and),
         }
     }
+    /// Infinite when the strings of infinitely many tags are not empty: those
+    /// of `rest` or of a range.
     fn count(&self) -> u128 {
         if self.rest.count() > 0 {
             return INF;
         }
-        self.tags
-            .values()
-            .fold(self.untagged.count(), |n, w| n.saturating_add(w.count()))
+        let mut n = self.untagged.count();
+        for (k, t) in &self.tags {
+            let c = t.count();
+            if matches!(k, TagKey::Range(_)) && c > 0 {
+                return INF;
+            }
+            n = n.saturating_add(c);
+        }
+        n
+    }
+    fn is_unknown(&self) -> bool {
+        self.untagged.is_unknown()
+            || self.rest.is_unknown()
+            || self.tags.values().any(Text::is_unknown)
     }
 }
 
@@ -1379,7 +1555,7 @@ pub struct ValueSet {
     pub float: Keys,
     pub double: Keys,
     pub plain: Plain,
-    pub uri: Words<String>,
+    pub uri: Text,
     pub hex: Words<Vec<u8>>,
     pub b64: Words<Vec<u8>>,
     /// Bit 0 for `false`, bit 1 for `true`.
@@ -1396,7 +1572,7 @@ impl ValueSet {
             float: Keys::none(),
             double: Keys::none(),
             plain: Plain::none(),
-            uri: Words::none(),
+            uri: Text::none(),
             hex: Words::none(),
             b64: Words::none(),
             boolean: 0,
@@ -1422,16 +1598,16 @@ impl ValueSet {
             Double => s.double = Keys::all(true),
             Float => s.float = Keys::all(false),
             String | NormalizedString | Token | Language | Name | NCName | NMToken => {
-                s.plain.untagged = Words::all()
+                s.plain.untagged = Text::all()
             }
             PlainLiteral => {
-                s.plain.untagged = Words::all();
-                s.plain.rest = Words::all();
+                s.plain.untagged = Text::all();
+                s.plain.rest = Text::all();
             }
             Boolean => s.boolean = 0b11,
             HexBinary => s.hex = Words::all(),
             Base64Binary => s.b64 = Words::all(),
-            AnyUri => s.uri = Words::all(),
+            AnyUri => s.uri = Text::all(),
             DateTime => {
                 s.time = Times {
                     zoned: Line::full(),
@@ -1466,14 +1642,16 @@ impl ValueSet {
             Value::Float(b) => s.float.keys = Line::point(key32(*b)),
             Value::Double(b) if f64::from_bits(*b).is_nan() => s.double.nan = true,
             Value::Double(b) => s.double.keys = Line::point(key64(*b)),
-            Value::Str(t) => s.plain.untagged = Words::one(t.clone()),
+            Value::Str(t) => s.plain.untagged = Text::one(t.clone()),
             Value::Lang(t, tag) => {
-                s.plain.tags.insert(tag.clone(), Words::one(t.clone()));
+                s.plain
+                    .tags
+                    .insert(TagKey::Tag(tag.clone()), Text::one(t.clone()));
             }
             Value::Bool(b) => s.boolean = if *b { 0b10 } else { 0b01 },
             Value::Hex(o) => s.hex = Words::one(o.clone()),
             Value::Base64(o) => s.b64 = Words::one(o.clone()),
-            Value::Uri(u) => s.uri = Words::one(u.clone()),
+            Value::Uri(u) => s.uri = Text::one(u.clone()),
             Value::DateTime {
                 instant,
                 tz: Some(o),
@@ -1556,12 +1734,7 @@ impl ValueSet {
                 }
             }
             Value::Str(t) => self.plain.untagged.contains(t),
-            Value::Lang(t, tag) => self
-                .plain
-                .tags
-                .get(tag)
-                .unwrap_or(&self.plain.rest)
-                .contains(t),
+            Value::Lang(t, tag) => self.plain.get(&TagKey::Tag(tag.clone())).contains(t),
             Value::Bool(b) => self.boolean & (if *b { 0b10 } else { 0b01 }) != 0,
             Value::Hex(o) => self.hex.contains(o),
             Value::Base64(o) => self.b64.contains(o),
@@ -1573,6 +1746,12 @@ impl ValueSet {
             Value::DateTime { instant, tz: None } => self.time.local.contains(instant),
             Value::Xml(_) => self.xml,
         }
+    }
+
+    /// Whether a string part is a set the automaton allowance could not
+    /// hold, so no answer may rest on this set.
+    pub fn is_unknown(&self) -> bool {
+        self.plain.is_unknown() || self.uri.is_unknown()
     }
 
     /// How many values, saturating at `INF`.
@@ -1617,8 +1796,10 @@ impl ValueSet {
             out.push(Value::Double(0x7ff8_0000_0000_0000));
         }
         out.extend(self.plain.untagged.words(k).into_iter().map(Value::Str));
-        for (tag, w) in &self.plain.tags {
-            out.extend(w.words(k).into_iter().map(|t| Value::Lang(t, tag.clone())));
+        for (key, w) in &self.plain.tags {
+            if let TagKey::Tag(tag) = key {
+                out.extend(w.words(k).into_iter().map(|t| Value::Lang(t, tag.clone())));
+            }
         }
         out.extend(self.uri.words(k).into_iter().map(Value::Uri));
         out.extend(self.hex.words(k).into_iter().map(Value::Hex));
@@ -1763,7 +1944,7 @@ pub fn restrict(dt: Dt, facets: &[(Facet, Value)]) -> Restricted {
                     _ => Line::span(Cut::NegInf, Cut::Above(n)),
                 };
                 let mut s = ValueSet::empty();
-                let w: Words<String> = Words::by_length(lens.clone());
+                let w = Text::by_length(lens.clone());
                 s.plain = Plain {
                     untagged: w.clone(),
                     tags: BTreeMap::new(),
@@ -1784,7 +1965,7 @@ pub fn restrict(dt: Dt, facets: &[(Facet, Value)]) -> Restricted {
             (Facet::LangRange, Value::Str(_)) if dt == Dt::PlainLiteral => {
                 // Only tagged literals have a language (the rdf:PlainLiteral
                 // specification, Section 4), so `up` drops the untagged ones.
-                up.plain.untagged = Words::none();
+                up.plain.untagged = Text::none();
                 lo = ValueSet::empty();
                 note = Some("rdf:langRange facet");
                 continue;
@@ -1871,6 +2052,9 @@ pub enum Answer {
 /// other graph is a backtracking search with forward checking, under
 /// `allowance` steps.
 pub fn satisfiable(sets: &[ValueSet], unequal: &[(usize, usize)], allowance: u64) -> Answer {
+    if sets.iter().any(ValueSet::is_unknown) {
+        return Answer::Unknown;
+    }
     let n = sets.len();
     let counts: Vec<u128> = sets.iter().map(|s| s.count()).collect();
     if counts.contains(&0) {
@@ -2467,5 +2651,83 @@ mod set_tests {
         let edges = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0), (0, 2)];
         assert_eq!(satisfiable(&vec![b.clone(); 5], &edges, 1), Answer::Unknown);
         assert_eq!(satisfiable(&vec![b; 5], &edges, 100_000), Answer::Unsat);
+    }
+}
+
+#[cfg(test)]
+mod text_tests {
+    use super::*;
+    use crate::automata::Dfa;
+    use crate::xsd_regex::spec_pattern;
+
+    fn auto(p: &str) -> Text {
+        Text::auto(Dfa::from_re(&spec_pattern(p).unwrap(), STATES).unwrap())
+    }
+
+    #[test]
+    fn a_length_set_meets_an_automaton() {
+        let two = Text::by_length(Line::point(2));
+        let both = two.zip(&auto("[ab]+"), true);
+        assert_eq!(both.count(), 4);
+        assert!(both.contains("ab") && !both.contains("a") && !both.contains("abc"));
+        assert_eq!(both.words(4), vec!["aa", "ab", "ba", "bb"]);
+    }
+
+    #[test]
+    fn the_exceptions_of_a_length_set_carry_into_its_automaton() {
+        let not_x = Text::one("x".to_string()).complement();
+        let s = not_x.zip(&auto("[xa]"), true);
+        assert_eq!(s.count(), 1);
+        assert!(s.contains("a") && !s.contains("x"));
+    }
+
+    #[test]
+    fn an_unknown_set_holds_everything_and_counts_as_infinite() {
+        assert!(Text::Unknown.contains("anything"));
+        assert_eq!(Text::Unknown.count(), INF);
+        let mut s = ValueSet::of_type(Dt::AnyUri);
+        s.uri = Text::Unknown;
+        assert!(s.is_unknown());
+        assert_eq!(satisfiable(&[s], &[], 1000), Answer::Unknown);
+    }
+
+    #[test]
+    fn a_meet_past_the_allowance_is_unknown() {
+        // Lengths that are multiples of 67 and of 71 need 4758 states.
+        let both = auto("([ab]{67})*").zip(&auto("([ab]{71})*"), true);
+        assert!(both.is_unknown());
+        assert!(
+            auto("([ab]{67})*")
+                .zip(&auto("([ab]{61})*"), true)
+                .contains("")
+        );
+    }
+
+    #[test]
+    fn an_empty_or_full_side_decides_a_zip_with_an_unknown_set() {
+        assert_eq!(Text::Unknown.zip(&Text::none(), true), Text::none());
+        assert_eq!(Text::Unknown.zip(&Text::all(), false), Text::all());
+        assert_eq!(Text::Unknown.zip(&Text::all(), true), Text::Unknown);
+        let ints = ValueSet::of_type(Dt::Integer);
+        let mut odd = ValueSet::literal();
+        odd.plain.untagged = Text::Unknown;
+        assert!(!ints.intersect(&odd).is_unknown());
+    }
+
+    #[test]
+    fn a_range_key_governs_the_tags_it_matches() {
+        let mut s = ValueSet::empty();
+        s.plain.tags.insert(TagKey::Range("en".into()), Text::all());
+        s.plain
+            .tags
+            .insert(TagKey::Tag("en-gb".into()), Text::none());
+        assert!(s.contains(&Value::Lang("x".into(), "en".into())));
+        assert!(s.contains(&Value::Lang("x".into(), "en-us".into())));
+        assert!(!s.contains(&Value::Lang("x".into(), "en-gb".into())));
+        assert!(!s.contains(&Value::Lang("x".into(), "eng".into())));
+        assert_eq!(s.count(), INF);
+        let us = ValueSet::of_value(&Value::Lang("x".into(), "en-us".into()));
+        assert_eq!(s.intersect(&us).count(), 1);
+        assert_eq!(s.complement().intersect(&us).count(), 0);
     }
 }
