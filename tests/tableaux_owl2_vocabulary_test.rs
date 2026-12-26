@@ -924,3 +924,171 @@ fn control_values_of_the_range_datatype() {
         true,
     );
 }
+
+// ── a blank node with object property assertions (#581) ─────────────────
+//
+// A blank node that is the subject of an object property assertion is an
+// anonymous individual (Structural Specification, Section 5.6.2): in the RDF
+// mapping no class expression or axiom has a declared object property as its
+// predicate. The parser read a blank subject as an individual only when a
+// class typed it or it gave a data property a value, so its object edges
+// were dropped, and every case below that HermiT finds inconsistent came back
+// consistent with `complete: true`. HermiT 1.4.3.456 answered each case on
+// 2026-12-26 over the same Turtle, through the scratch `HermitQuery.java`.
+
+/// `[] ex:r ex:b` with `ex:r`'s domain `owl:Nothing`, the blank node typed
+/// `owl:Thing` or not typed at all. HermiT: inconsistent, both.
+#[test]
+fn a_blank_node_on_a_property_with_an_empty_domain_is_a_contradiction() {
+    for typed in ["a owl:Thing ;", ""] {
+        assert_consistent(
+            &format!(
+                r#"
+        ex:r a owl:ObjectProperty ; rdfs:domain owl:Nothing .
+        ex:b a owl:NamedIndividual .
+        [] {typed} ex:r ex:b .
+        "#
+            ),
+            false,
+        );
+    }
+}
+
+/// One blank node on two properties whose domains are disjoint. HermiT:
+/// inconsistent.
+#[test]
+fn a_blank_node_with_edges_into_disjoint_domains_is_a_contradiction() {
+    assert_consistent(
+        r#"
+        ex:r a owl:ObjectProperty ; rdfs:domain ex:A .
+        ex:s a owl:ObjectProperty ; rdfs:domain ex:B .
+        ex:A a owl:Class ; owl:disjointWith ex:B .
+        ex:B a owl:Class .
+        ex:b a owl:NamedIndividual .
+        ex:c a owl:NamedIndividual .
+        [] ex:r ex:b ; ex:s ex:c .
+        "#,
+        false,
+    );
+}
+
+/// The edge puts the property's range on its target, which is typed with a
+/// disjoint class. HermiT: inconsistent.
+#[test]
+fn a_blank_node_edge_puts_the_range_on_its_target() {
+    assert_consistent(
+        r#"
+        ex:r a owl:ObjectProperty ; rdfs:range ex:C .
+        ex:C a owl:Class ; owl:disjointWith ex:D .
+        ex:D a owl:Class .
+        ex:b a owl:NamedIndividual , ex:D .
+        [] ex:r ex:b .
+        "#,
+        false,
+    );
+}
+
+/// A blank node that is the object of one assertion and the subject of
+/// another: the node was built for the first, and its own edge was still
+/// dropped. HermiT: inconsistent.
+#[test]
+fn an_edge_from_a_blank_node_that_is_also_an_object_is_read() {
+    assert_consistent(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:s a owl:ObjectProperty ; rdfs:domain owl:Nothing .
+        ex:a a owl:NamedIndividual .
+        ex:c a owl:NamedIndividual .
+        ex:a ex:r _:x .
+        _:x ex:s ex:c .
+        "#,
+        false,
+    );
+}
+
+/// Two values of a functional property on a blank node, the two different.
+/// HermiT: inconsistent.
+#[test]
+fn a_blank_node_with_two_values_of_a_functional_property_merges_them() {
+    assert_consistent(
+        r#"
+        ex:f a owl:ObjectProperty , owl:FunctionalProperty .
+        ex:b a owl:NamedIndividual .
+        ex:c a owl:NamedIndividual .
+        ex:b owl:differentFrom ex:c .
+        [] ex:f ex:b , ex:c .
+        "#,
+        false,
+    );
+}
+
+/// `[] owl:bottomObjectProperty ex:b`. HermiT: inconsistent.
+#[test]
+fn a_blank_node_on_the_bottom_object_property_is_a_contradiction() {
+    assert_consistent(
+        r#"
+        ex:b a owl:NamedIndividual .
+        [] owl:bottomObjectProperty ex:b .
+        "#,
+        false,
+    );
+}
+
+/// The domain makes the blank node an `ex:A`, `ex:A ≡ ∀ex:r.ex:B` sends
+/// `ex:B` along the edge, and `ex:b` is typed with a class disjoint from it.
+/// HermiT: inconsistent.
+#[test]
+fn a_blank_node_takes_a_universal_from_its_domain() {
+    assert_consistent(
+        r#"
+        ex:r a owl:ObjectProperty ; rdfs:domain ex:A .
+        ex:A a owl:Class ;
+            owl:equivalentClass [ a owl:Restriction ; owl:onProperty ex:r ; owl:allValuesFrom ex:B ] .
+        ex:B a owl:Class ; owl:disjointWith ex:D .
+        ex:D a owl:Class .
+        ex:b a owl:NamedIndividual , ex:D .
+        [] ex:r ex:b .
+        "#,
+        false,
+    );
+}
+
+/// Control: a blank node's edge that breaks nothing. HermiT: consistent,
+/// no class unsatisfiable.
+#[test]
+fn control_a_blank_node_edge_that_fits() {
+    let v = owl_dl(
+        r#"
+        ex:r a owl:ObjectProperty ; rdfs:domain ex:A .
+        ex:A a owl:Class .
+        ex:b a owl:NamedIndividual .
+        [] ex:r ex:b .
+        "#,
+    );
+    assert_eq!(v["consistent"], true, "{v}");
+    assert_eq!(v["unsatisfiable_classes"], serde_json::json!([]), "{v}");
+    assert_eq!(v["complete"], true, "{v}");
+}
+
+/// Control: a restriction is a blank node too, and stays a class expression,
+/// beside a blank individual on the same property. HermiT: consistent,
+/// `ex:C` unsatisfiable.
+#[test]
+fn control_a_restriction_stays_a_class_expression() {
+    let v = owl_dl(
+        r#"
+        ex:r a owl:ObjectProperty .
+        ex:C a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty ex:r ; owl:someValuesFrom owl:Nothing ] .
+        ex:b a owl:NamedIndividual .
+        [] ex:r ex:b .
+        "#,
+    );
+    assert_eq!(v["consistent"], true, "{v}");
+    assert_eq!(
+        v["unsatisfiable_classes"],
+        serde_json::json!(["<http://example.org/C>"]),
+        "{v}"
+    );
+    assert_eq!(v["complete"], true, "{v}");
+}
