@@ -6,6 +6,19 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **`read` compares facts the documents word differently.** The extraction
+  prompts now list the terms in use. When every chunk has been read, the model
+  is asked if there are any new words that mean the same as another word. The
+  answer is checked in code and the facts are stored under the agreed terms.
+  This means a fact worded in different ways, or from the other side, is still
+  compared.
+- **A name that differs only by a legal form is one entity.** A name that is
+  the same except for the legal form (e.g., "Smith Ltd" vs. "Smith Limited")
+  is now one entity. `--no-settle` turns off the settling step.
+- **On held-out documents, a local model found every planted contradiction.**
+  A local model ran once on a held-out set of five documents that had been
+  written prior to any model run. The local model found all four planted
+  contradictions and reported none that were not planted.
 - **Documents are read into the store, each fact with its sentence.** The new
   `read` and `conflicts` commands read .txt, .md, .html, .docx and .pdf files
   into the store. In the `read` command, a fact is only kept if the sentence it
