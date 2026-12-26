@@ -108,12 +108,22 @@ def engine_view(result):
     unsat.discard(None)
     unsat -= {OWL_NOTHING}
     undetermined = [c for c in result.get("undetermined_classes") or []]
+    unmodelled = []
+    for c in result.get("constructs_not_modelled") or []:
+        if isinstance(c, dict):
+            unmodelled.append("{} x{}".format(c.get("construct"), c.get("occurrences")))
+        else:
+            unmodelled.append(str(c))
     return {
         "pairs": pairs,
         "pairs_dropped_out_of_contract": dropped,
         "unsat": unsat,
         "undetermined": undetermined,
         "budget_exhausted_in": list(result.get("budget_exhausted_in") or []),
+        "constructs_not_modelled": unmodelled,
+        "in_owl2_dl": (result.get("owl2_dl") or {}).get("in_owl2_dl"),
+        "search_finished": result.get("search_finished"),
+        "subsumption_sweep_cut_short": result.get("subsumption_sweep_cut_short"),
         "complete": result.get("complete"),
         "consistent": result.get("consistent"),
         "named_classes": result.get("named_classes"),
@@ -132,6 +142,7 @@ def compare(engine, hermit):
     on_unsat = len(engine["pairs"]) - len(e_pairs)
     found = e_pairs & gold
     wrong = e_pairs - gold
+    missed = gold - e_pairs
     return {
         "gold": len(gold),
         "told": len(told),
@@ -145,6 +156,11 @@ def compare(engine, hermit):
         "recall_inferred": (len(e_pairs & inferred) / len(inferred)) if inferred else None,
         "told_only": not inferred,
         "wrong": sorted("{} -> {}".format(a, b) for a, b in wrong),
+        # Gold pairs the engine did not report, told ones included: a missed
+        # told pair is a lost asserted edge, a missed inferred one a lost
+        # inference. Listed in full in the JSON.
+        "missed": sorted("{} -> {}".format(a, b) for a, b in missed),
+        "missed_inferred": len(missed & inferred),
         "hermit_unsat": len(h_unsat),
         "engine_unsat": len(engine["unsat"]),
         "wrong_unsat": sorted(engine["unsat"] - h_unsat),
@@ -354,6 +370,10 @@ def evaluate_file(name, runs, hermit, hermit_error=None, hermit_wall_ms=None):
     row.update(compare(v, hermit))
     row["undetermined"] = len(v["undetermined"])
     row["budget_exhausted_in"] = v["budget_exhausted_in"]
+    row["constructs_not_modelled"] = v["constructs_not_modelled"]
+    row["engine_in_owl2_dl"] = v["in_owl2_dl"]
+    row["engine_search_finished"] = v["search_finished"]
+    row["engine_subsumption_sweep_cut_short"] = v["subsumption_sweep_cut_short"]
     row["engine_complete"] = v["complete"]
     row["engine_pairs_dropped_out_of_contract"] = v["pairs_dropped_out_of_contract"]
     if len(ok_runs) > 1:
@@ -386,6 +406,10 @@ def headline(rows):
         "micro_recall_inferred": (sum(r["found_inferred"] for r in scored) / inferred) if inferred else None,
         "macro_recall_inferred": (statistics.mean(macro) if macro else None),
         "wrong_pairs_total": sum(len(r.get("wrong") or []) for r in rows),
+        "files_with_wrong_pairs": [r["file"] for r in rows if r.get("wrong")],
+        "missed_pairs_total": sum(len(r.get("missed") or []) for r in rows),
+        "missed_inferred_pairs_total": sum(r.get("missed_inferred") or 0 for r in rows),
+        "files_with_missed_pairs": [r["file"] for r in rows if r.get("missed")],
         "wrong_unsat_total": sum(len(r.get("wrong_unsat") or []) for r in rows),
         "wrong_consistency_files": [r["file"] for r in rows if r.get("wrong_consistency")],
         "missed_unsat_total": sum(len(r.get("missed_unsat") or []) for r in rows),
@@ -430,18 +454,19 @@ def markdown(meta, rows, head):
         L.append(timing_note(meta["jobs"]))
     L.append("")
     L.append("| file | triples | engine ms | reason ms | HermiT create / classify ms | gold | told | inferred "
-             "| engine pairs | recall all | recall inferred | wrong | unsat H/E | undetermined "
+             "| engine pairs | recall all | recall inferred | wrong | missed | unsat H/E | undetermined "
              "| budget exhausted in | identical | status |")
-    L.append("|" + "---|" * 17)
+    L.append("|" + "---|" * 18)
     for r in rows:
         hc = "{} / {}".format(cell(r.get("hermit_reasoner_create_ms")), cell(r.get("hermit_classify_ms")))
-        L.append("| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |".format(
+        L.append("| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |".format(
             r["file"], cell(r.get("triples_loaded")),
             r["engine_wall_ms"] if r.get("engine_wall_ms") is not None else "-",
             r["engine_reason_ms"] if r.get("engine_reason_ms") is not None else "-",
             hc, cell(r.get("gold")), cell(r.get("told")), cell(r.get("inferred_only")),
             cell(r.get("engine_pairs")), pct(r.get("recall_all")), pct(r.get("recall_inferred")),
             len(r["wrong"]) + len(r["wrong_unsat"]) if "wrong" in r else "n/a",
+            len(r["missed"]) if "missed" in r else "n/a",
             "{}/{}".format(r["hermit_unsat"], r["engine_unsat"]) if "hermit_unsat" in r else "n/a",
             cell(r.get("undetermined")),
             ",".join(r.get("budget_exhausted_in") or []) or "none" if "budget_exhausted_in" in r else "n/a",
@@ -456,6 +481,8 @@ def markdown(meta, rows, head):
     L.append("- micro recall, inferred-only pairs: {}".format(pct(head["micro_recall_inferred"])))
     L.append("- micro recall, all pairs: {}".format(pct(head["micro_recall_all"])))
     L.append("- wrong subsumption pairs, all files: {}".format(head["wrong_pairs_total"]))
+    L.append("- missed subsumption pairs, all files: {} ({} of them inferred-only), in {} files".format(
+        head["missed_pairs_total"], head["missed_inferred_pairs_total"], len(head["files_with_missed_pairs"])))
     L.append("- wrong unsatisfiability claims, all files: {}".format(head["wrong_unsat_total"]))
     L.append("- unsatisfiable classes HermiT finds and the engine does not, all files: {}".format(
         head["missed_unsat_total"]))
@@ -645,6 +672,9 @@ def selftest():
           h["files_scored"] == 1 and h["files_told_only_excluded"] == ["structural"]
           and h["files_failed"] == [("empty_load", "load_failed")] and h["micro_recall_inferred"] == 0.0,
           h)
+    r = go("structural")
+    check("structural walk: the inferred pair D -> C is listed as MISSED, the told ones are not",
+          r["missed"] == ["{} -> {}".format(D, C)] and r["missed_inferred"] == 1, (r["missed"], r["missed_inferred"]))
     r = go("isolated")
     check("each engine run gets --no-connect and an empty data directory of its own",
           r["status"] == "ok" and r["recall_inferred"] == 1.0, (r["status"], r.get("detail")))
@@ -661,7 +691,7 @@ def selftest():
         return evaluate_file(n, [run_engine(engines[engine], dummy, 1 if engine == "timeout" else 10)], hermit)
 
     def verdicts(rows):
-        return [(r.get("file"), r.get("status"), r.get("wrong"), r.get("wrong_unsat"),
+        return [(r.get("file"), r.get("status"), r.get("wrong"), r.get("wrong_unsat"), r.get("missed"),
                  r.get("recall_inferred"), r.get("engine_wall_ms") is None) if isinstance(r, dict)
                 else ("no row",) for r in rows]
 
@@ -772,10 +802,10 @@ def process_file(name, args, cp, scratch):
 def progress_line(i, n, row):
     if row.get("status") == "conversion_failed":
         return "[{}/{}] {}: {}".format(i, n, row["file"], row.get("detail"))
-    return "[{}/{}] {}: {} engine={} ms gold={} inferred={} recall_inferred={} wrong={}".format(
+    return "[{}/{}] {}: {} engine={} ms gold={} inferred={} recall_inferred={} wrong={} missed={}".format(
         i, n, row["file"], row["status"], cell(row.get("engine_wall_ms")), cell(row.get("gold")),
         cell(row.get("inferred_only")), pct(row.get("recall_inferred")),
-        len(row.get("wrong") or []))
+        len(row.get("wrong") or []), len(row.get("missed") or []))
 
 
 def check_rows_cover(names, rows):
