@@ -62,6 +62,32 @@ fn help_is_plain_and_names_certificate_check() {
     );
 }
 
+/// `read` and `conflicts` print text on a terminal, so the `--json` help must
+/// not say JSON is the default without naming them.
+#[test]
+fn json_help_names_the_commands_that_print_text_on_a_terminal() {
+    let d = tempfile::tempdir().unwrap();
+    let out = oo(d.path()).args(["help", "read"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let s = String::from_utf8_lossy(&out.stdout);
+    // The option's own entry: the line that is `--json` alone, and the
+    // lines under it until the next option.
+    let json_help: String = s
+        .lines()
+        .skip_while(|line| line.trim() != "--json")
+        .skip(1)
+        .take_while(|line| !line.trim_start().starts_with("--"))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        json_help.contains("except read and conflicts"),
+        "the --json help says JSON is the default for read: {json_help}"
+    );
+}
+
 /// The README's sequence: load, reason with a certificate, then check the
 /// certificate against the store, each as its own command.
 #[test]

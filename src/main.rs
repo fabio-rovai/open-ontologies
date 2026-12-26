@@ -198,8 +198,10 @@ struct Cli {
     #[command(subcommand)]
     command: Commands,
 
-    /// Output results as JSON. This is the default; the flag is accepted so
-    /// that scripts can state the format they depend on rather than assume it.
+    /// Output results as JSON. This is the default for every command except
+    /// read and conflicts, which print text on a terminal and JSON when piped;
+    /// the flag is accepted so that scripts can state the format they depend
+    /// on rather than assume it.
     #[arg(long, global = true)]
     json: bool,
 
