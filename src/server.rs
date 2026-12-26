@@ -1849,7 +1849,7 @@ impl OpenOntologiesServer {
         }
     }
 
-    #[tool(name = "onto_documents_read", description = "Read documents (.txt, .md, .html, .docx, .pdf, or a folder of them) so you can extract facts from them. Call this first when the user gives you documents. Returns the documents, their chunks with ids, the extraction instructions and the fact schema; extract the facts from each chunk and pass them to `onto_documents_add`. A large set comes in parts: call again with the same paths and the `cursor` returned. A document read before and unchanged is not handed out again; a changed one replaces its old facts.")]
+    #[tool(name = "onto_documents_read", description = "Read documents (.txt, .md, .html, .docx, .pdf, or a folder of them) so you can extract facts from them. Call this first when the user gives you documents. Returns the documents, their chunks with ids, the extraction instructions, the fact schema and `terms_in_use`, the predicates and names the store already holds: write a fact that means the same as one of them with the term as listed. Extract the facts from each chunk and pass them to `onto_documents_add`. A large set comes in parts: call again with the same paths and the `cursor` returned. A document read before and unchanged is not handed out again; a changed one replaces its old facts.")]
     async fn onto_documents_read(&self, Parameters(input): Parameters<OntoDocumentsReadInput>) -> String {
         if let Err(e) = self.registry.ensure_loaded() {
             return Self::err_json(format!("ensure_loaded: {e}"));
@@ -1863,7 +1863,7 @@ impl OpenOntologiesServer {
         .to_string()
     }
 
-    #[tool(name = "onto_documents_add", description = "Add the facts you extracted from chunks that `onto_documents_read` handed out: `{chunks: [{chunk_id, facts}]}`. Each fact is checked: its quote must be in the document and its object in the quote, and with an ontology loaded its terms must be the ontology's. Facts that pass go into the store with the sentence they came from; the rest come back with the reason. A chunk id whose file has changed since is refused as stale.")]
+    #[tool(name = "onto_documents_add", description = "Add the facts you extracted from chunks that `onto_documents_read` handed out: `{chunks: [{chunk_id, facts}]}`. Each fact is checked: its quote must be in the document and its object in the quote, and with an ontology loaded its terms must be the ontology's. Facts that pass go into the store with the sentence they came from; the rest come back with the reason. Names that differ only by a trailing legal form (Ltd, Limited, plc, Inc, LLC, LLP, GmbH and the like) are stored as one entity, with every form kept. A chunk id whose file has changed since is refused as stale.")]
     async fn onto_documents_add(&self, Parameters(input): Parameters<OntoDocumentsAddInput>) -> String {
         if let Err(e) = self.registry.ensure_loaded() {
             return Self::err_json(format!("ensure_loaded: {e}"));
@@ -1883,7 +1883,7 @@ impl OpenOntologiesServer {
         crate::documents::tools::add(&self.graph, &self.document_chunks, &chunks, base).to_string()
     }
 
-    #[tool(name = "onto_documents_report", description = "Report on the documents read into the store: a summary, the contradictions between documents with both sources, the facts dropped and why, and the chunks handed out with no facts added yet.")]
+    #[tool(name = "onto_documents_report", description = "Report on the documents read into the store: a summary, the contradictions between documents with both sources and the merges each rests on, the predicates in use with the number of facts for each, the names and wordings treated as the same, the facts dropped and why, and the chunks handed out with no facts added yet.")]
     fn onto_documents_report(&self) -> String {
         if let Err(e) = self.registry.ensure_loaded() {
             return Self::err_json(format!("ensure_loaded: {e}"));
