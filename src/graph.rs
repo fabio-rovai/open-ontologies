@@ -1309,6 +1309,24 @@ impl GraphStore {
         Self::serialize_quads(self.store.iter(), format)
     }
 
+    /// [`Self::serialize`] over the default graph and the named graphs in
+    /// `named` alone. With `named` empty and a triple format it is the default
+    /// graph as written; with a dataset format the named graphs keep their
+    /// names.
+    pub fn serialize_selected(&self, named: &[&str], format: &str) -> anyhow::Result<String> {
+        Self::serialize_quads(
+            self.store.iter().filter(|q| match q {
+                Ok(q) => match &q.graph_name {
+                    GraphName::DefaultGraph => true,
+                    GraphName::NamedNode(n) => named.contains(&n.as_str()),
+                    GraphName::BlankNode(_) => false,
+                },
+                Err(_) => true,
+            }),
+            format,
+        )
+    }
+
     /// [`Self::serialize`] over the quads given, which are every quad of one
     /// state of the store: the live store's, or a [`PinnedState`]'s.
     fn serialize_quads(
@@ -1345,7 +1363,10 @@ impl GraphStore {
             if carries_graph_name {
                 serializer.serialize_quad(quad.as_ref())?;
             } else {
-                if quad.graph_name == inferred_graph {
+                // The document sources graph is left out for the same reason:
+                // flattened, its records of where each fact was read would
+                // become statements about the world, `rdf:subject` and all.
+                if quad.graph_name == inferred_graph || is_sources_graph(&quad.graph_name) {
                     continue;
                 }
                 serializer.serialize_triple(quad.as_ref())?;

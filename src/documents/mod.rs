@@ -11,9 +11,12 @@
 //! [`gates`] decides which facts are kept, and [`store`] writes them with
 //! their sources, reads a changed document again, and finds the
 //! contradictions. [`session`] and [`report`] are the steps and the output
-//! the command line and the MCP tools share, and [`tools`] are the MCP tools.
+//! the command line and the MCP tools share; [`tools`] are the MCP tools, and
+//! [`run`] and [`client`] the command line's reading through an
+//! OpenAI-compatible endpoint.
 
 pub mod chunk;
+pub mod client;
 pub mod extract;
 pub mod gates;
 pub mod names;
@@ -21,6 +24,7 @@ pub mod normalise;
 pub mod readers;
 pub mod report;
 pub mod resolve;
+pub mod run;
 pub mod session;
 pub mod store;
 pub mod tools;

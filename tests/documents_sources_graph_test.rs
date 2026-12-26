@@ -137,3 +137,43 @@ fn the_sources_graph_is_still_there_for_a_query_that_names_it_and_for_a_dataset_
         "all_triples leaves it out"
     );
 }
+
+/// A triple format cannot say which graph a triple was in, so a Turtle save
+/// that flattened the sources graph would publish each source record as a
+/// statement about the world, and reloading it would put `rdf:subject` back
+/// in the reasoner's way. It is left out, as the inferred graph is; another
+/// named graph is still flattened in, as before.
+#[test]
+fn a_triple_format_save_leaves_the_sources_graph_out_and_a_dataset_save_keeps_it() {
+    let quote = "Ada Quill has led Brindle Works since 2019";
+    let sourced = store(SOURCES_GRAPH);
+    let turtle = sourced.serialize("turtle").unwrap();
+    assert!(!turtle.contains(quote), "{turtle}");
+    assert!(turtle.contains("chiefExecutive"), "{turtle}");
+    assert!(!sourced.serialize("ntriples").unwrap().contains(quote));
+    assert!(sourced.serialize("trig").unwrap().contains(quote));
+    assert!(sourced.serialize("nquads").unwrap().contains(quote));
+
+    let other = store(OTHER_GRAPH);
+    assert!(other.serialize("turtle").unwrap().contains(quote));
+
+    // `serialize_selected` writes the default graph and the graphs named.
+    let facts = other.serialize_selected(&[], "turtle").unwrap();
+    assert!(
+        !facts.contains(quote) && facts.contains("chiefExecutive"),
+        "{facts}"
+    );
+    let both = sourced
+        .serialize_selected(&[SOURCES_GRAPH], "trig")
+        .unwrap();
+    assert!(
+        both.contains(quote) && both.contains(SOURCES_GRAPH),
+        "{both}"
+    );
+    assert!(
+        !other
+            .serialize_selected(&[SOURCES_GRAPH], "trig")
+            .unwrap()
+            .contains(quote)
+    );
+}
