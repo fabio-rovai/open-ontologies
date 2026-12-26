@@ -11,7 +11,7 @@
 //! [`gates`] decides which facts are kept, and [`store`] writes them with
 //! their sources, reads a changed document again, and finds the
 //! contradictions. [`session`] and [`report`] are the steps and the output
-//! the command line and the MCP tools share.
+//! the command line and the MCP tools share, and [`tools`] are the MCP tools.
 
 pub mod chunk;
 pub mod extract;
@@ -23,8 +23,10 @@ pub mod report;
 pub mod resolve;
 pub mod session;
 pub mod store;
+pub mod tools;
 pub mod vocab;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -35,12 +37,41 @@ use crate::graph::GraphStore;
 /// `ingest` uses.
 pub const DEFAULT_BASE: &str = "http://example.org/data/";
 
+/// What a report covers. The default is the whole store.
+#[derive(Default)]
+pub struct Scope {
+    /// Only the documents at these paths, when given. Contradictions are
+    /// always found across the whole store, since one document contradicting
+    /// another read earlier is what they are for.
+    pub only: Option<BTreeSet<String>>,
+    /// What this run did to each document, by path, in place of the status
+    /// read off the store.
+    pub statuses: BTreeMap<String, &'static str>,
+    /// Documents this run found already read and unchanged.
+    pub already_read: usize,
+    /// Files this run did not read, each with the reason.
+    pub skipped: Vec<Value>,
+}
+
 /// What the store holds: every document read, the facts kept and dropped,
 /// the chunks the extractor failed on, the chunks handed out with no facts
 /// added yet, and the contradictions, with a summary first.
 pub fn store_report(graph: &Arc<GraphStore>) -> anyhow::Result<Value> {
-    let docs = store::documents(graph)?;
-    let rejected = store::rejected(graph)?;
+    report_on(graph, &Scope::default())
+}
+
+/// [`store_report`] narrowed to `scope`.
+pub fn report_on(graph: &Arc<GraphStore>, scope: &Scope) -> anyhow::Result<Value> {
+    let wanted = |path: &str| scope.only.as_ref().is_none_or(|o| o.contains(path));
+    let docs: Vec<_> = store::documents(graph)?
+        .into_iter()
+        .filter(|d| wanted(&d.path))
+        .collect();
+    let rejected: Vec<_> = store::rejected(graph)?
+        .into_iter()
+        .filter(|r| wanted(&r.document))
+        .collect();
+    let kept_by = store::kept_by_document(graph)?;
     let conflicts = store::conflicts(graph)?;
     let mut pending = Vec::new();
     let mut failed = Vec::new();
@@ -58,16 +89,29 @@ pub fn store_report(graph: &Arc<GraphStore>) -> anyhow::Result<Value> {
     let tally = report::Tally {
         documents: docs.len(),
         chunks: docs.iter().map(|d| d.chunks).sum(),
-        kept: store::kept(graph)?,
+        already_read: scope.already_read,
+        kept: docs
+            .iter()
+            .map(|d| kept_by.get(&d.iri).copied().unwrap_or(0))
+            .sum(),
         rejected: rejected.clone(),
         failed_chunks: failed.len(),
+        skipped: scope.skipped.len(),
         pending_chunks: pending.len(),
         conflicts: conflicts.clone(),
-        ..Default::default()
     };
     let documents: Vec<Value> = docs
         .iter()
-        .map(|d| json!({"path": d.path, "sha256": d.sha256, "format": d.format, "chunks": d.chunks, "read_at": d.read_at, "status": if d.pending().is_empty() { "read" } else { "chunks pending" }}))
+        .map(|d| {
+            let status = scope.statuses.get(&d.path).copied().unwrap_or(
+                if d.pending().is_empty() {
+                    "read"
+                } else {
+                    "chunks pending"
+                },
+            );
+            json!({"path": d.path, "sha256": d.sha256, "format": d.format, "chunks": d.chunks, "facts": kept_by.get(&d.iri).copied().unwrap_or(0), "read_at": d.read_at, "status": status})
+        })
         .collect();
     Ok(json!({
         "summary": report::summary(&tally),
@@ -78,5 +122,6 @@ pub fn store_report(graph: &Arc<GraphStore>) -> anyhow::Result<Value> {
         "rejected": rejected,
         "failed_chunks": failed,
         "pending_chunks": pending,
+        "skipped": scope.skipped,
     }))
 }

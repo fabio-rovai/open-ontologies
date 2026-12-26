@@ -24,7 +24,7 @@ pub struct Tally {
     pub conflicts: Vec<Conflict>,
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
+pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
@@ -37,21 +37,23 @@ fn and_list(items: &[String]) -> String {
     }
 }
 
-/// The phrase a rejection reason is counted under.
-fn dropped_phrase(reason: &str) -> &'static str {
-    if reason.starts_with(QUOTE_NOT_IN_DOCUMENT) {
-        "whose quote is not in the document"
-    } else if reason.starts_with(VALUE_NOT_IN_QUOTE) {
-        "whose value is not in the quote"
-    } else if reason.starts_with(NOT_A_TERM) {
-        "that use a term not in the ontology"
-    } else if reason.starts_with(WRONG_KIND) {
-        "whose property takes the other kind of object"
-    } else if reason.starts_with(MISSING_FIELD) {
-        "with a field missing or empty"
-    } else {
-        "for another reason"
-    }
+/// The phrases rejections are counted under, in the order the gates run
+/// after the shape check, which comes last because it says least.
+const DROPPED: [(&str, &str); 5] = [
+    (QUOTE_NOT_IN_DOCUMENT, "whose quote is not in the document"),
+    (VALUE_NOT_IN_QUOTE, "whose value is not in the quote"),
+    (NOT_A_TERM, "that use a term not in the ontology"),
+    (WRONG_KIND, "whose property takes the other kind of object"),
+    (MISSING_FIELD, "with a field missing or empty"),
+];
+
+/// Where a rejection reason is counted: its place in [`DROPPED`], or after
+/// them all.
+fn dropped_rank(reason: &str) -> usize {
+    DROPPED
+        .iter()
+        .position(|(r, _)| reason.starts_with(r))
+        .unwrap_or(DROPPED.len())
 }
 
 fn file_name(path: &str) -> String {
@@ -101,6 +103,28 @@ pub fn conflicts_sentence(conflicts: &[Conflict]) -> String {
     }
 }
 
+/// The facts dropped, counted by reason: `Dropped 2 whose quote is not in the
+/// document and 1 whose value is not in the quote.`
+pub fn dropped_sentence(rejected: &[RejectedView]) -> String {
+    let mut counts = [0usize; DROPPED.len() + 1];
+    for r in rejected {
+        counts[dropped_rank(&r.reason)] += 1;
+    }
+    let parts: Vec<String> = counts
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| **n > 0)
+        .map(|(i, n)| {
+            let phrase = DROPPED.get(i).map_or("for another reason", |(_, p)| p);
+            format!("{n} {phrase}")
+        })
+        .collect();
+    if parts.is_empty() {
+        return "Dropped none.".to_string();
+    }
+    format!("Dropped {}.", and_list(&parts))
+}
+
 /// The plain summary a reading opens with.
 pub fn summary(t: &Tally) -> String {
     let mut out: Vec<String> = Vec::new();
@@ -124,20 +148,7 @@ pub fn summary(t: &Tally) -> String {
         1 => "Kept 1 fact, with the sentence it came from.".to_string(),
         n => format!("Kept {n} facts, each with the sentence it came from."),
     });
-    let mut counts: Vec<(&'static str, usize)> = Vec::new();
-    for r in &t.rejected {
-        let phrase = dropped_phrase(&r.reason);
-        match counts.iter_mut().find(|(p, _)| *p == phrase) {
-            Some((_, n)) => *n += 1,
-            None => counts.push((phrase, 1)),
-        }
-    }
-    if counts.is_empty() {
-        out.push("Dropped none.".to_string());
-    } else {
-        let parts: Vec<String> = counts.iter().map(|(p, n)| format!("{n} {p}")).collect();
-        out.push(format!("Dropped {}.", and_list(&parts)));
-    }
+    out.push(dropped_sentence(&t.rejected));
     if t.failed_chunks > 0 {
         out.push(format!(
             "The extractor failed on {}, listed below.",
@@ -299,6 +310,12 @@ pub fn human(report: &Value) -> String {
                 plural(chunks, "chunk", "chunks")
             ));
         }
+    }
+    if let Some(o) = report["out"].as_str() {
+        out.push_str(&format!("\nWrote the graph to {o}.\n"));
+    }
+    if let Some(st) = report["store"].as_str() {
+        out.push_str(&format!("\nStore: {st}\n"));
     }
     out
 }

@@ -44,6 +44,10 @@ pub struct OpenOntologiesServer {
     /// The ohi catalogue for `onto_marketplace`. `None` is ohi.dev, or the
     /// mirror in the environment; a test passes its own ([`Self::with_ohi`]).
     ohi: Option<crate::ohi_source::Ohi>,
+    /// Documents `onto_documents_read` has cut into chunks, so that
+    /// `onto_documents_add` need not cut them again. Nothing depends on it:
+    /// every chunk id is checked against the file on disk.
+    document_chunks: Arc<crate::documents::resolve::ChunkCache>,
     #[cfg(feature = "embeddings")]
     vecstore: Arc<std::sync::Mutex<crate::vecstore::VecStore>>,
     #[cfg(feature = "embeddings")]
@@ -253,6 +257,7 @@ impl OpenOntologiesServer {
             ontology_dirs: Arc::new(ontology_dirs),
             tool_surface,
             ohi: None,
+            document_chunks: Arc::new(crate::documents::resolve::ChunkCache::new()),
             #[cfg(feature = "embeddings")]
             vecstore,
             #[cfg(feature = "embeddings")]
@@ -1842,6 +1847,48 @@ impl OpenOntologiesServer {
                 .unwrap_or_else(|e| Self::err_json(format!("serialization: {}", e))),
             Err(e) => Self::err_json(e),
         }
+    }
+
+    #[tool(name = "onto_documents_read", description = "Read documents (.txt, .md, .html, .docx, .pdf, or a folder of them) so you can extract facts from them. Call this first when the user gives you documents. Returns the documents, their chunks with ids, the extraction instructions and the fact schema; extract the facts from each chunk and pass them to `onto_documents_add`. A large set comes in parts: call again with the same paths and the `cursor` returned. A document read before and unchanged is not handed out again; a changed one replaces its old facts.")]
+    async fn onto_documents_read(&self, Parameters(input): Parameters<OntoDocumentsReadInput>) -> String {
+        if let Err(e) = self.registry.ensure_loaded() {
+            return Self::err_json(format!("ensure_loaded: {e}"));
+        }
+        crate::documents::tools::read(
+            &self.graph,
+            &self.document_chunks,
+            &input.paths,
+            input.cursor.as_deref(),
+        )
+        .to_string()
+    }
+
+    #[tool(name = "onto_documents_add", description = "Add the facts you extracted from chunks that `onto_documents_read` handed out: `{chunks: [{chunk_id, facts}]}`. Each fact is checked: its quote must be in the document and its object in the quote, and with an ontology loaded its terms must be the ontology's. Facts that pass go into the store with the sentence they came from; the rest come back with the reason. A chunk id whose file has changed since is refused as stale.")]
+    async fn onto_documents_add(&self, Parameters(input): Parameters<OntoDocumentsAddInput>) -> String {
+        if let Err(e) = self.registry.ensure_loaded() {
+            return Self::err_json(format!("ensure_loaded: {e}"));
+        }
+        let chunks: Vec<crate::documents::tools::ChunkFacts<'_>> = input
+            .chunks
+            .iter()
+            .map(|c| crate::documents::tools::ChunkFacts {
+                chunk_id: &c.chunk_id,
+                facts: &c.facts,
+            })
+            .collect();
+        let base = input
+            .base
+            .as_deref()
+            .unwrap_or(crate::documents::DEFAULT_BASE);
+        crate::documents::tools::add(&self.graph, &self.document_chunks, &chunks, base).to_string()
+    }
+
+    #[tool(name = "onto_documents_report", description = "Report on the documents read into the store: a summary, the contradictions between documents with both sources, the facts dropped and why, and the chunks handed out with no facts added yet.")]
+    fn onto_documents_report(&self) -> String {
+        if let Err(e) = self.registry.ensure_loaded() {
+            return Self::err_json(format!("ensure_loaded: {e}"));
+        }
+        crate::documents::tools::report(&self.graph).to_string()
     }
 
     #[tool(name = "onto_cq_run", description = "Run a batch of competency questions (CQs) against the loaded ontology (#29). Each CQ has an id, a natural-language question, a SPARQL query, and an optional expected_min_rows. Returns per-CQ pass/fail plus VSPO-pitfall hints (P10: empty result, P11: no rdfs:label, P12: > 10k rows). Pairs with `onto_verify_cq` for the LLM-judgement loop.")]
@@ -3714,6 +3761,36 @@ impl OpenOntologiesServer {
     }
 }
 
+/// The sentence of the instructions that says which tool to call first, for
+/// documents and for an ontology file, naming only the tools `advertised`
+/// says the router carries, so a profile that drops one is not told to call it.
+fn first_calls(advertised: impl Fn(&str) -> bool) -> String {
+    let mut out = String::new();
+    if advertised("onto_documents_read") {
+        out.push_str(
+            " To read documents (.txt, .md, .html, .docx, .pdf) into a graph, call \
+             onto_documents_read first.",
+        );
+    }
+    if advertised("onto_load") {
+        let then: Vec<&str> = ["onto_validate", "onto_reason"]
+            .into_iter()
+            .filter(|t| advertised(t))
+            .collect();
+        match then.as_slice() {
+            [] => out.push_str(" For an ontology file, call onto_load first."),
+            [one] => out.push_str(&format!(
+                " For an ontology file, call onto_load first, then {one}."
+            )),
+            [a, b] => out.push_str(&format!(
+                " For an ontology file, call onto_load first, then {a} or {b}."
+            )),
+            _ => {}
+        }
+    }
+    out
+}
+
 // ─── ServerHandler ──────────────────────────────────────────────────────────
 
 #[tool_handler(router = self.tool_router)]
@@ -3803,11 +3880,12 @@ impl ServerHandler for OpenOntologiesServer {
         } else {
             String::new()
         };
+        let first = first_calls(|t| self.tool_router.has_route(t));
         ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_prompts().build())
             .with_instructions(format!(
                 "Open Ontologies: AI-native ontology engine, an RDF/OWL/SPARQL MCP server with \
                  {advertised} tools and 6 workflow prompts for ontology engineering, validation, \
-                 comparison, alignment, data ingestion, and exploration.{tail}{profile_tail}"
+                 comparison, alignment, data ingestion, and exploration.{first}{tail}{profile_tail}"
             ))
             .with_server_info(Implementation::new(
                 "open-ontologies",

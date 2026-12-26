@@ -524,7 +524,7 @@ fn push_source(
         Term::NamedNode(acc.predicate.clone()),
     );
     t(node(&format!("{RDF}object")), acc.object.clone());
-    t(oop("quote"), nt(&f.quote));
+    t(oop("quote"), nt(&view.quote));
     t(
         node(&format!("{PROV}wasDerivedFrom")),
         Term::NamedNode(doc.clone()),
@@ -569,7 +569,15 @@ fn fact_view(acc: &Accepted, id: &str, record: &DocumentRecord, chunk: &Chunk) -
             acc.predicate.as_str().to_string(),
             strip(&acc.object),
         ],
-        quote: acc.fact.quote.clone(),
+        // The sentence as the document has it, not as the extractor copied
+        // it: the gate matched the two under normalisation, and the span it
+        // found is the source.
+        quote: chunk
+            .text
+            .chars()
+            .skip(acc.quote_span.0)
+            .take(acc.quote_span.1 - acc.quote_span.0)
+            .collect(),
         document: record.path.clone(),
         page: chunk.page,
         start: chunk.start + acc.quote_span.0,
@@ -779,6 +787,23 @@ pub fn kept(graph: &Arc<GraphStore>) -> anyhow::Result<usize> {
         .and_then(|r| text_of(r.get("c")))
         .and_then(|c| c.parse().ok())
         .unwrap_or(0))
+}
+
+/// How many accepted facts the store holds from each document, by the
+/// document's IRI.
+pub fn kept_by_document(graph: &Arc<GraphStore>) -> anyhow::Result<BTreeMap<String, usize>> {
+    let q = format!(
+        "SELECT ?d (COUNT(?n) AS ?c) WHERE {{ GRAPH <{SOURCES_GRAPH}> {{ ?n a <{OOP}FactSource> ; <{PROV}wasDerivedFrom> ?d }} }} GROUP BY ?d"
+    );
+    Ok(rows(graph, &q)?
+        .iter()
+        .filter_map(|r| {
+            Some((
+                iri_of(r.get("d"))?,
+                text_of(r.get("c")).and_then(|c| c.parse().ok())?,
+            ))
+        })
+        .collect())
 }
 
 /// The sources of the facts about `iri`, as subject or object, for a check

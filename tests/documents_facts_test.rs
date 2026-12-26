@@ -287,14 +287,19 @@ fn an_accepted_fact_is_a_plain_triple_with_one_source_node() {
         &g,
         "?n <https://open-ontologies.org/provenance#quote> ?q"
     ));
-    // One source node per fact, in the sources graph.
+    // One source node per fact, in the sources graph. Its quote is the
+    // sentence as the document writes it, curly apostrophe, line-end hyphen
+    // and all, not the extractor's copy the gate matched it to.
+    let sentence =
+        "The company\u{2019}s manage-\nment team grew to   twelve people in 2023\u{2013}2024.";
+    assert_ne!(quote, sentence);
     let sp = format!(
         "GRAPH <{SOURCES_GRAPH}> {{ ?n <http://www.w3.org/1999/02/22-rdf-syntax-ns#subject> <{BASE}brindle-works-ltd> ;
            <http://www.w3.org/1999/02/22-rdf-syntax-ns#predicate> <{ns}managementTeamSize> ;
            <http://www.w3.org/1999/02/22-rdf-syntax-ns#object> \"twelve people\" ;
            <https://open-ontologies.org/provenance#quote> {} ;
            <http://www.w3.org/ns/prov#wasDerivedFrom> ?d . ?d <https://open-ontologies.org/provenance#path> {} ; <https://open-ontologies.org/provenance#sha256> ?sha }}",
-        json!(quote),
+        json!(sentence),
         json!(p.display().to_string())
     );
     assert!(ask(&g, &sp));
@@ -303,10 +308,8 @@ fn an_accepted_fact_is_a_plain_triple_with_one_source_node() {
     let v = &o.accepted[1];
     let doc: Vec<char> = MINUTES.chars().collect();
     let span: String = doc[v.start..v.end].iter().collect();
-    assert_eq!(
-        span,
-        "The company\u{2019}s manage-\nment team grew to   twelve people in 2023\u{2013}2024."
-    );
+    assert_eq!(span, sentence);
+    assert_eq!(v.quote, sentence);
 }
 
 #[test]

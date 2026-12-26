@@ -39,11 +39,12 @@ pub fn normalise(s: &str) -> Normalised {
         let raw = chars[i];
         let mapped = map_char(raw);
         let hyphen = raw == '\u{ad}' || mapped == Some('-');
-        if hyphen && out.last().is_some_and(|c| c.is_alphabetic()) {
-            if let Some(next) = line_end_join(&chars, i + 1) {
-                i = next;
-                continue;
-            }
+        if hyphen
+            && out.last().is_some_and(|c| c.is_alphabetic())
+            && let Some(next) = line_end_join(&chars, i + 1)
+        {
+            i = next;
+            continue;
         }
         let Some(c) = mapped else {
             i += 1;
