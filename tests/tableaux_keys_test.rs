@@ -947,3 +947,247 @@ case! {
     :a a :B ; :p :z . :b a :B ; :p :z .
     "# => consistent
 }
+
+// ── 8. Data keys, through the datatype checker ────────────────────────
+//
+// Two data values are one when they are the same OWL 2 data value
+// (identity, not equality): `"0.0"^^xsd:float` and `"-0.0"^^xsd:float` are
+// equal and not one, and so are two dateTimes for one instant in two time
+// zones.
+
+case! {
+    /// d01. HermiT: inconsistent.
+    equal_literals_merge: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "1"^^xsd:integer ; owl:differentFrom :b . :b a :C ; :d "1"^^xsd:integer .
+    "# => inconsistent
+}
+
+case! {
+    /// d02. HermiT: inconsistent. `"01"` is the integer 1.
+    integer_lexical_forms_are_one_value: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "1"^^xsd:integer ; owl:differentFrom :b . :b a :C ; :d "01"^^xsd:integer .
+    "# => inconsistent
+}
+
+case! {
+    /// d03. HermiT: consistent.
+    an_integer_and_a_string_differ: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "1"^^xsd:integer ; owl:differentFrom :b . :b a :C ; :d "1"^^xsd:string .
+    "# => consistent
+}
+
+case! {
+    /// d04. HermiT: inconsistent.
+    an_integer_and_a_decimal_are_one_value: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "1"^^xsd:integer ; owl:differentFrom :b . :b a :C ; :d "1.0"^^xsd:decimal .
+    "# => inconsistent
+}
+
+case! {
+    /// d05. HermiT: consistent. Float and double value spaces are disjoint.
+    a_float_and_a_double_differ: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "1.0"^^xsd:float ; owl:differentFrom :b . :b a :C ; :d "1.0"^^xsd:double .
+    "# => consistent
+}
+
+case! {
+    /// d06. HermiT: inconsistent.
+    a_plain_literal_and_a_string_are_one_value: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "abc" ; owl:differentFrom :b . :b a :C ; :d "abc"^^xsd:string .
+    "# => inconsistent
+}
+
+case! {
+    /// d07. HermiT: inconsistent. Language tags compare without case.
+    language_tags_compare_without_case: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "abc"@en ; owl:differentFrom :b . :b a :C ; :d "abc"@EN .
+    "# => inconsistent
+}
+
+case! {
+    /// d08. HermiT: consistent.
+    different_language_tags_differ: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "abc"@en ; owl:differentFrom :b . :b a :C ; :d "abc"@fr .
+    "# => consistent
+}
+
+case! {
+    /// d09. HermiT: consistent. Equal, not identical.
+    float_zeros_of_two_signs_differ: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "0.0"^^xsd:float ; owl:differentFrom :b . :b a :C ; :d "-0.0"^^xsd:float .
+    "# => consistent
+}
+
+case! {
+    /// d10. HermiT: inconsistent.
+    an_int_and_an_integer_are_one_value: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "7"^^xsd:int ; owl:differentFrom :b . :b a :C ; :d "7"^^xsd:integer .
+    "# => inconsistent
+}
+
+case! {
+    /// d11. HermiT: inconsistent.
+    boolean_lexical_forms_are_one_value: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "true"^^xsd:boolean ; owl:differentFrom :b . :b a :C ; :d "1"^^xsd:boolean .
+    "# => inconsistent
+}
+
+case! {
+    /// d12. HermiT: consistent. One instant in two time zones: equal, not
+    /// identical (Structural Specification, Section 4.7).
+    one_instant_in_two_time_zones_differs: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "2026-12-25T10:00:00Z"^^xsd:dateTime ; owl:differentFrom :b .
+    :b a :C ; :d "2026-12-25T11:00:00+01:00"^^xsd:dateTime .
+    "# => consistent
+}
+
+case! {
+    /// d13. HermiT: consistent.
+    different_integers_differ: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "1"^^xsd:integer ; owl:differentFrom :b . :b a :C ; :d "2"^^xsd:integer .
+    "# => consistent
+}
+
+case! {
+    /// d20. HermiT: inconsistent. Three booleans cannot all differ.
+    three_open_booleans_and_all_different: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] .
+    :b a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] .
+    :c a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] .
+    [] a owl:AllDifferent ; owl:distinctMembers ( :a :b :c ) .
+    "# => inconsistent
+}
+
+case! {
+    /// d21. HermiT: consistent.
+    two_open_booleans_can_differ: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] ; owl:differentFrom :b .
+    :b a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] .
+    "# => consistent
+}
+
+case! {
+    /// d22. HermiT: inconsistent. `[5, 5]` has one value.
+    a_singleton_range_meets_a_literal: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom
+                [ a rdfs:Datatype ; owl:onDatatype xsd:integer ;
+                  owl:withRestrictions ( [ xsd:minInclusive "5"^^xsd:integer ] [ xsd:maxInclusive "5"^^xsd:integer ] ) ] ] ;
+         owl:differentFrom :b .
+    :b a :C ; :d "5"^^xsd:integer .
+    "# => inconsistent
+}
+
+case! {
+    /// d23. HermiT: consistent.
+    two_open_integers_can_differ: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:integer ] ; owl:differentFrom :b .
+    :b a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:integer ] .
+    "# => consistent
+}
+
+case! {
+    /// d24. HermiT: inconsistent.
+    a_data_has_value_meets_an_assertion: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:hasValue "x" ] ; owl:differentFrom :b .
+    :b a :C ; :d "x" .
+    "# => inconsistent
+}
+
+case! {
+    /// d25. HermiT: consistent. The element with the value is anonymous.
+    an_anonymous_element_with_the_data_value: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :r a owl:ObjectProperty .
+    :b a :C , :B ; :d "x" .
+    :a a [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+           [ owl:intersectionOf ( :C [ owl:complementOf :B ] [ a owl:Restriction ; owl:onProperty :d ; owl:hasValue "x" ] ) ] ] .
+    "# => consistent
+}
+
+case! {
+    /// d26. HermiT: inconsistent.
+    a_mixed_object_and_data_key: DBASE + r#"
+    :C owl:hasKey ( :p :d ) .
+    :a a :C ; :p :z ; :d "x" ; owl:differentFrom :b . :b a :C ; :p :z ; :d "x" .
+    "# => inconsistent
+}
+
+case! {
+    /// d27. HermiT: consistent.
+    a_mixed_key_whose_data_part_differs: DBASE + r#"
+    :C owl:hasKey ( :p :d ) .
+    :a a :C ; :p :z ; :d "x" ; owl:differentFrom :b . :b a :C ; :p :z ; :d "y" .
+    "# => consistent
+}
+
+case! {
+    /// d28. HermiT: inconsistent. One value of several is enough.
+    one_shared_value_among_several: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C ; :d "x" , "y" ; owl:differentFrom :b . :b a :C ; :d "y" , "w" .
+    "# => inconsistent
+}
+
+case! {
+    /// d29. HermiT: inconsistent.
+    two_data_properties_both_shared: DBASE + r#"
+    :C owl:hasKey ( :d :e ) .
+    :a a :C ; :d "x" ; :e "1"^^xsd:integer ; owl:differentFrom :b . :b a :C ; :d "x" ; :e "1"^^xsd:integer .
+    "# => inconsistent
+}
+
+case! {
+    /// d30. HermiT: consistent.
+    two_data_properties_one_shared: DBASE + r#"
+    :C owl:hasKey ( :d :e ) .
+    :a a :C ; :d "x" ; :e "1"^^xsd:integer ; owl:differentFrom :b . :b a :C ; :d "x" ; :e "2"^^xsd:integer .
+    "# => consistent
+}
+
+case! {
+    /// d31. HermiT: inconsistent. The functional bound fixes `a`'s value.
+    an_open_value_fixed_by_a_functional_bound: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :d a owl:FunctionalProperty .
+    :a a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] ; :d "true"^^xsd:boolean ; owl:differentFrom :b .
+    :b a :C ; :d "true"^^xsd:boolean .
+    "# => inconsistent
+}
+
+case! {
+    /// d32. HermiT: inconsistent. `a`'s boolean is one of `b`'s two.
+    an_open_boolean_meets_both_booleans: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] ; owl:differentFrom :b .
+    :b a :C ; :d "true"^^xsd:boolean , "false"^^xsd:boolean .
+    "# => inconsistent
+}
+
+case! {
+    /// d34. HermiT: consistent. Two of the three booleans are one value, so
+    /// two of the individuals are one: the merge alternative is needed.
+    three_open_booleans_merge_two: DBASE + r#"
+    :C owl:hasKey ( :d ) .
+    :a a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] .
+    :b a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] .
+    :c a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] .
+    "# => consistent
+}

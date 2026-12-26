@@ -3977,12 +3977,43 @@ impl KeyWork {
     }
 }
 
+/// One place of a key tuple: a named node for an object property, a data
+/// value for a data property, compared by OWL 2 identity.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum KeyPart {
+    Node(u32),
+    Value(datatypes::Value),
+}
+
+/// A pair of named nodes that may share a key through data values the
+/// datatype checker has not fixed. See `Tableau::apply_key_branch`.
+struct KeyInstance {
+    x: u32,
+    y: u32,
+    /// For a key on `¬A`: `A`, and those of `x`, `y` whose membership is open.
+    class_atom: Option<u32>,
+    open_members: Vec<u32>,
+    /// One pair of `d`-values per data property not yet settled.
+    pairs: Vec<(u32, u32)>,
+    /// The choice points of the names, memberships, shared object values
+    /// and edges the instance rests on.
+    dep: Dep,
+}
+
+/// One alternative of `apply_key_branch`.
+enum KeyAlt {
+    /// The node is an `A`, so a key on `¬A` does not bind it.
+    NotInClass(u32, u32),
+    /// The two are one element.
+    Merge,
+    /// The two values differ.
+    Differ(u32, u32),
+}
+
 /// What a branch knows about the values of two data nodes, of any parents
 /// (design, "Value identity across nodes"). Labels and inequalities only grow
-/// on a branch, so an answer stays true for the rest of it. Nothing in this
-/// stage reads the dependency set of `Same` outside its tests; it is the
-/// interface a rule outside the datatype clash, such as one for keys, reads.
-#[cfg_attr(not(test), allow(dead_code))]
+/// on a branch, so an answer stays true for the rest of it. The key rule
+/// reads it (`Tableau::key_open_instance`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ValueRelation {
     /// Both are fixed to one value, the same one by OWL 2 identity.
@@ -4942,6 +4973,243 @@ impl Tableau {
         out
     }
 
+    /// The `d`-values of `x`, in id order: each data node with the choice
+    /// points of its edge and, when the datatype checker has fixed it to one
+    /// value, that value, with the choice points of fixing it.
+    fn key_data_values(&self, x: u32, d: u32) -> Vec<(u32, Option<datatypes::Value>, Dep)> {
+        let mut out: Vec<(u32, Option<datatypes::Value>, Dep)> = self
+            .successors(x, d)
+            .into_iter()
+            .map(|v| {
+                let mut dep = self.edge_dep(x, d, v);
+                let fixed = self.data_value(v).map(|(value, vd)| {
+                    dep.extend(vd);
+                    value
+                });
+                (v, fixed, dep)
+            })
+            .collect();
+        out.sort_unstable_by_key(|(v, _, _)| *v);
+        out
+    }
+
+    /// The first open data instance of a key: two named nodes, neither out
+    /// of the class, sharing a named value on each object property, and for
+    /// each data property either one identical value or a pair of values
+    /// the checker has not proved distinct, with at least one pair of the
+    /// second kind. A pair of nodes whose values are all fixed is the key
+    /// rule's, so only pairs with a node that has an open value are tried.
+    /// `Err` when the work bound is reached.
+    fn key_open_instance(&mut self, work: &mut KeyWork) -> Result<Option<KeyInstance>, KeyStop> {
+        struct Cand {
+            id: u32,
+            member: Option<Dep>,
+            name: Dep,
+            objects: Vec<Vec<(u32, Dep)>>,
+            data: Vec<Vec<(u32, Option<datatypes::Value>, Dep)>>,
+            all_fixed: bool,
+        }
+        let tbox = Arc::clone(&self.tbox);
+        let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        let named: Vec<(u32, Dep)> = ids.into_iter().filter_map(|id| Some((id, self.named(id)?))).collect();
+        if named.len() < 2 {
+            return Ok(None);
+        }
+        for key in tbox.keys.iter().filter(|k| !k.data.is_empty()) {
+            let mut cands: Vec<Cand> = Vec::new();
+            for (id, name) in &named {
+                let member = match self.key_membership(*id, &key.class) {
+                    Membership::In(d) => Some(d),
+                    Membership::Open => None,
+                    Membership::Out => continue,
+                };
+                let objects: Vec<Vec<(u32, Dep)>> = key.roles.iter().map(|&r| self.named_values(*id, r)).collect();
+                let data: Vec<Vec<(u32, Option<datatypes::Value>, Dep)>> =
+                    key.data.iter().map(|&dp| self.key_data_values(*id, dp)).collect();
+                if objects.iter().any(Vec::is_empty) || data.iter().any(Vec::is_empty) {
+                    continue;
+                }
+                let all_fixed = data.iter().flatten().all(|(_, v, _)| v.is_some());
+                cands.push(Cand { id: *id, member, name: name.clone(), objects, data, all_fixed });
+            }
+            let open: Vec<usize> = (0..cands.len()).filter(|&i| !cands[i].all_fixed).collect();
+            for &i in &open {
+                for j in 0..cands.len() {
+                    // Each pair once: with both open, from the smaller index.
+                    if j == i || (!cands[j].all_fixed && j < i) {
+                        continue;
+                    }
+                    let (x, y) = if i < j { (&cands[i], &cands[j]) } else { (&cands[j], &cands[i]) };
+                    if work.charge(&mut self.budget) {
+                        return Err(KeyStop::OutOfRoom);
+                    }
+                    let mut dep = x.name.clone();
+                    dep.extend(y.name.iter().copied());
+                    for m in [&x.member, &y.member].into_iter().flatten() {
+                        dep.extend(m.iter().copied());
+                    }
+                    let mut shared = true;
+                    for (xs, ys) in x.objects.iter().zip(&y.objects) {
+                        let common = xs
+                            .iter()
+                            .find_map(|(z, zd)| ys.iter().find(|(z2, _)| z2 == z).map(|(_, wd)| (zd, wd)));
+                        match common {
+                            Some((a, b)) => {
+                                dep.extend(a.iter().copied());
+                                dep.extend(b.iter().copied());
+                            }
+                            None => {
+                                shared = false;
+                                break;
+                            }
+                        }
+                    }
+                    if !shared {
+                        continue;
+                    }
+                    let mut pairs: Vec<(u32, u32)> = Vec::new();
+                    let mut possible = true;
+                    for (xs, ys) in x.data.iter().zip(&y.data) {
+                        let mut settled: Option<Dep> = None;
+                        let mut open_pair: Option<(u32, u32, Dep)> = None;
+                        'pairs: for (v, vv, vd) in xs {
+                            for (w, wv, wd) in ys {
+                                if work.charge(&mut self.budget) {
+                                    return Err(KeyStop::OutOfRoom);
+                                }
+                                if let (Some(a), Some(b)) = (vv, wv) {
+                                    if a == b {
+                                        let mut d = vd.clone();
+                                        d.extend(wd.iter().copied());
+                                        settled = Some(d);
+                                        break 'pairs;
+                                    }
+                                    continue;
+                                }
+                                match self.value_relation(*v, *w) {
+                                    ValueRelation::Different(_) => {}
+                                    ValueRelation::Same(sd) => {
+                                        let mut d = vd.clone();
+                                        d.extend(wd.iter().copied());
+                                        d.extend(sd);
+                                        settled = Some(d);
+                                        break 'pairs;
+                                    }
+                                    ValueRelation::Open => {
+                                        if open_pair.is_none() {
+                                            let mut d = vd.clone();
+                                            d.extend(wd.iter().copied());
+                                            open_pair = Some((*v, *w, d));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        match (settled, open_pair) {
+                            (Some(d), _) => dep.extend(d),
+                            (None, Some((v, w, d))) => {
+                                dep.extend(d);
+                                pairs.push((v, w));
+                            }
+                            (None, None) => {
+                                possible = false;
+                                break;
+                            }
+                        }
+                    }
+                    if !possible || pairs.is_empty() {
+                        continue;
+                    }
+                    let class_atom = match key.class {
+                        Concept::NegAtom(a) => Some(a),
+                        _ => None,
+                    };
+                    let open_members = [x, y].iter().filter(|c| c.member.is_none()).map(|c| c.id).collect();
+                    return Ok(Some(KeyInstance { x: x.id, y: y.id, class_atom, open_members, pairs, dep }));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// The branch point for a data instance no deterministic rule settles.
+    /// HermiT's clause for a key has `x1 = x2` and one `y ≠ z` per data
+    /// property in its head, and `A(x1)`, `A(x2)` for a key on `¬A`
+    /// (Glimm, Horrocks, Motik, Stoilos and Wang, JAR 53, 2014); this tries
+    /// the same alternatives, with backjumping as the NN-rule has it. Each
+    /// alternative settles the instance, so the rule fires once per pair of
+    /// values. `None` when there is no open instance.
+    fn apply_key_branch(&mut self, depth: usize) -> Option<bool> {
+        let mut work = KeyWork::new();
+        let inst = match self.key_open_instance(&mut work) {
+            Ok(Some(i)) => i,
+            Ok(None) => return None,
+            Err(_) => {
+                self.budget.exhausted = true;
+                self.fail_dep = self.all_open();
+                return Some(false);
+            }
+        };
+        self.trace.record(&format!("key rule: nodes {} and {} may share a key through data values", inst.x, inst.y));
+        let mut alts: Vec<KeyAlt> = Vec::new();
+        if let Some(a) = inst.class_atom {
+            alts.extend(inst.open_members.iter().map(|&m| KeyAlt::NotInClass(m, a)));
+        }
+        alts.push(KeyAlt::Merge);
+        alts.extend(inst.pairs.iter().map(|&(v, w)| KeyAlt::Differ(v, w)));
+        let choice = self.next_choice;
+        self.next_choice += 1;
+        let mut failed = inst.dep.clone();
+        for alt in alts {
+            let mut branch = self.clone();
+            branch.open.push(choice);
+            branch.nondeterministic = true;
+            let mut d = inst.dep.clone();
+            d.insert(choice);
+            branch.ctx = d.clone();
+            match alt {
+                KeyAlt::NotInClass(m, a) => {
+                    branch.add_label(m, Concept::Atom(a));
+                }
+                KeyAlt::Differ(v, w) => {
+                    branch.add_value_inequality(v, w, d.clone());
+                }
+                KeyAlt::Merge => {
+                    if let Some(a) = inst.class_atom {
+                        for &m in &inst.open_members {
+                            branch.ctx = d.clone();
+                            branch.add_label(m, Concept::NegAtom(a));
+                        }
+                    }
+                    if let Err(fd) = branch.identify(inst.x, inst.y, d.clone(), Identify::Key) {
+                        failed.extend(fd.iter().copied().filter(|&c| c != choice));
+                        continue;
+                    }
+                }
+            }
+            branch.ctx = branch.all_open();
+            if branch.expand_deeper(depth + 1) {
+                *self = branch;
+                return Some(true);
+            }
+            self.budget.exhausted |= branch.budget.exhausted;
+            if self.budget.stopped_by.is_none() {
+                self.budget.stopped_by = branch.budget.stopped_by;
+            }
+            if self.stopped_for_the_run() {
+                return Some(false);
+            }
+            if !branch.fail_dep.contains(&choice) {
+                self.fail_dep = branch.fail_dep;
+                return Some(false);
+            }
+            failed.extend(branch.fail_dep.iter().copied().filter(|&c| c != choice));
+        }
+        self.fail_dep = failed;
+        Some(false)
+    }
+
     /// The key rule (OWL 2 Direct Semantics, Section 2.3.5): two named nodes
     /// in a key's class that share a named value on each of its object
     /// properties are one element.
@@ -4970,14 +5238,9 @@ impl Tableau {
         let tbox = Arc::clone(&self.tbox);
         let mut changed = false;
         for key in &tbox.keys {
-            // Keys with data properties are applied once the datatype part
-            // of the rule is in.
-            if !key.data.is_empty() {
-                continue;
-            }
             // A tuple of values, and the nodes that have it, each with its
             // membership and the choice points of its name and edges.
-            let mut groups: HashMap<Vec<u32>, Vec<(u32, Option<Dep>, Dep)>> = HashMap::new();
+            let mut groups: HashMap<Vec<KeyPart>, Vec<(u32, Option<Dep>, Dep)>> = HashMap::new();
             for (id, name_dep) in &named {
                 if !self.nodes.contains_key(id) {
                     continue;
@@ -4987,7 +5250,7 @@ impl Tableau {
                     Membership::Open => None,
                     Membership::Out => continue,
                 };
-                let mut tuples: Vec<(Vec<u32>, Dep)> = vec![(Vec::new(), name_dep.clone())];
+                let mut tuples: Vec<(Vec<KeyPart>, Dep)> = vec![(Vec::new(), name_dep.clone())];
                 for &r in &key.roles {
                     let values = self.named_values(*id, r);
                     let mut next = Vec::with_capacity(tuples.len() * values.len());
@@ -4997,9 +5260,38 @@ impl Tableau {
                                 return Err(KeyStop::OutOfRoom);
                             }
                             let mut t = t.clone();
-                            t.push(*z);
+                            t.push(KeyPart::Node(*z));
                             let mut d = d.clone();
                             d.extend(zd.iter().copied());
+                            next.push((t, d));
+                        }
+                    }
+                    tuples = next;
+                }
+                // Each data property adds the values fixed so far, one each,
+                // in every combination. An identical value is one entry. A
+                // value the checker has not fixed is left to
+                // `apply_key_branch`, which runs once this rule has nothing
+                // left to merge.
+                for &dp in &key.data {
+                    let mut fixed: Vec<(datatypes::Value, Dep)> = Vec::new();
+                    for (_, value, dep) in self.key_data_values(*id, dp) {
+                        if let Some(value) = value
+                            && !fixed.iter().any(|(f, _)| *f == value)
+                        {
+                            fixed.push((value, dep));
+                        }
+                    }
+                    let mut next = Vec::with_capacity(tuples.len() * fixed.len());
+                    for (t, d) in &tuples {
+                        for (value, vd) in &fixed {
+                            if work.charge(&mut self.budget) {
+                                return Err(KeyStop::OutOfRoom);
+                            }
+                            let mut t = t.clone();
+                            t.push(KeyPart::Value(value.clone()));
+                            let mut d = d.clone();
+                            d.extend(vd.iter().copied());
                             next.push((t, d));
                         }
                     }
@@ -5009,11 +5301,15 @@ impl Tableau {
                     groups.entry(t).or_default().push((*id, member.clone(), d));
                 }
             }
-            let mut groups: Vec<(Vec<u32>, Vec<(u32, Option<Dep>, Dep)>)> =
+            let mut groups: Vec<(Vec<KeyPart>, Vec<(u32, Option<Dep>, Dep)>)> =
                 groups.into_iter().filter(|(_, m)| m.len() > 1).collect();
             groups.sort_unstable_by(|a, b| a.0.cmp(&b.0));
             for (tuple, members) in groups {
-                if tuple.iter().chain(members.iter().map(|(id, _, _)| id)).any(|id| !self.nodes.contains_key(id)) {
+                let nodes_in_tuple = tuple.iter().filter_map(|p| match p {
+                    KeyPart::Node(z) => Some(z),
+                    KeyPart::Value(_) => None,
+                });
+                if nodes_in_tuple.chain(members.iter().map(|(id, _, _)| id)).any(|id| !self.nodes.contains_key(id)) {
                     continue;
                 }
                 let mut survivor: Option<(u32, Dep)> = None;
@@ -5847,6 +6143,14 @@ impl Tableau {
             return found;
         }
 
+        // ── Key branch: two individuals that may share a key through data
+        // values the datatype checker has not fixed ─────────────────────
+        if self.tbox.keys.iter().any(|k| !k.data.is_empty())
+            && let Some(found) = self.apply_key_branch(depth)
+        {
+            return found;
+        }
+
         // ── ≤-rule (MaxCard) with node merging ──────────────────────────
         // Check for MaxCard violations and merge nodes.
         //
@@ -6471,10 +6775,8 @@ impl Tableau {
 
     /// Record that data nodes `v` and `w` must hold different values, on the
     /// choice points `dep`. The datatype clash honours it from its next call
-    /// on, across parents, and depends on `dep` when it fires. Nothing in
-    /// this stage calls it outside its tests; it is how a rule outside the
-    /// datatype clash, such as one for keys, says two values differ.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// on, across parents, and depends on `dep` when it fires. The key
+    /// branch calls it (`Tableau::apply_key_branch`).
     pub(crate) fn add_value_inequality(&mut self, v: u32, w: u32, dep: Dep) {
         debug_assert!(
             [v, w].iter().all(|x| self.nodes.get(x).is_some_and(|n| n.data)),
@@ -6879,9 +7181,6 @@ pub struct DlReasoner {
     /// The keys the tableau does not model, by the entry they are listed
     /// under. See `from_graph`.
     keys_not_modelled: std::collections::BTreeMap<&'static str, u64>,
-    /// Keys kept for a rule that does not apply them yet, listed as
-    /// `owl:hasKey`.
-    keys_pending: u64,
 }
 
 /// The parsed axioms, kept whole for the model emitter.
@@ -7049,9 +7348,6 @@ impl DlReasoner {
                 None => kept.push(Key { class: k.class, roles: k.roles, data: k.data }),
             }
         }
-        // The rule does not apply keys with data properties yet, so each is
-        // still reported as `owl:hasKey`.
-        let keys_pending = kept.iter().filter(|k| !k.data.is_empty()).count() as u64;
         tbox.keys = kept;
         let tbox = Arc::new(tbox);
 
@@ -7101,7 +7397,6 @@ impl DlReasoner {
             chains_read: result.chains.iter().filter(|(w, _)| w.len() >= 2).count() as u64,
             key_axioms: result.key_axioms,
             keys_not_modelled,
-            keys_pending,
             tbox,
             named_classes: result.named_classes,
             thing_id: result.thing_id,
@@ -10213,9 +10508,6 @@ impl DlReasoner {
         }
         for (entry, n) in &self.keys_not_modelled {
             found.push((entry.to_string(), *n));
-        }
-        if self.keys_pending > 0 {
-            found.push(("owl:hasKey".to_string(), self.keys_pending));
         }
         found
     }
