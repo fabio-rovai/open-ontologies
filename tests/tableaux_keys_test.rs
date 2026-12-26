@@ -905,3 +905,45 @@ fn a_key_past_its_work_bound_withholds_the_answer() {
         assert!(v["consistent"].is_null(), "{v}");
     }
 }
+
+// ── 5. A key on the complement of a named class ───────────────────────
+
+case! {
+    /// c05. HermiT: consistent. Both can be `A`s.
+    a_complement_key_class_not_forced: BASE + r#"
+    [ owl:complementOf :A ] owl:hasKey ( :p ) .
+    :a :p :z ; owl:differentFrom :b . :b :p :z .
+    "# => consistent
+}
+
+case! {
+    /// c06. HermiT: inconsistent.
+    a_complement_key_class_asserted: BASE + r#"
+    [ owl:complementOf :A ] owl:hasKey ( :p ) .
+    :a a [ owl:complementOf :A ] ; :p :z ; owl:differentFrom :b . :b a [ owl:complementOf :A ] ; :p :z .
+    "# => inconsistent
+}
+
+case! {
+    /// c07. HermiT: inconsistent. Both are `B`s, so neither is an `A`.
+    a_complement_key_class_forced_by_disjointness: BASE + r#"
+    [ owl:complementOf :A ] owl:hasKey ( :p ) . :A owl:disjointWith :B .
+    :a a :B ; :p :z ; owl:differentFrom :b . :b a :B ; :p :z .
+    "# => inconsistent
+}
+
+case! {
+    /// c11. HermiT: consistent. `b` can be an `A`.
+    a_complement_key_class_one_side_asserted: BASE + r#"
+    [ owl:complementOf :A ] owl:hasKey ( :p ) .
+    :a a [ owl:complementOf :A ] ; :p :z ; owl:differentFrom :b . :b :p :z .
+    "# => consistent
+}
+
+case! {
+    /// c12. HermiT: consistent, `a = b` entailed (c07 adds `a ≠ b`).
+    a_complement_key_class_forced_merges: BASE + r#"
+    [ owl:complementOf :A ] owl:hasKey ( :p ) . :A owl:disjointWith :B .
+    :a a :B ; :p :z . :b a :B ; :p :z .
+    "# => consistent
+}

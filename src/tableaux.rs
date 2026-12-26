@@ -4984,7 +4984,8 @@ impl Tableau {
                 }
                 let member = match self.key_membership(*id, &key.class) {
                     Membership::In(d) => Some(d),
-                    Membership::Out | Membership::Open => continue,
+                    Membership::Open => None,
+                    Membership::Out => continue,
                 };
                 let mut tuples: Vec<(Vec<u32>, Dep)> = vec![(Vec::new(), name_dep.clone())];
                 for &r in &key.roles {
@@ -5032,6 +5033,22 @@ impl Tableau {
                             (kept, dep)
                         }
                     });
+                }
+                // A member whose membership in `¬A` is open gets `A ⊔ ¬A`, a
+                // tautology on no choice point, for the ⊔-rule to branch on:
+                // as an `A` the key does not bind it, as a `¬A` the next
+                // application merges it. HermiT's clause for a key on `¬A`
+                // has the same disjunction in its head (Glimm, Horrocks,
+                // Motik, Stoilos and Wang, JAR 53, 2014).
+                if let Concept::NegAtom(a) = key.class {
+                    let mut sides = vec![Concept::Atom(a), Concept::NegAtom(a)];
+                    sides.sort_unstable();
+                    for (id, member, _) in &members {
+                        if member.is_none() && self.nodes.contains_key(id) {
+                            self.ctx = Dep::new();
+                            changed |= self.add_label(*id, Concept::Or(sides.clone()));
+                        }
+                    }
                 }
             }
         }
@@ -7032,10 +7049,9 @@ impl DlReasoner {
                 None => kept.push(Key { class: k.class, roles: k.roles, data: k.data }),
             }
         }
-        // The rule does not apply keys on `¬A` or keys with data properties
-        // yet, so each is still reported as `owl:hasKey`.
-        let keys_pending =
-            kept.iter().filter(|k| matches!(k.class, Concept::NegAtom(_)) || !k.data.is_empty()).count() as u64;
+        // The rule does not apply keys with data properties yet, so each is
+        // still reported as `owl:hasKey`.
+        let keys_pending = kept.iter().filter(|k| !k.data.is_empty()).count() as u64;
         tbox.keys = kept;
         let tbox = Arc::new(tbox);
 
