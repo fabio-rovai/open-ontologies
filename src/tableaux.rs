@@ -15,9 +15,11 @@
 //! and the OWL 2 datatype map (Section 4 of the Structural Specification), a
 //! data value being a leaf node under its subject, with the datatype clash of
 //! Horrocks and Sattler (IJCAI 2001) and the checker of Motik and Horrocks
-//! (ISWC 2008); `xsd:pattern`, the string datatypes defined by a pattern and
-//! `rdf:langRange` are read approximately and reported. Keys are not
-//! implemented, so this is a strict fragment of OWL 2 DL.
+//! (ISWC 2008). `xsd:pattern`, the string datatypes defined by a pattern and
+//! `rdf:langRange` are read with automata over character sets
+//! (`crate::automata`), exactly where HermiT reads them as XML Schema 1.1 and
+//! RFC 4647 do, and otherwise by what both readings allow, reported. Keys are
+//! not implemented, so this is a strict fragment of OWL 2 DL.
 //! `owl:oneOf` over individuals and an object `owl:hasValue` are read as
 //! nominals.
 //!
@@ -57,14 +59,15 @@
 //! | Dis    | propertyDisjointWith (data properties) | ✅ |
 //! | ¬U(a,v) | NegativePropertyAssertion (data)      | ✅ |
 //! | U(a,v) | data property assertions   | ✅     |
-//! | pattern | xsd:pattern               | ⚠      |
+//! | pattern | xsd:pattern               | ✅     |
 //! | pattern | string datatypes defined by a pattern | ⚠ |
-//! | lang   | rdf:langRange              | ⚠      |
+//! | lang   | rdf:langRange              | ✅     |
 //! | Key    | hasKey                     | ❌     |
 //!
-//! The tableau does not read the ❌ row, and it reads the three ⚠ rows only
-//! approximately, by a set of values that holds every value they name and
-//! one that holds only values they name. Each is reported in
+//! The tableau does not read the ❌ row, and it reads the ⚠ row only
+//! approximately, since HermiT reads those types its own way: by a set of
+//! values that holds every value they name and one that holds only values
+//! they name. Each is reported in
 //! `constructs_not_modelled` (`DlReasoner::constructs_not_modelled`), which is
 //! how a reader learns that an answer did not take it into account. That
 //! reporting is the whole point: `owl:AsymmetricProperty` used to be in

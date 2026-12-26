@@ -12,9 +12,8 @@ assertions and property chains. The rules of Horrocks, Kutz and Sattler (KR 2006
 about these constructs. It also reads data properties and the datatypes and
 facets of the OWL 2 datatype map, a data `owl:hasValue` and a data `owl:oneOf`
 included, with each data value a node of its own (Horrocks and Sattler, IJCAI
-2001). An `xsd:pattern` facet, a string datatype defined by a pattern, an
-`rdf:langRange` facet and an `rdf:XMLLiteral` constant are read approximately
-and listed in `constructs_not_modelled`. No model certificate is written when
+2001). A string datatype defined by a pattern and an `rdf:XMLLiteral` constant
+are read approximately and listed in `constructs_not_modelled`. No model certificate is written when
 an axiom uses a nominal, a self restriction, disjoint properties, a property
 chain, a data range or a data value, because the Lean model has none of them.
 A refutation still is. Reading a nominal as a
