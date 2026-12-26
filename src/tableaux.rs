@@ -1567,8 +1567,11 @@ impl OwlParser {
         //
         // The filter is deliberately narrow, because the cost of being wrong
         // here is sweeping schema into the ABox:
-        //   - IRIs only, matching the rule used for class discovery. A blank node
-        //     subject is a parsed class expression, not an individual.
+        //   - An IRI, or a blank node. A blank node is an anonymous individual
+        //     here (Section 5.6.2): a class expression or axiom in the RDF
+        //     mapping has only reserved vocabulary as its predicates, never a
+        //     declared object property or a typed data property, so a blank
+        //     node with such a predicate is no parsed class expression.
         //   - Not already an individual, and not a declared class or property, so
         //     `:p a owl:ObjectProperty` can never double as an instance.
         //   - At least one predicate that is a DECLARED object property. That is
@@ -1583,13 +1586,11 @@ impl OwlParser {
         let already: HashSet<&str> = individual_subjects.iter().map(|s| s.as_str()).collect();
         let mut untyped_role_subjects: Vec<String> = Vec::new();
         for (subject, pairs) in &self.index.by_subject {
-            // A blank node that gives a typed data property a literal is an
-            // anonymous individual (Section 5.6.2), as HermiT reads it: no
-            // class expression or axiom of the RDF mapping has a data
-            // property as a predicate. Left out, `[] :fp 1 , 2` on a
-            // functional `:fp` came back consistent and complete. A blank
-            // node with object edges alone is still left out, by the rule
-            // above.
+            // A blank node with an object edge or a data value is an
+            // anonymous individual, as HermiT reads it (see the rule above).
+            // Left out, `[] :fp 1 , 2` on a functional `:fp` and `[] :r :b`
+            // with `:r`'s domain `owl:Nothing` came back consistent and
+            // complete (#581).
             let blank = subject.starts_with("_:");
             if !(subject.starts_with('<') || blank) || already.contains(subject.as_str()) {
                 continue;
@@ -1610,11 +1611,10 @@ impl OwlParser {
             let asserts_a_role = pairs.iter().any(|(p, o)| {
                 let literal = o.starts_with('"');
                 p != RDF_TYPE
-                    && ((!blank
-                        && (object_properties.contains(&self.interner.intern(p))
-                            || p == OWL_BOTTOM_OBJECT
-                            || p == OWL_BOTTOM_DATA))
-                        || (literal && (p == OWL_BOTTOM_DATA || self.typed_data.contains(&self.interner.intern(p)))))
+                    && (object_properties.contains(&self.interner.intern(p))
+                        || p == OWL_BOTTOM_OBJECT
+                        || (literal && (p == OWL_BOTTOM_DATA || self.typed_data.contains(&self.interner.intern(p))))
+                        || (!blank && p == OWL_BOTTOM_DATA))
             });
             if asserts_a_role {
                 untyped_role_subjects.push(subject.clone());

@@ -204,6 +204,12 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **A blank node with an object property assertion is read as an anonymous
+  individual (#581).** The owl-dl tableau now reads a blank node with an
+  object property assertion as an anonymous individual. Before, it dropped a
+  blank node whose only assertions were object property assertions, so
+  [] :r :b with the domain of :r owl:Nothing came back consistent and
+  complete. HermiT finds it inconsistent.
 - **A blank node with a data value is read as an individual.** The owl-dl
   tableau now reads a blank node which provides a value for a data property as
   an anonymous individual. In the past, the value was dropped, so a blank node
