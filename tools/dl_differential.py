@@ -833,7 +833,8 @@ def ax_ttl(A):
     if t == "pdisj":
         return "g:{} owl:propertyDisjointWith g:{} .".format(A[1], A[2])
     if t == "key":
-        return "{} owl:hasKey ( {} ) .".format(c_ttl(A[1]), " ".join("g:" + r for r in A[2]))
+        props = list(A[2]) + (list(A[3]) if len(A) > 3 else [])
+        return "{} owl:hasKey ( {} ) .".format(c_ttl(A[1]), " ".join("g:" + r for r in props))
     if t == "type":
         return "g:{} a {} .".format(A[1], c_ttl(A[2]))
     if t == "rel":
@@ -888,7 +889,9 @@ def ax_fss(A):
     if t == "pdisj":
         return "DisjointObjectProperties(g:{} g:{})".format(A[1], A[2])
     if t == "key":
-        return "HasKey({} ({}) ())".format(c_fss(A[1]), " ".join("g:" + r for r in A[2]))
+        data = A[3] if len(A) > 3 else ()
+        return "HasKey({} ({}) ({}))".format(c_fss(A[1]), " ".join("g:" + r for r in A[2]),
+                                            " ".join("g:" + d for d in data))
     if t == "type":
         return "ClassAssertion({} g:{})".format(c_fss(A[2]), A[1])
     if t == "rel":
@@ -974,6 +977,8 @@ def signature(axioms):
         elif t == "key":
             walk(A[1])
             rol.update(A[2])
+            if len(A) > 3:
+                dat.update(A[3])
         elif t == "type":
             ind.add(A[1])
             walk(A[2])
@@ -1085,6 +1090,20 @@ OPT_IN += DT_FEATURES
 FEATURE_FLAG.update({f: None for f in DT_FEATURES})
 FEATURE_FLAG["datatype"] = None
 IND_FEATURES |= {"dt-assert", "dt-npa", "dt-divergent"}
+
+# Stage K: keys inside the fragment HermiT decides, opt-in so the default draw
+# keeps its cases. "key-wide" draws a key on a named or complemented named
+# class over one or two object properties, mostly simple, which two
+# individuals share or nearly share; a non-simple property, about one time in
+# five, checks that the engine lists the key instead. "key-data" draws a key
+# with data properties, alone or beside an object property, over constants of
+# one value space, so values meet by identity across spellings, and sometimes
+# over a value only a data range gives, which the engine branches on.
+KEY_FEATURES = ["key-wide", "key-data"]
+OPT_IN += KEY_FEATURES
+FEATURE_FLAG.update({"key-wide": "owl:hasKey on a non-simple property", "key-data": None})
+IND_FEATURES |= set(KEY_FEATURES)
+KEY_DATA_SPACES = ["dt-num", "dt-float", "dt-str", "dt-bool", "dt-time", "dt-lang", "dt-pattern"]
 
 
 def _lit(lex, dt, prefix="xsd"):
@@ -1432,6 +1451,42 @@ class Generator:
             k = C()
             o = rng.choice(self.inds)
             return [("key", k, (r,)), ("type", a, k), ("type", b, k), ("rel", a, r, o), ("rel", b, r, o)]
+        if f == "key-wide":
+            # Inside the fragment HermiT decides: mostly simple roles, a
+            # named or complemented named class. A non-simple role, one time
+            # in five, checks that the engine lists the key instead.
+            a, b = self.two_inds()
+            roles = tuple(dict.fromkeys(self.simple_role() if rng.random() < 0.8 else rng.choice(self.roles)
+                                        for _ in range(rng.choice([1, 1, 2]))))
+            k = C() if rng.random() < 0.75 else ("not", C())
+            out = [("key", k, roles), ("type", a, k), ("type", b, k)]
+            for r in roles:
+                o = rng.choice(self.inds)
+                out += [("rel", a, r, o), ("rel", b, r, o if rng.random() < 0.8 else rng.choice(self.inds))]
+            if rng.random() < 0.5:
+                out.append(("diff", a, b))
+            return out
+        if f == "key-data":
+            a, b = self.two_inds()
+            ranges, consts = DT_CATALOGUE[rng.choice(KEY_DATA_SPACES)](rng)
+            data = tuple(sorted({rng.choice(["d0", "d1"]) for _ in range(rng.choice([1, 1, 2]))}))
+            roles = () if rng.random() < 0.6 else (self.simple_role(),)
+            k = C() if rng.random() < 0.75 else ("not", C())
+            out = [("key", k, roles, data), ("type", a, k), ("type", b, k)]
+            for r in roles:
+                o = rng.choice(self.inds)
+                out += [("rel", a, r, o), ("rel", b, r, o if rng.random() < 0.8 else rng.choice(self.inds))]
+            for d in data:
+                for x in (a, b):
+                    if rng.random() < 0.25:
+                        out.append(("type", x, ("dsome", d, rng.choice(ranges))))
+                    else:
+                        out.append(("drelx", x, d, rng.choice(consts)))
+                if rng.random() < 0.3:
+                    out.append(("dfunc", d))
+            if rng.random() < 0.5:
+                out.append(("diff", a, b))
+            return out
         if f == "datatype":
             d = "d0"
             lo, hi = rng.randint(0, 6), rng.randint(0, 6)
@@ -2360,7 +2415,7 @@ def feature_present(f, axioms):
              "pdisj": "DisjointObjectProperties", "key": "HasKey", "datatype": "Data",
              "sameAs": "SameIndividual", "differentFrom": "DifferentIndividuals",
              "npa": "NegativeObjectPropertyAssertion", "topRole": "owl:topObjectProperty",
-             "chains": "ObjectPropertyChain"}[f]
+             "chains": "ObjectPropertyChain", "key-wide": "HasKey", "key-data": "HasKey"}[f]
     return probe in text
 
 
@@ -2515,9 +2570,22 @@ def comparator_checks():
             for d in sorted(signature(axs)[2]):
                 if "g:{} a owl:DatatypeProperty .".format(d) not in ttl:
                     failures.append("generator: {} at {} uses g:{} undeclared".format(f, i, d))
+    # Each key feature is drawn only when asked for, is present in what it
+    # draws, and declares each data property it keys on.
+    for f in KEY_FEATURES:
+        for i in range(40):
+            axs, feats = Generator(7, "owl2", i, [f]).build()
+            if feats != [f] or not feature_present(f, axs):
+                failures.append("generator: --features {} gave {} without it at {}".format(f, feats, i))
+                break
+            ttl = to_turtle(axs)
+            for d in sorted(signature(axs)[2]):
+                if "g:{} a owl:DatatypeProperty .".format(d) not in ttl:
+                    failures.append("generator: {} at {} uses g:{} undeclared".format(f, i, d))
     # A generated name is a file name and part of a base IRI. A `[` in it made
     # the engine refuse every file of a subset run, which then compared nothing.
-    for tag in (gen_tag("owl2", FEATURES), gen_tag("owl2", FEATURES[:6]), gen_tag("owl2", sub)):
+    for tag in (gen_tag("owl2", FEATURES), gen_tag("owl2", FEATURES[:6]), gen_tag("owl2", sub),
+                gen_tag("owl2", ["key-wide", "key-data", "sameAs", "differentFrom"])):
         if not re.fullmatch(r"[A-Za-z0-9.-]+", tag):
             failures.append("gen_tag: {!r} has a character an IRI or a file name may not carry".format(tag))
     # HermiT is given the engine's inferred declarations only when the engine
@@ -2808,7 +2876,7 @@ def main(argv=None):
     p.add_argument("--gen-owl2", type=int, default=0, metavar="N")
     p.add_argument("--features", default="", metavar="NAMES",
                    help="comma-separated subset of FEATURES for --gen-owl2 (default: all, round-robin), "
-                        "or of OPT_IN (chains and the dt-* features), which the default never draws")
+                        "or of OPT_IN (chains, the dt-* features, key-wide and key-data), which the default never draws")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--engine", default=DEFAULT_BIN)
     p.add_argument("--java", default="java")

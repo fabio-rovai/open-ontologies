@@ -18,10 +18,16 @@ RFC 4647 do. A string datatype defined by a pattern, a pattern construct
 HermiT reads another way, a pattern past the automaton allowance, a language
 range of more than one sub-tag, a pattern or language range beside the whole
 of `rdf:PlainLiteral`, and an `rdf:XMLLiteral` constant are read approximately
-and listed in `constructs_not_modelled`. No model certificate is written when
+and listed in `constructs_not_modelled`. It applies `owl:hasKey` to named
+individuals, for a key on a named class, its complement or `owl:Thing` over
+simple object properties and data properties. A key on a class expression, on
+a non-simple property or on `owl:topObjectProperty` is listed in
+`constructs_not_modelled`. No model certificate is written when
 an axiom uses a nominal, a self restriction, disjoint properties, a property
-chain, a data range or a data value, because the Lean model has none of them.
-A refutation still is. Reading a nominal as a
+chain, a data range or a data value, because the Lean model has none of them,
+and no model of the individuals is written when the ontology has a key. A
+refutation still is, and when none is found its reason says how many keys were
+left out. Reading a nominal as a
 plain class is weaker, so a clash found under that reading still holds. The
 measurements of the engine before nominals are in
 [benchmark/reasoner/regressions/README.md](../benchmark/reasoner/regressions/README.md).
@@ -89,7 +95,7 @@ settle its kind, nothing is inferred and the answer is withheld as before.
 | `rdfs` | Subclass closure, domain/range inference. 6 of the 37 rules |
 | `owl-rl` | + transitive/symmetric/inverse, property chains, sameAs, functional properties, keys, equivalentClass. 24 of the 37 |
 | `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf, a qualified maximum cardinality of one. All 37 |
-| `owl-dl` | SHOIQ tableaux: satisfiability, classification, ABox reasoning, nominals, self restrictions, reflexive, irreflexive and asymmetric properties, disjoint properties, negative assertions, property chains, data properties and datatypes. The graph is checked against OWL 2 DL first. |
+| `owl-dl` | SHOIQ tableaux: satisfiability, classification, ABox reasoning, nominals, self restrictions, reflexive, irreflexive and asymmetric properties, disjoint properties, negative assertions, property chains, data properties and datatypes, keys. The graph is checked against OWL 2 DL first. |
 
 ## Durable derivation tracking
 

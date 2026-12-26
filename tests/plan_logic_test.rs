@@ -168,10 +168,10 @@ fn a_consistency_check_that_runs_out_of_budget_is_null_never_true() {
 fn a_construct_the_tableaux_does_not_model_makes_a_clean_answer_null() {
     // owl:hasKey is read by no tableau rule here, so finding no clash over the
     // remaining axioms is not a proof that the whole graph is consistent.
-    // (This used owl:sameAs until the tableau read it through nominals, and
+    // (This used owl:sameAs until the tableau read it through nominals,
     // owl:IrreflexiveProperty until the tableau read it as a self restriction
-    // on every node.)
-    let proposed = format!("{BASE}\nex:Person owl:hasKey ( ex:hasParent ) .\n");
+    // on every node, and a key on a named class until the tableau read keys.)
+    let proposed = format!("{BASE}\n[ owl:unionOf ( ex:Person ex:Robot ) ] owl:hasKey ( ex:hasParent ) .\n");
     let p = plan(BASE, &proposed);
     assert!(p["logic"]["abox_consistent"].is_null(), "{p:#}");
     assert!(

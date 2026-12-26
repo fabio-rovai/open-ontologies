@@ -18,8 +18,13 @@
 //! (ISWC 2008). `xsd:pattern`, the string datatypes defined by a pattern and
 //! `rdf:langRange` are read with automata over character sets
 //! (`crate::automata`), exactly where HermiT reads them as XML Schema 1.1 and
-//! RFC 4647 do, and otherwise by what both readings allow, reported. Keys are
-//! not implemented, so this is a strict fragment of OWL 2 DL.
+//! RFC 4647 do, and otherwise by what both readings allow, reported. It
+//! applies `owl:hasKey` under the OWL 2 Direct Semantics (Section 2.3.5), to
+//! named individuals only, for a key on a named class, its complement or
+//! `owl:Thing` over simple properties, with data properties through the
+//! datatype checker. A key on a class expression, on a non-simple property or
+//! on `owl:topObjectProperty` is reported instead, so this is still a strict
+//! fragment of OWL 2 DL.
 //! `owl:oneOf` over individuals and an object `owl:hasValue` are read as
 //! nominals.
 //!
@@ -62,7 +67,8 @@
 //! | pattern | xsd:pattern               | ✅     |
 //! | pattern | string datatypes defined by a pattern | ⚠ |
 //! | lang   | rdf:langRange              | ✅     |
-//! | Key    | hasKey                     | ❌     |
+//! | Key    | hasKey (named class, its complement or owl:Thing; simple properties) | ✅ |
+//! | Key    | hasKey (class expression, non-simple property, owl:topObjectProperty) | ❌ |
 //!
 //! The tableau does not read the ❌ row, and it reads the ⚠ row only
 //! approximately, since HermiT reads those types its own way: by a set of
@@ -74,7 +80,16 @@
 //! neither the table nor that list, so an ontology using it got a clean
 //! verdict and no warning. When the property hierarchy is not regular, or the
 //! automata would exceed their budget, it leaves the chains out and lists
-//! them, with the reason.
+//! them, with the reason. The keys in the ❌ row stay listed because HermiT is
+//! incomplete on all three, so there is no oracle to test a rule for them
+//! against.
+//!
+//! The key rule keeps the search finite. It creates no node. Each merge
+//! removes one named individual's node and no rule makes a named node, so
+//! there are fewer merges than individuals. Each named node gets at most one
+//! `A ⊔ ¬A` per key, and the data branch fires once per pair of values,
+//! which each of its alternatives settles. The argument of Horrocks and
+//! Sattler bounds the rest, and the depth cap stays as the backstop.
 //!
 //! A ✅ in this table is a claim about behaviour and has been wrong. `Fun` and
 //! `InvFun` carried one for a long time while the rule that enforces them could
@@ -178,6 +193,7 @@ const OWL_DATATYPE_COMPLEMENT_OF: &str = "<http://www.w3.org/2002/07/owl#datatyp
 const OWL_ON_PROPERTIES: &str = "<http://www.w3.org/2002/07/owl#onProperties>";
 const OWL_TARGET_VALUE: &str = "<http://www.w3.org/2002/07/owl#targetValue>";
 const OWL_TOP_DATA_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#topDataProperty>";
+const OWL_HAS_KEY: &str = "<http://www.w3.org/2002/07/owl#hasKey>";
 const XSD_LENGTH_FACETS: [&str; 3] = [
     "<http://www.w3.org/2001/XMLSchema#length>",
     "<http://www.w3.org/2001/XMLSchema#minLength>",
@@ -1022,6 +1038,55 @@ impl OwlParser {
         disjoint_roles.dedup();
         asymmetric_roles.sort_unstable();
         asymmetric_roles.dedup();
+
+        // Keys (OWL 2 Direct Semantics, Section 2.3.5). Read here, before the
+        // ABox, beside the disjoint properties, so a property named only by
+        // a key is a known property when its assertions are read. Whether
+        // the tableau models a key is decided in `DlReasoner::from_graph`,
+        // which knows the role hierarchy. A member is a data property when it
+        // is a data role, which is how the rest of the tableau reads its
+        // values.
+        let key_nodes: Vec<(String, String)> = self
+            .index
+            .by_subject
+            .iter()
+            .flat_map(|(s, pairs)| {
+                pairs.iter().filter(|(p, _)| p == OWL_HAS_KEY).map(move |(_, o)| (s.clone(), o.clone()))
+            })
+            .collect();
+        let key_axioms = key_nodes.len() as u64;
+        let mut keys: Vec<ParsedKey> = Vec::new();
+        let mut keys_unreadable: u64 = 0;
+        for (class_node, head) in key_nodes {
+            let (members, defect) = self.index.walk_list_checked(&head);
+            let readable = defect.is_none()
+                && !members.is_empty()
+                && members.iter().all(|m| {
+                    !m.starts_with('"')
+                        && m != OWL_TOP_DATA_PROPERTY
+                        && (!m.starts_with("_:") || self.index.object(m, OWL_INVERSE_OF).is_some())
+                });
+            if !readable {
+                keys_unreadable += 1;
+                continue;
+            }
+            let class = self.parse_class_expr(&class_node).to_nnf();
+            let mut key = ParsedKey { class, roles: Vec::new(), data: Vec::new() };
+            for m in members {
+                let r = self.role_of(&m);
+                if self.data_roles.contains(&r) {
+                    key.data.push(r);
+                } else {
+                    object_properties.insert(r);
+                    key.roles.push(r);
+                }
+            }
+            key.roles.sort_unstable();
+            key.roles.dedup();
+            key.data.sort_unstable();
+            key.data.dedup();
+            keys.push(key);
+        }
 
         // Property chains, `S1 ∘ ... ∘ Sn ⊑ R` (SROIQ; Horrocks, Kutz and
         // Sattler, KR 2006), read as `(members, head)`. A member or the head
@@ -1933,6 +1998,9 @@ impl OwlParser {
             self_restrictions: self.self_restrictions,
             disjoint_roles,
             asymmetric_roles,
+            keys,
+            key_axioms,
+            keys_unreadable,
             chains,
             chains_unread,
             data_roles,
@@ -2409,6 +2477,18 @@ fn parse_card_value(literal: &str) -> Option<u32> {
     literal.parse().ok()
 }
 
+/// One `owl:hasKey` axiom as read, before `DlReasoner::from_graph` decides
+/// whether the tableau models it. See `Key`.
+#[derive(Debug, Clone)]
+pub(crate) struct ParsedKey {
+    /// The key class, in negation normal form.
+    pub(crate) class: Concept,
+    /// The object properties, an inverse as its own role, sorted.
+    pub(crate) roles: Vec<u32>,
+    /// The data properties, sorted.
+    pub(crate) data: Vec<u32>,
+}
+
 pub(crate) struct ParseResult {
     pub(crate) interner: Interner,
     /// The role of each object cardinality restriction read, one entry per
@@ -2463,6 +2543,14 @@ pub(crate) struct ParseResult {
     /// The asymmetric object properties. `ProcessedTBox::new` reads each `r`
     /// as the disjoint pair `(r, r⁻)`.
     pub(crate) asymmetric_roles: Vec<u32>,
+    /// The `owl:hasKey` axioms read. See `ParsedKey`.
+    pub(crate) keys: Vec<ParsedKey>,
+    /// How many `owl:hasKey` axioms the graph has, read or not.
+    pub(crate) key_axioms: u64,
+    /// How many could not be read: an empty or malformed list, a literal
+    /// member, a blank-node member that is not an inverse property, or
+    /// `owl:topDataProperty`, which OWL 2 DL forbids here.
+    pub(crate) keys_unreadable: u64,
     /// The property chains, `(members, head)`, sorted, as the ontology
     /// writes them. `ProcessedTBox::new` adds the inverse of each.
     pub(crate) chains: Vec<(Vec<u32>, u32)>,
@@ -2886,6 +2974,19 @@ fn disjunction(cs: Vec<Concept>) -> Concept {
 
 // ── Processed TBox ──────────────────────────────────────────────────────
 
+/// One `owl:hasKey` axiom the key rule applies (OWL 2 Direct Semantics,
+/// Section 2.3.5): two named elements of `class` that share a named value on
+/// every property in `roles` and a value on every property in `data` are one
+/// element. `DlReasoner::from_graph` keeps only the keys the rule decides
+/// exactly: `class` is `Top`, `Atom(A)` or `NegAtom(A)`, and every role is
+/// simple, not universal and not empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Key {
+    class: Concept,
+    roles: Vec<u32>,
+    data: Vec<u32>,
+}
+
 #[derive(Clone)]
 struct ProcessedTBox {
     /// Atomic LHS definitions: when Atom(A) appears, add these concepts.
@@ -2961,6 +3062,14 @@ struct ProcessedTBox {
     /// `Tableau::edge_clash` looks up each stored edge's role instead of
     /// trying every pair on every edge.
     disjoint_by_role: HashMap<u32, Vec<(u32, u32)>>,
+    /// The `owl:hasKey` axioms the key rule applies. Set by
+    /// `DlReasoner::from_graph`. See `Key` and `Tableau::apply_key_rule`.
+    keys: Vec<Key>,
+    /// The nominal atoms of the individuals written as IRIs. Only these are
+    /// in NAMED (OWL 2 Direct Semantics, Section 2.2), so only a node
+    /// carrying one is bound by a key. A blank-node individual has a nominal
+    /// too, and is not here.
+    named_nominals: HashSet<u32>,
     /// The data roles (design, "Data properties"). An edge on one leads to a
     /// data node, which `Tableau::create_data_node` makes.
     data_roles: HashSet<u32>,
@@ -3014,6 +3123,9 @@ struct RoleAxioms<'a> {
     /// `∃p.F` on the left of an axiom as a domain.
     data_roles: &'a HashSet<u32>,
     chains: &'a [(Vec<u32>, u32)],
+    /// The object properties of every `owl:hasKey` axiom read, each of which
+    /// gets an inverse.
+    key_roles: &'a [u32],
 }
 
 impl ProcessedTBox {
@@ -3035,6 +3147,7 @@ impl ProcessedTBox {
             asymmetric_roles,
             data_roles,
             chains,
+            key_roles,
         } = roles;
         // ── GCI absorption ──────────────────────────────────────────────
         //
@@ -3154,6 +3267,11 @@ impl ProcessedTBox {
             roles_named.insert(b);
         }
         roles_named.extend(asymmetric_roles.iter().copied());
+        // A key on `r` reads the values of a node through `successors`, which
+        // sees an assertion written from the value's side only as the mirror
+        // edge `add_role_edge` stores for a role with an inverse. So every
+        // key role has one.
+        roles_named.extend(key_roles.iter().copied());
         for (w, h) in chains {
             roles_named.extend(w.iter().copied());
             roles_named.insert(*h);
@@ -3497,6 +3615,8 @@ impl ProcessedTBox {
             data_set_cache: Arc::new(Mutex::new(HashMap::new())),
             disjoint_roles,
             disjoint_by_role,
+            keys: Vec::new(),
+            named_nominals: HashSet::new(),
             chains_used: !chains.is_empty(),
             chain_roles,
             automata,
@@ -3823,12 +3943,97 @@ impl Budget {
 
 }
 
+/// Whether a named node is in a key's class. See `Tableau::key_membership`.
+#[derive(Debug, Clone)]
+enum Membership {
+    /// In the class, on these choice points.
+    In(Dep),
+    /// Not in it on this branch so far.
+    Out,
+    /// The class is `¬A`, and the label has neither `A` nor `¬A`.
+    Open,
+}
+
+/// Why the key rule stopped short.
+enum KeyStop {
+    /// Two nodes the rule makes one element are known to be different.
+    Clash(Dep),
+    /// One application would do more work than `tableaux_key_work` allows.
+    OutOfRoom,
+}
+
+/// Which rule `Tableau::identify` serves, for the trace.
+#[derive(Clone, Copy)]
+enum Identify {
+    /// The o-rule, over the nominal both nodes carry.
+    Nominal(u32),
+    /// The key rule.
+    Key,
+}
+
+/// The work one application of the key rule has done, against
+/// `crate::runtime::tableaux_key_work`.
+struct KeyWork {
+    done: u64,
+    cap: Option<u64>,
+}
+
+impl KeyWork {
+    fn new() -> Self {
+        KeyWork { done: 0, cap: crate::runtime::tableaux_key_work() }
+    }
+
+    /// Charge one unit of work, and every 1,024 units one step of `budget`,
+    /// so the step budget and the clocks bound the rule as well. Whether
+    /// the application has to stop.
+    fn charge(&mut self, budget: &mut Budget) -> bool {
+        self.done += 1;
+        self.cap.is_some_and(|c| self.done > c) || (self.done.is_multiple_of(1024) && budget.spend())
+    }
+}
+
+/// One place of a key tuple: a named node for an object property, a data
+/// value for a data property, compared by OWL 2 identity.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum KeyPart {
+    Node(u32),
+    Value(datatypes::Value),
+}
+
+/// The named nodes that have one key tuple, each with its membership in the
+/// key's class (`None` when open) and the choice points of its name and
+/// edges. See `Tableau::apply_key_rule`.
+type KeyGroup = Vec<(u32, Option<Dep>, Dep)>;
+
+/// A pair of named nodes that may share a key through data values the
+/// datatype checker has not fixed. See `Tableau::apply_key_branch`.
+struct KeyInstance {
+    x: u32,
+    y: u32,
+    /// For a key on `¬A`: `A`, and those of `x`, `y` whose membership is open.
+    class_atom: Option<u32>,
+    open_members: Vec<u32>,
+    /// One pair of `d`-values per data property not yet settled.
+    pairs: Vec<(u32, u32)>,
+    /// The choice points of the names, memberships, shared object values
+    /// and edges the instance rests on.
+    dep: Dep,
+}
+
+/// One alternative of `apply_key_branch`.
+enum KeyAlt {
+    /// The node is an `A`, so a key on `¬A` does not bind it.
+    NotInClass(u32, u32),
+    /// The two are one element.
+    Merge,
+    /// The two values differ.
+    Differ(u32, u32),
+}
+
 /// What a branch knows about the values of two data nodes, of any parents
 /// (design, "Value identity across nodes"). Labels and inequalities only grow
-/// on a branch, so an answer stays true for the rest of it. Nothing in this
-/// stage reads the dependency set of `Same` outside its tests; it is the
-/// interface a rule outside the datatype clash, such as one for keys, reads.
-#[cfg_attr(not(test), allow(dead_code))]
+/// on a branch, so an answer stays true for the rest of it. The key rule
+/// reads it (`Tableau::key_open_instance`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ValueRelation {
     /// Both are fixed to one value, the same one by OWL 2 identity.
@@ -4703,6 +4908,468 @@ impl Tableau {
         if root(hi) && !root(lo) { (hi, lo) } else { (lo, hi) }
     }
 
+    /// Make nodes `x` and `y` one element on the choice points `dep`, and
+    /// return the node kept (the one `merge_order` picks), or the clash when
+    /// they are known to be different elements, on `dep` and the
+    /// inequality's choice points. The o-rule of SHOIQ (Horrocks and
+    /// Sattler, JAR 39, 2007) and the key rule both make two individuals'
+    /// nodes one, so they share this.
+    fn identify(&mut self, x: u32, y: u32, mut dep: Dep, why: Identify) -> Result<u32, Dep> {
+        if self.are_distinct(x, y) {
+            dep.extend(self.distinct_dep(x, y));
+            self.trace.record(&match why {
+                Identify::Nominal(a) => {
+                    format!("Clash: nodes {x} and {y} carry the nominal {a} and are different elements")
+                }
+                Identify::Key => format!("Clash: nodes {x} and {y} share a key and are different elements"),
+            });
+            return Err(dep);
+        }
+        let (keep, remove) = self.merge_order(x, y);
+        self.trace.record(&match why {
+            Identify::Nominal(a) => format!("o-rule: node {remove} carries the nominal {a} of node {keep}"),
+            Identify::Key => format!("key rule: node {remove} shares a key with node {keep}"),
+        });
+        self.ctx = dep;
+        self.merge_nodes(keep, remove);
+        Ok(keep)
+    }
+
+    /// The choice points on which node `id` is a named individual's, or
+    /// `None` when it is anonymous. Only an individual written as an IRI is
+    /// in NAMED (OWL 2 Direct Semantics, Section 2.2), so a blank-node
+    /// individual is anonymous, and so is every node a rule made unless the
+    /// o-rule merged it into an individual's node. A node carrying several
+    /// names is read by its smallest; any one would do.
+    fn named(&self, id: u32) -> Option<Dep> {
+        let n = self.nodes.get(&id)?;
+        let a = n
+            .labels
+            .iter()
+            .filter_map(|l| match l {
+                Concept::Atom(a) if self.tbox.named_nominals.contains(a) => Some(*a),
+                _ => None,
+            })
+            .min()?;
+        Some(self.label_dep(id, &Concept::Atom(a)))
+    }
+
+    /// Whether named node `id` is in `class`, a key's class.
+    ///
+    /// The model a complete graph stands for reads every atom off the
+    /// labels, so a node is an `A` exactly when it carries `A`, and a node
+    /// that gains `A` later is seen at the next application. `¬A` differs: a
+    /// node with neither `A` nor `¬A` is in `¬A` in that model, but may
+    /// still gain `A` on this branch, so it is open, and is branched on
+    /// rather than merged.
+    fn key_membership(&self, id: u32, class: &Concept) -> Membership {
+        let labels = &self.nodes[&id].labels;
+        match class {
+            Concept::Top => Membership::In(Dep::new()),
+            Concept::Atom(_) | Concept::NegAtom(_) if labels.contains(class) => {
+                Membership::In(self.label_dep(id, class))
+            }
+            Concept::NegAtom(a) if !labels.contains(&Concept::Atom(*a)) => Membership::Open,
+            _ => Membership::Out,
+        }
+    }
+
+    /// The named `role`-values of `x`, in id order, each with the choice
+    /// points of its edge and of its name. `successors` reads `role`, its
+    /// sub-roles and the parent back-link, and every key role has an inverse
+    /// (`ProcessedTBox::new`), so an assertion written from the value's side
+    /// is an edge here too.
+    fn named_values(&self, x: u32, role: u32) -> Vec<(u32, Dep)> {
+        let mut out: Vec<(u32, Dep)> = self
+            .successors(x, role)
+            .into_iter()
+            .filter_map(|z| {
+                let mut d = self.named(z)?;
+                d.extend(self.edge_dep(x, role, z));
+                Some((z, d))
+            })
+            .collect();
+        out.sort_unstable_by_key(|&(z, _)| z);
+        out
+    }
+
+    /// The `d`-values of `x`, in id order: each data node with the choice
+    /// points of its edge and, when the datatype checker has fixed it to one
+    /// value, that value, with the choice points of fixing it.
+    fn key_data_values(&self, x: u32, d: u32) -> Vec<(u32, Option<datatypes::Value>, Dep)> {
+        let mut out: Vec<(u32, Option<datatypes::Value>, Dep)> = self
+            .successors(x, d)
+            .into_iter()
+            .map(|v| {
+                let mut dep = self.edge_dep(x, d, v);
+                let fixed = self.data_value(v).map(|(value, vd)| {
+                    dep.extend(vd);
+                    value
+                });
+                (v, fixed, dep)
+            })
+            .collect();
+        out.sort_unstable_by_key(|(v, _, _)| *v);
+        out
+    }
+
+    /// The first open data instance of a key: two named nodes, neither out
+    /// of the class, sharing a named value on each object property, and for
+    /// each data property either one identical value or a pair of values
+    /// the checker has not proved distinct, with at least one pair of the
+    /// second kind. A pair of nodes whose values are all fixed is the key
+    /// rule's, so only pairs with a node that has an open value are tried.
+    /// `Err` when the work bound is reached.
+    fn key_open_instance(&mut self, work: &mut KeyWork) -> Result<Option<KeyInstance>, KeyStop> {
+        struct Cand {
+            id: u32,
+            member: Option<Dep>,
+            name: Dep,
+            objects: Vec<Vec<(u32, Dep)>>,
+            data: Vec<Vec<(u32, Option<datatypes::Value>, Dep)>>,
+            all_fixed: bool,
+        }
+        let tbox = Arc::clone(&self.tbox);
+        let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        let named: Vec<(u32, Dep)> = ids.into_iter().filter_map(|id| Some((id, self.named(id)?))).collect();
+        if named.len() < 2 {
+            return Ok(None);
+        }
+        for key in tbox.keys.iter().filter(|k| !k.data.is_empty()) {
+            let mut cands: Vec<Cand> = Vec::new();
+            for (id, name) in &named {
+                let member = match self.key_membership(*id, &key.class) {
+                    Membership::In(d) => Some(d),
+                    Membership::Open => None,
+                    Membership::Out => continue,
+                };
+                let objects: Vec<Vec<(u32, Dep)>> = key.roles.iter().map(|&r| self.named_values(*id, r)).collect();
+                let data: Vec<Vec<(u32, Option<datatypes::Value>, Dep)>> =
+                    key.data.iter().map(|&dp| self.key_data_values(*id, dp)).collect();
+                if objects.iter().any(Vec::is_empty) || data.iter().any(Vec::is_empty) {
+                    continue;
+                }
+                let all_fixed = data.iter().flatten().all(|(_, v, _)| v.is_some());
+                cands.push(Cand { id: *id, member, name: name.clone(), objects, data, all_fixed });
+            }
+            let open: Vec<usize> = (0..cands.len()).filter(|&i| !cands[i].all_fixed).collect();
+            for &i in &open {
+                for j in 0..cands.len() {
+                    // Each pair once: with both open, from the smaller index.
+                    if j == i || (!cands[j].all_fixed && j < i) {
+                        continue;
+                    }
+                    let (x, y) = if i < j { (&cands[i], &cands[j]) } else { (&cands[j], &cands[i]) };
+                    if work.charge(&mut self.budget) {
+                        return Err(KeyStop::OutOfRoom);
+                    }
+                    let mut dep = x.name.clone();
+                    dep.extend(y.name.iter().copied());
+                    for m in [&x.member, &y.member].into_iter().flatten() {
+                        dep.extend(m.iter().copied());
+                    }
+                    let mut shared = true;
+                    for (xs, ys) in x.objects.iter().zip(&y.objects) {
+                        let common = xs
+                            .iter()
+                            .find_map(|(z, zd)| ys.iter().find(|(z2, _)| z2 == z).map(|(_, wd)| (zd, wd)));
+                        match common {
+                            Some((a, b)) => {
+                                dep.extend(a.iter().copied());
+                                dep.extend(b.iter().copied());
+                            }
+                            None => {
+                                shared = false;
+                                break;
+                            }
+                        }
+                    }
+                    if !shared {
+                        continue;
+                    }
+                    let mut pairs: Vec<(u32, u32)> = Vec::new();
+                    let mut possible = true;
+                    for (xs, ys) in x.data.iter().zip(&y.data) {
+                        let mut settled: Option<Dep> = None;
+                        let mut open_pair: Option<(u32, u32, Dep)> = None;
+                        'pairs: for (v, vv, vd) in xs {
+                            for (w, wv, wd) in ys {
+                                if work.charge(&mut self.budget) {
+                                    return Err(KeyStop::OutOfRoom);
+                                }
+                                if let (Some(a), Some(b)) = (vv, wv) {
+                                    if a == b {
+                                        let mut d = vd.clone();
+                                        d.extend(wd.iter().copied());
+                                        settled = Some(d);
+                                        break 'pairs;
+                                    }
+                                    continue;
+                                }
+                                match self.value_relation(*v, *w) {
+                                    ValueRelation::Different(_) => {}
+                                    ValueRelation::Same(sd) => {
+                                        let mut d = vd.clone();
+                                        d.extend(wd.iter().copied());
+                                        d.extend(sd);
+                                        settled = Some(d);
+                                        break 'pairs;
+                                    }
+                                    ValueRelation::Open => {
+                                        if open_pair.is_none() {
+                                            let mut d = vd.clone();
+                                            d.extend(wd.iter().copied());
+                                            open_pair = Some((*v, *w, d));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        match (settled, open_pair) {
+                            (Some(d), _) => dep.extend(d),
+                            (None, Some((v, w, d))) => {
+                                dep.extend(d);
+                                pairs.push((v, w));
+                            }
+                            (None, None) => {
+                                possible = false;
+                                break;
+                            }
+                        }
+                    }
+                    if !possible || pairs.is_empty() {
+                        continue;
+                    }
+                    let class_atom = match key.class {
+                        Concept::NegAtom(a) => Some(a),
+                        _ => None,
+                    };
+                    let open_members = [x, y].iter().filter(|c| c.member.is_none()).map(|c| c.id).collect();
+                    return Ok(Some(KeyInstance { x: x.id, y: y.id, class_atom, open_members, pairs, dep }));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// The branch point for a data instance no deterministic rule settles.
+    /// HermiT's clause for a key has `x1 = x2` and one `y ≠ z` per data
+    /// property in its head, and `A(x1)`, `A(x2)` for a key on `¬A`
+    /// (Glimm, Horrocks, Motik, Stoilos and Wang, JAR 53, 2014); this tries
+    /// the same alternatives, with backjumping as the NN-rule has it. Each
+    /// alternative settles the instance, so the rule fires once per pair of
+    /// values. `None` when there is no open instance.
+    fn apply_key_branch(&mut self, depth: usize) -> Option<bool> {
+        let mut work = KeyWork::new();
+        let inst = match self.key_open_instance(&mut work) {
+            Ok(Some(i)) => i,
+            Ok(None) => return None,
+            Err(_) => {
+                self.budget.exhausted = true;
+                self.fail_dep = self.all_open();
+                return Some(false);
+            }
+        };
+        self.trace.record(&format!("key rule: nodes {} and {} may share a key through data values", inst.x, inst.y));
+        let mut alts: Vec<KeyAlt> = Vec::new();
+        if let Some(a) = inst.class_atom {
+            alts.extend(inst.open_members.iter().map(|&m| KeyAlt::NotInClass(m, a)));
+        }
+        alts.push(KeyAlt::Merge);
+        alts.extend(inst.pairs.iter().map(|&(v, w)| KeyAlt::Differ(v, w)));
+        let choice = self.next_choice;
+        self.next_choice += 1;
+        let mut failed = inst.dep.clone();
+        for alt in alts {
+            let mut branch = self.clone();
+            branch.open.push(choice);
+            branch.nondeterministic = true;
+            let mut d = inst.dep.clone();
+            d.insert(choice);
+            branch.ctx = d.clone();
+            match alt {
+                KeyAlt::NotInClass(m, a) => {
+                    branch.add_label(m, Concept::Atom(a));
+                }
+                KeyAlt::Differ(v, w) => {
+                    branch.add_value_inequality(v, w, d.clone());
+                }
+                KeyAlt::Merge => {
+                    if let Some(a) = inst.class_atom {
+                        for &m in &inst.open_members {
+                            branch.ctx = d.clone();
+                            branch.add_label(m, Concept::NegAtom(a));
+                        }
+                    }
+                    if let Err(fd) = branch.identify(inst.x, inst.y, d.clone(), Identify::Key) {
+                        failed.extend(fd.iter().copied().filter(|&c| c != choice));
+                        continue;
+                    }
+                }
+            }
+            branch.ctx = branch.all_open();
+            if branch.expand_deeper(depth + 1) {
+                *self = branch;
+                return Some(true);
+            }
+            self.budget.exhausted |= branch.budget.exhausted;
+            if self.budget.stopped_by.is_none() {
+                self.budget.stopped_by = branch.budget.stopped_by;
+            }
+            if self.stopped_for_the_run() {
+                return Some(false);
+            }
+            if !branch.fail_dep.contains(&choice) {
+                self.fail_dep = branch.fail_dep;
+                return Some(false);
+            }
+            failed.extend(branch.fail_dep.iter().copied().filter(|&c| c != choice));
+        }
+        self.fail_dep = failed;
+        Some(false)
+    }
+
+    /// The key rule (OWL 2 Direct Semantics, Section 2.3.5): two named nodes
+    /// in a key's class that share a named value on each of its object
+    /// properties are one element.
+    ///
+    /// For each key, every named node in the class becomes its tuples, one
+    /// named value per property in every combination, and the tuples go into
+    /// a hash map, so the work is the number of tuples, not the number of
+    /// pairs of nodes. The nodes of one group are merged into one, each merge
+    /// on the choice points of both names, both memberships, and for each
+    /// property both edges and the value's name. A group that an earlier
+    /// merge of this application changed is left to the next application,
+    /// which follows at once, since a merge sends `expand` round its loop
+    /// again. Only named nodes are read and merged, which makes the rule
+    /// DL-safe (Motik, Sattler and Studer, JWS 3(1), 2005): no blockable node
+    /// is ever touched.
+    ///
+    /// Whether anything changed, or why the rule stopped.
+    fn apply_key_rule(&mut self) -> Result<bool, KeyStop> {
+        let mut work = KeyWork::new();
+        let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        let named: Vec<(u32, Dep)> = ids.into_iter().filter_map(|id| Some((id, self.named(id)?))).collect();
+        if named.len() < 2 {
+            return Ok(false);
+        }
+        let tbox = Arc::clone(&self.tbox);
+        let mut changed = false;
+        for key in &tbox.keys {
+            // A tuple of values, and the nodes that have it, each with its
+            // membership and the choice points of its name and edges.
+            let mut groups: HashMap<Vec<KeyPart>, KeyGroup> = HashMap::new();
+            for (id, name_dep) in &named {
+                if !self.nodes.contains_key(id) {
+                    continue;
+                }
+                let member = match self.key_membership(*id, &key.class) {
+                    Membership::In(d) => Some(d),
+                    Membership::Open => None,
+                    Membership::Out => continue,
+                };
+                let mut tuples: Vec<(Vec<KeyPart>, Dep)> = vec![(Vec::new(), name_dep.clone())];
+                for &r in &key.roles {
+                    let values = self.named_values(*id, r);
+                    let mut next = Vec::with_capacity(tuples.len() * values.len());
+                    for (t, d) in &tuples {
+                        for (z, zd) in &values {
+                            if work.charge(&mut self.budget) {
+                                return Err(KeyStop::OutOfRoom);
+                            }
+                            let mut t = t.clone();
+                            t.push(KeyPart::Node(*z));
+                            let mut d = d.clone();
+                            d.extend(zd.iter().copied());
+                            next.push((t, d));
+                        }
+                    }
+                    tuples = next;
+                }
+                // Each data property adds the values fixed so far, one each,
+                // in every combination. An identical value is one entry. A
+                // value the checker has not fixed is left to
+                // `apply_key_branch`, which runs once this rule has nothing
+                // left to merge.
+                for &dp in &key.data {
+                    let mut fixed: Vec<(datatypes::Value, Dep)> = Vec::new();
+                    for (_, value, dep) in self.key_data_values(*id, dp) {
+                        if let Some(value) = value
+                            && !fixed.iter().any(|(f, _)| *f == value)
+                        {
+                            fixed.push((value, dep));
+                        }
+                    }
+                    let mut next = Vec::with_capacity(tuples.len() * fixed.len());
+                    for (t, d) in &tuples {
+                        for (value, vd) in &fixed {
+                            if work.charge(&mut self.budget) {
+                                return Err(KeyStop::OutOfRoom);
+                            }
+                            let mut t = t.clone();
+                            t.push(KeyPart::Value(value.clone()));
+                            let mut d = d.clone();
+                            d.extend(vd.iter().copied());
+                            next.push((t, d));
+                        }
+                    }
+                    tuples = next;
+                }
+                for (t, d) in tuples {
+                    groups.entry(t).or_default().push((*id, member.clone(), d));
+                }
+            }
+            let mut groups: Vec<(Vec<KeyPart>, KeyGroup)> = groups.into_iter().filter(|(_, m)| m.len() > 1).collect();
+            groups.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            for (tuple, members) in groups {
+                let nodes_in_tuple = tuple.iter().filter_map(|p| match p {
+                    KeyPart::Node(z) => Some(z),
+                    KeyPart::Value(_) => None,
+                });
+                if nodes_in_tuple.chain(members.iter().map(|(id, _, _)| id)).any(|id| !self.nodes.contains_key(id)) {
+                    continue;
+                }
+                let mut survivor: Option<(u32, Dep)> = None;
+                for (id, member, d) in &members {
+                    let Some(md) = member else { continue };
+                    if !self.nodes.contains_key(id) || survivor.as_ref().is_some_and(|(s, _)| s == id) {
+                        continue;
+                    }
+                    let mut dep = d.clone();
+                    dep.extend(md.iter().copied());
+                    survivor = Some(match survivor {
+                        None => (*id, dep),
+                        Some((s, sd)) => {
+                            dep.extend(sd);
+                            let kept = self.identify(s, *id, dep.clone(), Identify::Key).map_err(KeyStop::Clash)?;
+                            changed = true;
+                            (kept, dep)
+                        }
+                    });
+                }
+                // A member whose membership in `¬A` is open gets `A ⊔ ¬A`, a
+                // tautology on no choice point, for the ⊔-rule to branch on:
+                // as an `A` the key does not bind it, as a `¬A` the next
+                // application merges it. HermiT's clause for a key on `¬A`
+                // has the same disjunction in its head (Glimm, Horrocks,
+                // Motik, Stoilos and Wang, JAR 53, 2014).
+                if let Concept::NegAtom(a) = key.class {
+                    let mut sides = vec![Concept::Atom(a), Concept::NegAtom(a)];
+                    sides.sort_unstable();
+                    for (id, member, _) in &members {
+                        if member.is_none() && self.nodes.contains_key(id) {
+                            self.ctx = Dep::new();
+                            changed |= self.add_label(*id, Concept::Or(sides.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(changed)
+    }
+
     /// The o-rule of SHOIQ (Horrocks and Sattler, JAR 39, 2007): two nodes
     /// carrying one nominal `{a}` are one element and are merged, and if they
     /// are known to be different elements that is a clash. A merge here is
@@ -4743,17 +5410,7 @@ impl Tableau {
             let nominal = Concept::Atom(a);
             let mut dep = self.label_dep(x, &nominal);
             dep.extend(self.label_dep(y, &nominal));
-            if self.are_distinct(x, y) {
-                dep.extend(self.distinct_dep(x, y));
-                self.trace.record(&format!(
-                    "Clash: nodes {x} and {y} carry the nominal {a} and are different elements"
-                ));
-                return Err(dep);
-            }
-            let (keep, remove) = self.merge_order(x, y);
-            self.trace.record(&format!("o-rule: node {remove} carries the nominal {a} of node {keep}"));
-            self.ctx = dep;
-            self.merge_nodes(keep, remove);
+            self.identify(x, y, dep, Identify::Nominal(a))?;
             merged = true;
         }
     }
@@ -5464,7 +6121,32 @@ impl Tableau {
             self.ctx = self.all_open();
             self.update_blocking();
             if !changed {
-                break;
+                // The key rule last, on the graph the other rules left. It
+                // reads only named nodes, which no rule makes, and their
+                // edges, and a merge it makes sends the loop round again, so
+                // every graph `expand` accepts is closed under it.
+                if self.tbox.keys.is_empty() {
+                    break;
+                }
+                match self.apply_key_rule() {
+                    Err(KeyStop::Clash(d)) => {
+                        self.fail_dep = d;
+                        return false;
+                    }
+                    // As at the depth and node caps: this branch proved
+                    // nothing, so it may not license a jump.
+                    Err(KeyStop::OutOfRoom) => {
+                        self.budget.exhausted = true;
+                        self.fail_dep = self.all_open();
+                        return false;
+                    }
+                    Ok(true) => {
+                        self.ctx = self.all_open();
+                        self.update_blocking();
+                        continue;
+                    }
+                    Ok(false) => break,
+                }
             }
         }
 
@@ -5476,6 +6158,14 @@ impl Tableau {
         // ── NN-rule, before the ≤-rule merges at a nominal node ─────────
         if self.tbox.nominals_in_play
             && let Some(found) = self.apply_nn_rule(depth)
+        {
+            return found;
+        }
+
+        // ── Key branch: two individuals that may share a key through data
+        // values the datatype checker has not fixed ─────────────────────
+        if self.tbox.keys.iter().any(|k| !k.data.is_empty())
+            && let Some(found) = self.apply_key_branch(depth)
         {
             return found;
         }
@@ -6104,10 +6794,8 @@ impl Tableau {
 
     /// Record that data nodes `v` and `w` must hold different values, on the
     /// choice points `dep`. The datatype clash honours it from its next call
-    /// on, across parents, and depends on `dep` when it fires. Nothing in
-    /// this stage calls it outside its tests; it is how a rule outside the
-    /// datatype clash, such as one for keys, says two values differ.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// on, across parents, and depends on `dep` when it fires. The key
+    /// branch calls it (`Tableau::apply_key_branch`).
     pub(crate) fn add_value_inequality(&mut self, v: u32, w: u32, dep: Dep) {
         debug_assert!(
             [v, w].iter().all(|x| self.nodes.get(x).is_some_and(|n| n.data)),
@@ -6505,6 +7193,13 @@ pub struct DlReasoner {
     nominal_individual: HashMap<u32, u32>,
     /// The atoms of the nominals some axiom or individual's type mentions.
     mentioned_nominals: HashSet<u32>,
+    /// How many `owl:hasKey` axioms the graph has, modelled or not. The ABox
+    /// model certificate is refused when there is one, and a refutation that
+    /// finds nothing says how many it left out.
+    key_axioms: u64,
+    /// The keys the tableau does not model, by the entry they are listed
+    /// under. See `from_graph`.
+    keys_not_modelled: std::collections::BTreeMap<&'static str, u64>,
 }
 
 /// The parsed axioms, kept whole for the model emitter.
@@ -6571,6 +7266,7 @@ impl DlReasoner {
             inv_functional_roles: result.inv_functional_roles.clone(),
         });
 
+        let key_roles: Vec<u32> = result.keys.iter().flat_map(|k| k.roles.iter().copied()).collect();
         let mut tbox = ProcessedTBox::new(
             &result.axioms,
             &result.disjoint_pairs,
@@ -6586,6 +7282,7 @@ impl DlReasoner {
                 asymmetric_roles: &result.asymmetric_roles,
                 data_roles: &result.data_roles,
                 chains: &result.chains,
+                key_roles: &key_roles,
             },
             &mut result.interner,
         );
@@ -6631,6 +7328,46 @@ impl DlReasoner {
         {
             collect_atoms_among(c, &tbox.nominals, &mut mentioned_nominals);
         }
+
+        // Keys. Sorted here and not in the parser, because whether the key
+        // rule decides a key exactly depends on the role hierarchy. A key on
+        // `owl:Nothing` or with an empty property can never fire, so it is
+        // dropped, which is exact. The rest the rule does not decide are
+        // listed under their own names. See `Key`.
+        tbox.named_nominals = result
+            .nominals
+            .iter()
+            .filter(|&(&ind, _)| result.interner.resolve(ind).starts_with('<'))
+            .map(|(_, &atom)| atom)
+            .collect();
+        let mut keys_not_modelled: std::collections::BTreeMap<&'static str, u64> =
+            std::collections::BTreeMap::new();
+        if result.keys_unreadable > 0 {
+            keys_not_modelled.insert("owl:hasKey the tableau could not read", result.keys_unreadable);
+        }
+        // The test for a non-simple role below, where the cardinalities
+        // read it.
+        let key_non_simple = |r: &u32| tbox.trans_sub_roles.contains_key(r) || tbox.chain_roles.contains(r);
+        let mut kept: Vec<Key> = Vec::new();
+        for k in std::mem::take(&mut result.keys) {
+            if k.class == Concept::Bottom || k.roles.iter().chain(&k.data).any(|r| tbox.empty_roles.contains(r)) {
+                continue;
+            }
+            let entry = if !matches!(k.class, Concept::Top | Concept::Atom(_) | Concept::NegAtom(_)) {
+                Some("owl:hasKey on a class expression")
+            } else if k.roles.iter().any(|r| tbox.universal_roles.contains(r)) {
+                Some("owl:hasKey on owl:topObjectProperty")
+            } else if k.roles.iter().any(key_non_simple) {
+                Some("owl:hasKey on a non-simple property")
+            } else {
+                None
+            };
+            match entry {
+                Some(e) => *keys_not_modelled.entry(e).or_default() += 1,
+                None => kept.push(Key { class: k.class, roles: k.roles, data: k.data }),
+            }
+        }
+        tbox.keys = kept;
         let tbox = Arc::new(tbox);
 
         // With a nominal in the TBox a class is satisfiable only together with
@@ -6677,6 +7414,8 @@ impl DlReasoner {
             self_differences: result.self_differences,
             chains_unread: result.chains_unread,
             chains_read: result.chains.iter().filter(|(w, _)| w.len() >= 2).count() as u64,
+            key_axioms: result.key_axioms,
+            keys_not_modelled,
             tbox,
             named_classes: result.named_classes,
             thing_id: result.thing_id,
@@ -7763,7 +8502,30 @@ impl DlReasoner {
         // genuinely completed: a partial tableau's labels are not conclusions.
         let mut inferred: HashMap<u32, HashSet<u32>> = HashMap::new();
         if expanded {
+            // A merge (`owl:sameAs`, a ≤-merge of two individuals, a key)
+            // removes one individual's node, and its nominal goes to the node
+            // kept, so that is where its types are read: the two nodes are
+            // one element.
+            let mut holder: HashMap<u32, u32> = HashMap::new();
+            let mut by_id: Vec<u32> = tableau.nodes.keys().copied().collect();
+            by_id.sort_unstable();
+            for id in by_id {
+                for l in &tableau.nodes[&id].labels {
+                    if let Concept::Atom(a) = l
+                        && self.tbox.nominals.contains(a)
+                    {
+                        holder.entry(*a).or_insert(id);
+                    }
+                }
+            }
             for (&ind, &node_id) in &ind_to_node {
+                let node_id = if tableau.nodes.contains_key(&node_id) {
+                    node_id
+                } else if let Some(&kept) = holder.get(&self.own_atom(ind)) {
+                    kept
+                } else {
+                    continue;
+                };
                 if let Some(node) = tableau.nodes.get(&node_id) {
                     for label in &node.labels {
                         if let Concept::Atom(cls) = label
@@ -9451,6 +10213,18 @@ impl DlReasoner {
                     .to_string(),
             ));
         }
+        // `lean/Dl` has no key, so a model of the individuals would be
+        // checked against an axiom set without the keys the reasoner
+        // answered for. A model with no individual in it satisfies every
+        // key, since a key binds named individuals only, so the TBox and
+        // class certificates stand.
+        if !ind_to_node.is_empty() && self.key_axioms > 0 {
+            return Ok(ModelOutcome::Refused(format!(
+                "the ontology has {} owl:hasKey axiom(s), which the lean/Dl fragment cannot state, \
+                 so no model of its individuals is written for oo-dlmodel to check",
+                self.key_axioms
+            )));
+        }
         // `lean/Dl` has no data values, so a model of axioms with a data
         // range would be checked there against a weaker axiom set, and a
         // completion graph with a data node would be read as one with an
@@ -9763,6 +10537,9 @@ impl DlReasoner {
         for (what, n) in &self.data_notes {
             found.push((what.to_string(), *n));
         }
+        for (entry, n) in &self.keys_not_modelled {
+            found.push((entry.to_string(), *n));
+        }
         found
     }
 
@@ -9814,7 +10591,8 @@ impl DlReasoner {
     /// listed. The same holds of the constructs the tableau's edge rules read
     /// (`BY_EDGE_RULES`). The same holds of
     /// `owl:propertyChainAxiom`, which the tableau reads through automata
-    /// (`BY_AUTOMATA`).
+    /// (`BY_AUTOMATA`). The tableau reports keys through
+    /// `DlReasoner::keys_not_modelled` instead (`BY_KEY_RULE`).
     fn unmodelled_by(graph: &Arc<GraphStore>, tableau: bool) -> Vec<(String, u64)> {
         const BY_NOMINALS: [&str; 5] =
             ["owl:sameAs", "owl:differentFrom", "owl:oneOf", "owl:hasValue", "owl:AllDifferent"];
@@ -9834,6 +10612,10 @@ impl DlReasoner {
         // can be built, `constructs_not_modelled` lists the chains itself.
         // The EL classifier does not read them.
         const BY_AUTOMATA: [&str; 1] = ["owl:propertyChainAxiom"];
+        // Read by the tableau's key rule, whose own entries
+        // (`DlReasoner::keys_not_modelled`) name what it leaves out. The EL
+        // classifier has no key rule.
+        const BY_KEY_RULE: [&str; 1] = ["owl:hasKey"];
         let count = |q: &str| -> u64 {
             let Ok(raw) = graph.sparql_select_union(q) else { return 0 };
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else { return 0 };
@@ -9875,7 +10657,8 @@ impl DlReasoner {
             if tableau
                 && (BY_NOMINALS.contains(&label)
                     || BY_EDGE_RULES.contains(&label)
-                    || BY_AUTOMATA.contains(&label))
+                    || BY_AUTOMATA.contains(&label)
+                    || BY_KEY_RULE.contains(&label))
             {
                 continue;
             }
@@ -10097,6 +10880,7 @@ impl DlReasoner {
             &self.tbox.data_roles,
         )
         .map(|o| self.note_chains_left_out(o))
+        .map(|o| self.note_keys(o))
     }
 
     /// Certify that the TBox is INCONSISTENT. The mirror of
@@ -10131,6 +10915,7 @@ impl DlReasoner {
             &self.tbox.data_roles,
         )
         .map(|o| self.note_chains_left_out(o))
+        .map(|o| self.note_keys(o))
     }
 
     /// Certify that the ABox is INCONSISTENT with the TBox.
@@ -10158,6 +10943,7 @@ impl DlReasoner {
             &self.tbox.data_roles,
         )
         .map(|o| self.note_chains_left_out(o))
+        .map(|o| self.note_keys(o))
     }
 
     /// Certify that the ABox is consistent with the TBox.
@@ -10187,6 +10973,23 @@ impl DlReasoner {
             });
         }
         self.emit(&tableau, &ind_to_node, self.abox_axioms(), dir)
+    }
+
+    /// `outcome`, with the keys the refutation calculus left out named in
+    /// the reason when it found nothing. `dl_refute` has no key, and a
+    /// refutation of a subset of the axioms is one of the whole set, so a
+    /// certificate it writes stands; when it writes none, the reader is
+    /// told what it could not use.
+    fn note_keys(&self, outcome: crate::dl_refute::RefuteOutcome) -> crate::dl_refute::RefuteOutcome {
+        match outcome {
+            crate::dl_refute::RefuteOutcome::NotFound(why) if self.key_axioms > 0 => {
+                crate::dl_refute::RefuteOutcome::NotFound(format!(
+                    "{why}; {} owl:hasKey axiom(s) were left out, which the calculus cannot state",
+                    self.key_axioms
+                ))
+            }
+            other => other,
+        }
     }
 }
 

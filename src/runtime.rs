@@ -27,6 +27,8 @@ use crate::config::{
 const DEFAULT_TABLEAUX_MAX_DEPTH: usize = 100;
 const DEFAULT_TABLEAUX_MAX_NODES: usize = 10_000;
 const DEFAULT_TABLEAUX_MAX_STEPS: usize = 5_000_000;
+/// 1,000,000 units of key-rule work per application. See `tableaux_key_work`.
+const DEFAULT_TABLEAUX_KEY_WORK: usize = 1_000_000;
 /// 10s per satisfiability test. Generous for well-behaved ontologies, and the
 /// difference between a reported Unknown and an unbounded hang for the rest.
 const DEFAULT_TABLEAUX_TEST_TIMEOUT_MS: usize = 10_000;
@@ -52,6 +54,7 @@ static TABLEAUX_MAX_NODES: AtomicUsize = AtomicUsize::new(DEFAULT_TABLEAUX_MAX_N
 /// and a run that hits it should be read as "this needs more budget" rather
 /// than as an answer.
 static TABLEAUX_MAX_STEPS: AtomicUsize = AtomicUsize::new(DEFAULT_TABLEAUX_MAX_STEPS);
+static TABLEAUX_KEY_WORK: AtomicUsize = AtomicUsize::new(DEFAULT_TABLEAUX_KEY_WORK);
 static TABLEAUX_TEST_TIMEOUT_MS: AtomicUsize =
     AtomicUsize::new(DEFAULT_TABLEAUX_TEST_TIMEOUT_MS);
 static CLASSIFY_TIMEOUT_MS: AtomicUsize = AtomicUsize::new(DEFAULT_CLASSIFY_TIMEOUT_MS);
@@ -161,6 +164,28 @@ pub fn tableaux_max_steps() -> Option<u64> {
 /// purpose and then ask whether the output admits it.
 pub fn set_tableaux_max_steps(n: usize) {
     TABLEAUX_MAX_STEPS.store(n, Ordering::Relaxed);
+}
+
+/// The work one application of the tableau's key rule may do, in units of
+/// one tuple of key values (or one pair of data values), or `None` (value
+/// 0) for no bound.
+///
+/// An application groups the named individuals by their key values in a
+/// hash map, so individuals with distinct keys cost one unit each, not one
+/// per pair. What can grow is the product of many values on several key
+/// properties, and pairs of data values the datatype checker has not fixed.
+/// Past the bound the branch is exhausted, as at the depth and node caps,
+/// and the verdict is Unknown unless another branch finds a model.
+pub fn tableaux_key_work() -> Option<u64> {
+    match TABLEAUX_KEY_WORK.load(Ordering::Relaxed) {
+        0 => None,
+        n => Some(n as u64),
+    }
+}
+
+/// Override the key-rule bound, for tests. `0` removes it.
+pub fn set_tableaux_key_work(n: usize) {
+    TABLEAUX_KEY_WORK.store(n, Ordering::Relaxed);
 }
 
 /// Wall-clock cut-off for a single tableau satisfiability test, in
