@@ -3988,7 +3988,7 @@ impl KeyWork {
     /// the application has to stop.
     fn charge(&mut self, budget: &mut Budget) -> bool {
         self.done += 1;
-        self.cap.is_some_and(|c| self.done > c) || (self.done % 1024 == 0 && budget.spend())
+        self.cap.is_some_and(|c| self.done > c) || (self.done.is_multiple_of(1024) && budget.spend())
     }
 }
 
@@ -3999,6 +3999,11 @@ enum KeyPart {
     Node(u32),
     Value(datatypes::Value),
 }
+
+/// The named nodes that have one key tuple, each with its membership in the
+/// key's class (`None` when open) and the choice points of its name and
+/// edges. See `Tableau::apply_key_rule`.
+type KeyGroup = Vec<(u32, Option<Dep>, Dep)>;
 
 /// A pair of named nodes that may share a key through data values the
 /// datatype checker has not fixed. See `Tableau::apply_key_branch`.
@@ -5255,7 +5260,7 @@ impl Tableau {
         for key in &tbox.keys {
             // A tuple of values, and the nodes that have it, each with its
             // membership and the choice points of its name and edges.
-            let mut groups: HashMap<Vec<KeyPart>, Vec<(u32, Option<Dep>, Dep)>> = HashMap::new();
+            let mut groups: HashMap<Vec<KeyPart>, KeyGroup> = HashMap::new();
             for (id, name_dep) in &named {
                 if !self.nodes.contains_key(id) {
                     continue;
@@ -5316,8 +5321,7 @@ impl Tableau {
                     groups.entry(t).or_default().push((*id, member.clone(), d));
                 }
             }
-            let mut groups: Vec<(Vec<KeyPart>, Vec<(u32, Option<Dep>, Dep)>)> =
-                groups.into_iter().filter(|(_, m)| m.len() > 1).collect();
+            let mut groups: Vec<(Vec<KeyPart>, KeyGroup)> = groups.into_iter().filter(|(_, m)| m.len() > 1).collect();
             groups.sort_unstable_by(|a, b| a.0.cmp(&b.0));
             for (tuple, members) in groups {
                 let nodes_in_tuple = tuple.iter().filter_map(|p| match p {

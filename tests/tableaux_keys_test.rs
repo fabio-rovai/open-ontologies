@@ -1192,6 +1192,82 @@ case! {
     "# => consistent
 }
 
+case! {
+    /// d40. HermiT: consistent, and `c : B` entailed. `a` and `b` are in
+    /// `¬B` and their booleans differ, so `c`'s boolean is one of theirs:
+    /// only as a `B` does `c` escape the key, and the data branch has to
+    /// offer that alternative.
+    an_open_member_leaves_the_complement_key: DBASE + r#"
+    [ owl:complementOf :B ] owl:hasKey ( :d ) .
+    :a a [ owl:complementOf :B ] , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] .
+    :b a [ owl:complementOf :B ] , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] .
+    :c a [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] .
+    [] a owl:AllDifferent ; owl:distinctMembers ( :a :b :c ) .
+    "# => consistent
+}
+
+case! {
+    /// d41. HermiT: consistent. Under the first disjunct `b` shares `z` with
+    /// `a` and `c`, and its boolean is one of theirs (d43). The data
+    /// branch's failure has to depend on the choice that made the edge to
+    /// `z`, or the search jumps past the second disjunct, where `b` shares
+    /// nothing.
+    a_shared_value_under_a_choice_is_undone_with_it: DBASE + r#"
+    :w a owl:NamedIndividual .
+    :C owl:hasKey ( :p :d ) .
+    :d a owl:FunctionalProperty .
+    :a a :C ; :p :z ; :d "true"^^xsd:boolean .
+    :c a :C ; :p :z ; :d "false"^^xsd:boolean .
+    :b a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] ,
+         [ owl:unionOf ( [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue :z ]
+                         [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue :w ] ) ] ;
+       owl:differentFrom :a , :c .
+    "# => consistent
+}
+
+case! {
+    /// d43. HermiT: inconsistent. d41 with the edge to `z` asserted.
+    a_shared_value_left_no_way_out: DBASE + r#"
+    :w a owl:NamedIndividual .
+    :C owl:hasKey ( :p :d ) .
+    :d a owl:FunctionalProperty .
+    :a a :C ; :p :z ; :d "true"^^xsd:boolean .
+    :c a :C ; :p :z ; :d "false"^^xsd:boolean .
+    :b a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] ;
+       :p :z ; owl:differentFrom :a , :c .
+    "# => inconsistent
+}
+
+case! {
+    /// d42. HermiT: consistent. Only `a` and `b` share an object value, so
+    /// only their booleans must differ; `c`, on `w`, is bound by nothing.
+    open_values_without_a_shared_object_value: DBASE + r#"
+    :w a owl:NamedIndividual .
+    :C owl:hasKey ( :p :d ) .
+    :a a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] ; :p :z .
+    :b a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] ; :p :z .
+    :c a :C , [ a owl:Restriction ; owl:onProperty :d ; owl:someValuesFrom xsd:boolean ] ; :p :w .
+    [] a owl:AllDifferent ; owl:distinctMembers ( :a :b :c ) .
+    "# => consistent
+}
+
+/// k02 with a nominal in the TBox, so every satisfiability test holds the
+/// individuals. HermiT: inconsistent. The explanation of `C`, unsatisfiable
+/// because the individuals are inconsistent, names the clash the key rule
+/// found: two individuals that share a key and are different.
+#[test]
+fn the_explanation_names_the_key_clash() {
+    let body = format!(
+        "{BASE}:A owl:equivalentClass [ owl:oneOf ( :w ) ] .\n:C owl:hasKey ( :p ) .\n\
+         :a a :C ; :p :z ; owl:differentFrom :b . :b a :C ; :p :z .\n"
+    );
+    let out = DlReasoner::explain_class(&store(&body), "<http://example.org/C>").unwrap();
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["satisfiable"], false, "{v}");
+    let steps: Vec<&str> = v["explanation"].as_array().unwrap().iter().map(|s| s.as_str().unwrap()).collect();
+    assert!(steps.iter().any(|s| s.contains("share a key and are different elements")), "{steps:?}");
+}
+
 // ── 11. Certificates ──────────────────────────────────────────────────
 
 use open_ontologies::dl_refute::RefuteOutcome;
