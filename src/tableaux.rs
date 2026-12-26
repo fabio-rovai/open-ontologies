@@ -178,6 +178,7 @@ const OWL_DATATYPE_COMPLEMENT_OF: &str = "<http://www.w3.org/2002/07/owl#datatyp
 const OWL_ON_PROPERTIES: &str = "<http://www.w3.org/2002/07/owl#onProperties>";
 const OWL_TARGET_VALUE: &str = "<http://www.w3.org/2002/07/owl#targetValue>";
 const OWL_TOP_DATA_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#topDataProperty>";
+const OWL_HAS_KEY: &str = "<http://www.w3.org/2002/07/owl#hasKey>";
 const XSD_LENGTH_FACETS: [&str; 3] = [
     "<http://www.w3.org/2001/XMLSchema#length>",
     "<http://www.w3.org/2001/XMLSchema#minLength>",
@@ -1022,6 +1023,55 @@ impl OwlParser {
         disjoint_roles.dedup();
         asymmetric_roles.sort_unstable();
         asymmetric_roles.dedup();
+
+        // Keys (OWL 2 Direct Semantics, Section 2.3.5). Read here, before the
+        // ABox, beside the disjoint properties, so a property named only by
+        // a key is a known property when its assertions are read. Whether
+        // the tableau models a key is decided in `DlReasoner::from_graph`,
+        // which knows the role hierarchy. A member is a data property when it
+        // is a data role, which is how the rest of the tableau reads its
+        // values.
+        let key_nodes: Vec<(String, String)> = self
+            .index
+            .by_subject
+            .iter()
+            .flat_map(|(s, pairs)| {
+                pairs.iter().filter(|(p, _)| p == OWL_HAS_KEY).map(move |(_, o)| (s.clone(), o.clone()))
+            })
+            .collect();
+        let key_axioms = key_nodes.len() as u64;
+        let mut keys: Vec<ParsedKey> = Vec::new();
+        let mut keys_unreadable: u64 = 0;
+        for (class_node, head) in key_nodes {
+            let (members, defect) = self.index.walk_list_checked(&head);
+            let readable = defect.is_none()
+                && !members.is_empty()
+                && members.iter().all(|m| {
+                    !m.starts_with('"')
+                        && m != OWL_TOP_DATA_PROPERTY
+                        && (!m.starts_with("_:") || self.index.object(m, OWL_INVERSE_OF).is_some())
+                });
+            if !readable {
+                keys_unreadable += 1;
+                continue;
+            }
+            let class = self.parse_class_expr(&class_node).to_nnf();
+            let mut key = ParsedKey { class, roles: Vec::new(), data: Vec::new() };
+            for m in members {
+                let r = self.role_of(&m);
+                if self.data_roles.contains(&r) {
+                    key.data.push(r);
+                } else {
+                    object_properties.insert(r);
+                    key.roles.push(r);
+                }
+            }
+            key.roles.sort_unstable();
+            key.roles.dedup();
+            key.data.sort_unstable();
+            key.data.dedup();
+            keys.push(key);
+        }
 
         // Property chains, `S1 ∘ ... ∘ Sn ⊑ R` (SROIQ; Horrocks, Kutz and
         // Sattler, KR 2006), read as `(members, head)`. A member or the head
@@ -1933,6 +1983,9 @@ impl OwlParser {
             self_restrictions: self.self_restrictions,
             disjoint_roles,
             asymmetric_roles,
+            keys,
+            key_axioms,
+            keys_unreadable,
             chains,
             chains_unread,
             data_roles,
@@ -2409,6 +2462,18 @@ fn parse_card_value(literal: &str) -> Option<u32> {
     literal.parse().ok()
 }
 
+/// One `owl:hasKey` axiom as read, before `DlReasoner::from_graph` decides
+/// whether the tableau models it. See `Key`.
+#[derive(Debug, Clone)]
+pub(crate) struct ParsedKey {
+    /// The key class, in negation normal form.
+    pub(crate) class: Concept,
+    /// The object properties, an inverse as its own role, sorted.
+    pub(crate) roles: Vec<u32>,
+    /// The data properties, sorted.
+    pub(crate) data: Vec<u32>,
+}
+
 pub(crate) struct ParseResult {
     pub(crate) interner: Interner,
     /// The role of each object cardinality restriction read, one entry per
@@ -2463,6 +2528,14 @@ pub(crate) struct ParseResult {
     /// The asymmetric object properties. `ProcessedTBox::new` reads each `r`
     /// as the disjoint pair `(r, r⁻)`.
     pub(crate) asymmetric_roles: Vec<u32>,
+    /// The `owl:hasKey` axioms read. See `ParsedKey`.
+    pub(crate) keys: Vec<ParsedKey>,
+    /// How many `owl:hasKey` axioms the graph has, read or not.
+    pub(crate) key_axioms: u64,
+    /// How many could not be read: an empty or malformed list, a literal
+    /// member, a blank-node member that is not an inverse property, or
+    /// `owl:topDataProperty`, which OWL 2 DL forbids here.
+    pub(crate) keys_unreadable: u64,
     /// The property chains, `(members, head)`, sorted, as the ontology
     /// writes them. `ProcessedTBox::new` adds the inverse of each.
     pub(crate) chains: Vec<(Vec<u32>, u32)>,
@@ -2886,6 +2959,19 @@ fn disjunction(cs: Vec<Concept>) -> Concept {
 
 // ── Processed TBox ──────────────────────────────────────────────────────
 
+/// One `owl:hasKey` axiom the key rule applies (OWL 2 Direct Semantics,
+/// Section 2.3.5): two named elements of `class` that share a named value on
+/// every property in `roles` and a value on every property in `data` are one
+/// element. `DlReasoner::from_graph` keeps only the keys the rule decides
+/// exactly: `class` is `Top`, `Atom(A)` or `NegAtom(A)`, and every role is
+/// simple, not universal and not empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Key {
+    class: Concept,
+    roles: Vec<u32>,
+    data: Vec<u32>,
+}
+
 #[derive(Clone)]
 struct ProcessedTBox {
     /// Atomic LHS definitions: when Atom(A) appears, add these concepts.
@@ -2961,6 +3047,14 @@ struct ProcessedTBox {
     /// `Tableau::edge_clash` looks up each stored edge's role instead of
     /// trying every pair on every edge.
     disjoint_by_role: HashMap<u32, Vec<(u32, u32)>>,
+    /// The `owl:hasKey` axioms the key rule applies. Set by
+    /// `DlReasoner::from_graph`. See `Key` and `Tableau::apply_key_rule`.
+    keys: Vec<Key>,
+    /// The nominal atoms of the individuals written as IRIs. Only these are
+    /// in NAMED (OWL 2 Direct Semantics, Section 2.2), so only a node
+    /// carrying one is bound by a key. A blank-node individual has a nominal
+    /// too, and is not here.
+    named_nominals: HashSet<u32>,
     /// The data roles (design, "Data properties"). An edge on one leads to a
     /// data node, which `Tableau::create_data_node` makes.
     data_roles: HashSet<u32>,
@@ -3014,6 +3108,9 @@ struct RoleAxioms<'a> {
     /// `∃p.F` on the left of an axiom as a domain.
     data_roles: &'a HashSet<u32>,
     chains: &'a [(Vec<u32>, u32)],
+    /// The object properties of every `owl:hasKey` axiom read, each of which
+    /// gets an inverse.
+    key_roles: &'a [u32],
 }
 
 impl ProcessedTBox {
@@ -3035,6 +3132,7 @@ impl ProcessedTBox {
             asymmetric_roles,
             data_roles,
             chains,
+            key_roles,
         } = roles;
         // ── GCI absorption ──────────────────────────────────────────────
         //
@@ -3154,6 +3252,11 @@ impl ProcessedTBox {
             roles_named.insert(b);
         }
         roles_named.extend(asymmetric_roles.iter().copied());
+        // A key on `r` reads the values of a node through `successors`, which
+        // sees an assertion written from the value's side only as the mirror
+        // edge `add_role_edge` stores for a role with an inverse. So every
+        // key role has one.
+        roles_named.extend(key_roles.iter().copied());
         for (w, h) in chains {
             roles_named.extend(w.iter().copied());
             roles_named.insert(*h);
@@ -3497,6 +3600,8 @@ impl ProcessedTBox {
             data_set_cache: Arc::new(Mutex::new(HashMap::new())),
             disjoint_roles,
             disjoint_by_role,
+            keys: Vec::new(),
+            named_nominals: HashSet::new(),
             chains_used: !chains.is_empty(),
             chain_roles,
             automata,
@@ -6505,6 +6610,16 @@ pub struct DlReasoner {
     nominal_individual: HashMap<u32, u32>,
     /// The atoms of the nominals some axiom or individual's type mentions.
     mentioned_nominals: HashSet<u32>,
+    /// How many `owl:hasKey` axioms the graph has, modelled or not. The ABox
+    /// model certificate is refused when there is one, and a refutation that
+    /// finds nothing says how many it left out.
+    key_axioms: u64,
+    /// The keys the tableau does not model, by the entry they are listed
+    /// under. See `from_graph`.
+    keys_not_modelled: std::collections::BTreeMap<&'static str, u64>,
+    /// Keys kept for a rule that does not apply them yet, listed as
+    /// `owl:hasKey`.
+    keys_pending: u64,
 }
 
 /// The parsed axioms, kept whole for the model emitter.
@@ -6571,6 +6686,7 @@ impl DlReasoner {
             inv_functional_roles: result.inv_functional_roles.clone(),
         });
 
+        let key_roles: Vec<u32> = result.keys.iter().flat_map(|k| k.roles.iter().copied()).collect();
         let mut tbox = ProcessedTBox::new(
             &result.axioms,
             &result.disjoint_pairs,
@@ -6586,6 +6702,7 @@ impl DlReasoner {
                 asymmetric_roles: &result.asymmetric_roles,
                 data_roles: &result.data_roles,
                 chains: &result.chains,
+                key_roles: &key_roles,
             },
             &mut result.interner,
         );
@@ -6631,6 +6748,49 @@ impl DlReasoner {
         {
             collect_atoms_among(c, &tbox.nominals, &mut mentioned_nominals);
         }
+
+        // Keys. Sorted here and not in the parser, because whether the key
+        // rule decides a key exactly depends on the role hierarchy. A key on
+        // `owl:Nothing` or with an empty property can never fire, so it is
+        // dropped, which is exact. The rest the rule does not decide are
+        // listed under their own names. See `Key`.
+        tbox.named_nominals = result
+            .nominals
+            .iter()
+            .filter(|&(&ind, _)| result.interner.resolve(ind).starts_with('<'))
+            .map(|(_, &atom)| atom)
+            .collect();
+        let mut keys_not_modelled: std::collections::BTreeMap<&'static str, u64> =
+            std::collections::BTreeMap::new();
+        if result.keys_unreadable > 0 {
+            keys_not_modelled.insert("owl:hasKey the tableau could not read", result.keys_unreadable);
+        }
+        // The test for a non-simple role below, where the cardinalities
+        // read it.
+        let key_non_simple = |r: &u32| tbox.trans_sub_roles.contains_key(r) || tbox.chain_roles.contains(r);
+        let mut kept: Vec<Key> = Vec::new();
+        for k in std::mem::take(&mut result.keys) {
+            if k.class == Concept::Bottom || k.roles.iter().chain(&k.data).any(|r| tbox.empty_roles.contains(r)) {
+                continue;
+            }
+            let entry = if !matches!(k.class, Concept::Top | Concept::Atom(_) | Concept::NegAtom(_)) {
+                Some("owl:hasKey on a class expression")
+            } else if k.roles.iter().any(|r| tbox.universal_roles.contains(r)) {
+                Some("owl:hasKey on owl:topObjectProperty")
+            } else if k.roles.iter().any(key_non_simple) {
+                Some("owl:hasKey on a non-simple property")
+            } else {
+                None
+            };
+            match entry {
+                Some(e) => *keys_not_modelled.entry(e).or_default() += 1,
+                None => kept.push(Key { class: k.class, roles: k.roles, data: k.data }),
+            }
+        }
+        // No rule applies a kept key yet, so each is still reported as
+        // `owl:hasKey`.
+        let keys_pending = kept.len() as u64;
+        tbox.keys = kept;
         let tbox = Arc::new(tbox);
 
         // With a nominal in the TBox a class is satisfiable only together with
@@ -6677,6 +6837,9 @@ impl DlReasoner {
             self_differences: result.self_differences,
             chains_unread: result.chains_unread,
             chains_read: result.chains.iter().filter(|(w, _)| w.len() >= 2).count() as u64,
+            key_axioms: result.key_axioms,
+            keys_not_modelled,
+            keys_pending,
             tbox,
             named_classes: result.named_classes,
             thing_id: result.thing_id,
@@ -9763,6 +9926,12 @@ impl DlReasoner {
         for (what, n) in &self.data_notes {
             found.push((what.to_string(), *n));
         }
+        for (entry, n) in &self.keys_not_modelled {
+            found.push((entry.to_string(), *n));
+        }
+        if self.keys_pending > 0 {
+            found.push(("owl:hasKey".to_string(), self.keys_pending));
+        }
         found
     }
 
@@ -9814,7 +9983,8 @@ impl DlReasoner {
     /// listed. The same holds of the constructs the tableau's edge rules read
     /// (`BY_EDGE_RULES`). The same holds of
     /// `owl:propertyChainAxiom`, which the tableau reads through automata
-    /// (`BY_AUTOMATA`).
+    /// (`BY_AUTOMATA`). The tableau reports keys through
+    /// `DlReasoner::keys_not_modelled` instead (`BY_KEY_RULE`).
     fn unmodelled_by(graph: &Arc<GraphStore>, tableau: bool) -> Vec<(String, u64)> {
         const BY_NOMINALS: [&str; 5] =
             ["owl:sameAs", "owl:differentFrom", "owl:oneOf", "owl:hasValue", "owl:AllDifferent"];
@@ -9834,6 +10004,10 @@ impl DlReasoner {
         // can be built, `constructs_not_modelled` lists the chains itself.
         // The EL classifier does not read them.
         const BY_AUTOMATA: [&str; 1] = ["owl:propertyChainAxiom"];
+        // Read by the tableau's key rule, whose own entries
+        // (`DlReasoner::keys_not_modelled`) name what it leaves out. The EL
+        // classifier has no key rule.
+        const BY_KEY_RULE: [&str; 1] = ["owl:hasKey"];
         let count = |q: &str| -> u64 {
             let Ok(raw) = graph.sparql_select_union(q) else { return 0 };
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else { return 0 };
@@ -9875,7 +10049,8 @@ impl DlReasoner {
             if tableau
                 && (BY_NOMINALS.contains(&label)
                     || BY_EDGE_RULES.contains(&label)
-                    || BY_AUTOMATA.contains(&label))
+                    || BY_AUTOMATA.contains(&label)
+                    || BY_KEY_RULE.contains(&label))
             {
                 continue;
             }

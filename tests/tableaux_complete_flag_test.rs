@@ -102,10 +102,11 @@ const CONTRADICTION: &str = r#"
     ex:X a owl:Class ; rdfs:subClassOf ex:A , [ a owl:Class ; owl:complementOf ex:A ] .
 "#;
 
-/// The same axioms plus an `owl:hasKey`, which the tableau does not model.
-/// HermiT: the same answers.
+/// The same axioms plus a key on a union, which the tableau does not model.
+/// HermiT: the same answers. (This was a key on the named class `ex:N` until
+/// the tableau read keys on named classes.)
 fn with_has_key(body: &str) -> String {
-    format!("{body}\n    ex:N owl:hasKey ( ex:r ) .\n")
+    format!("{body}\n    [ owl:unionOf ( ex:N ex:Q ) ] owl:hasKey ( ex:r ) .\n")
 }
 
 /// HermiT: Q ⊑ P. A finished search over plain SHIQ is a proof.
@@ -130,7 +131,7 @@ fn dl_check_withholds_complete_over_a_construct_not_modelled() {
     let v = dl_check(&with_has_key(SUBSUMPTION), "Q", "P");
     assert_eq!(v["subsumed"], true, "{v}");
     assert_eq!(v["complete"], false, "{v}");
-    assert_eq!(not_modelled(&v), vec![("owl:hasKey".to_string(), 1)], "{v}");
+    assert_eq!(not_modelled(&v), vec![("owl:hasKey on a class expression".to_string(), 1)], "{v}");
 }
 
 /// One step of budget, so the search stops before it decides. HermiT: Q ⊑ P.
@@ -175,17 +176,19 @@ fn dl_explain_does_not_call_an_undecided_class_satisfiable() {
     assert_eq!(v["complete"], false, "{v}");
 }
 
-/// HermiT: X unsatisfiable, with the key or without it.
+/// HermiT: X unsatisfiable, with the key or without it. The key is on a
+/// union, which the tableau does not model (it was on the named class `ex:A`
+/// until the tableau read keys on named classes).
 #[test]
 fn dl_explain_withholds_complete_over_a_construct_not_modelled() {
     let _g = lock();
     let body = format!(
-        "{CONTRADICTION}\n    ex:r a owl:ObjectProperty .\n    ex:A owl:hasKey ( ex:r ) .\n"
+        "{CONTRADICTION}\n    ex:r a owl:ObjectProperty .\n    [ owl:unionOf ( ex:A ex:X ) ] owl:hasKey ( ex:r ) .\n"
     );
     let v = dl_explain(&body, "X");
     assert_eq!(v["satisfiable"], false, "{v}");
     assert_eq!(v["complete"], false, "{v}");
-    assert_eq!(not_modelled(&v), vec![("owl:hasKey".to_string(), 1)], "{v}");
+    assert_eq!(not_modelled(&v), vec![("owl:hasKey on a class expression".to_string(), 1)], "{v}");
 }
 
 // ── a cardinality restriction on a non-simple role ──────────────────────
