@@ -17,8 +17,10 @@ use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 use crate::automata::{Dfa, STATES};
+use crate::xsd_regex::{CharSet, Re, Reading, read_pattern, spec_pattern};
 
 pub const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 pub const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
@@ -181,9 +183,8 @@ impl Dt {
         })
     }
 
-    /// The six string types XML Schema defines by a pattern. Stage D1 reads
-    /// each as `xsd:string` and the parser reports it; D2 gives each its
-    /// automaton.
+    /// The six string types XML Schema defines by a pattern, each with its
+    /// automaton (`pattern_type`).
     pub fn by_pattern(self) -> bool {
         matches!(
             self,
@@ -343,6 +344,45 @@ pub fn read_literal(lex: &str, dt: Option<&str>, lang: Option<&str>) -> Read {
         Some(v) => Read::Value(d, v),
         None => Read::IllTyped,
     }
+}
+
+/// The whitespace rule of a string datatype defined by a pattern (XML Schema
+/// 1.1 Part 2, Section 4.3.6): `xsd:normalizedString` replaces each tab, line
+/// feed and carriage return by a space, and the others then also collapse
+/// each run of spaces to one and trim both ends.
+pub fn white_space(d: Dt, lex: &str) -> String {
+    let replaced: String = lex
+        .chars()
+        .map(|c| {
+            if matches!(c, '\t' | '\n' | '\r') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    if d == Dt::NormalizedString {
+        return replaced;
+    }
+    replaced
+        .split(' ')
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// How a literal of a string datatype defined by a pattern reads: `None`
+/// when its whitespace-normalised form is outside the type (it is ill-typed),
+/// else its value by the specification and whether HermiT reads the literal
+/// as that value too: it keeps the spelling, and reads the type its own way.
+pub fn pattern_literal(d: Dt, lex: &str) -> Option<(String, bool)> {
+    let t = pattern_type(d);
+    let w = white_space(d, lex);
+    if !t.spec.contains(&w) {
+        return None;
+    }
+    let sure = w == lex && t.lo.contains(lex);
+    Some((w, sure))
 }
 
 /// `T24:00:00`, which XML Schema 1.1 maps to the next day's midnight and
@@ -1597,8 +1637,9 @@ impl ValueSet {
             Decimal => s.real = Reals::levels(&Line::full(), 2),
             Double => s.double = Keys::all(true),
             Float => s.float = Keys::all(false),
-            String | NormalizedString | Token | Language | Name | NCName | NMToken => {
-                s.plain.untagged = Text::all()
+            String => s.plain.untagged = Text::all(),
+            NormalizedString | Token | Language | Name | NCName | NMToken => {
+                s.plain.untagged = pattern_type(d).spec.clone()
             }
             PlainLiteral => {
                 s.plain.untagged = Text::all();
@@ -1815,6 +1856,78 @@ impl ValueSet {
     }
 }
 
+/// A string datatype XML Schema defines by a pattern (Part 2, Sections 3.4.2
+/// to 3.4.7), read three ways. `spec` is the specification's: `xsd:language`
+/// by its pattern, `xsd:Name`, `xsd:NCName` and `xsd:NMTOKEN` by the
+/// productions of XML 1.0 (fifth edition), and `xsd:normalizedString` and
+/// `xsd:token` by their whitespace rules. HermiT reads each through brics
+/// (`Datatypes.get`): the three name types with the name characters of XML
+/// 1.0 (fourth edition), a subset of the fifth edition's that agrees with it
+/// on ASCII; `xsd:Name`, `xsd:NMTOKEN` and `xsd:language` with spaces, tabs
+/// and line ends allowed at both ends; no type with a character outside the
+/// Basic Multilingual Plane; and a tab is accepted in an
+/// `xsd:normalizedString` or `xsd:token` value. `up` holds both readings and
+/// `lo` lies inside both.
+pub struct PatternType {
+    pub spec: Text,
+    pub up: Text,
+    pub lo: Text,
+}
+
+/// The three readings of `d`, one of the six types `Dt::by_pattern` names.
+pub fn pattern_type(d: Dt) -> &'static PatternType {
+    static TYPES: OnceLock<BTreeMap<Dt, PatternType>> = OnceLock::new();
+    let types = TYPES.get_or_init(|| {
+        let auto = |p: &str| {
+            Dfa::from_re(&spec_pattern(p).expect("a pattern of XML Schema"), STATES)
+                .expect("a small automaton")
+        };
+        let only = |c: CharSet| {
+            Dfa::from_re(&Re::Repeat(Box::new(Re::Leaf(c)), 0, None), STATES)
+                .expect("a small automaton")
+        };
+        let both = |a: &Dfa, b: &Dfa| a.product(b, true, STATES).expect("a small automaton");
+        let bmp = only(CharSet::range(0, 0xFFFF));
+        let ascii = only(CharSet::range(0x20, 0x7E));
+        let pad = |p: &str| auto(&format!("[ \\t\\n\\r]*({p})[ \\t\\n\\r]*"));
+        let language = "[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*";
+        let mut out = BTreeMap::new();
+        for (d, p) in [
+            (Dt::NormalizedString, "[^\\t\\n\\r]*"),
+            (Dt::Token, "([^\\s]+( [^\\s]+)*)?"),
+        ] {
+            let spec = auto(p);
+            out.insert(d, (Dfa::all(), both(&spec, &bmp), spec));
+        }
+        out.insert(
+            Dt::Language,
+            (pad(language), auto(language), auto(language)),
+        );
+        for (d, p, padded) in [
+            (Dt::Name, "\\i\\c*", true),
+            (Dt::NCName, "[\\i-[:]][\\c-[:]]*", false),
+            (Dt::NMToken, "\\c+", true),
+        ] {
+            let spec = auto(p);
+            let up = if padded { pad(p) } else { spec.clone() };
+            out.insert(d, (up, both(&spec, &ascii), spec));
+        }
+        out.into_iter()
+            .map(|(d, (up, lo, spec))| {
+                (
+                    d,
+                    PatternType {
+                        spec: Text::auto(spec),
+                        up: Text::auto(up),
+                        lo: Text::auto(lo),
+                    },
+                )
+            })
+            .collect()
+    });
+    &types[&d]
+}
+
 /// A constraining facet of Section 4.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Facet {
@@ -1866,16 +1979,18 @@ pub enum Restricted {
 
 /// `DatatypeRestriction(dt f1 v1 .. fn vn)` (Section 7.5): the values of `dt`
 /// that satisfy every facet. A facet whose value lies outside its facet
-/// space, or that `dt` does not take, leaves the range unread. D1 reads
-/// `xsd:pattern`, `rdf:langRange` and the six types defined by a pattern as
-/// no constraint in `up` and as the empty set in `lo`.
+/// space, or that `dt` does not take, leaves the range unread. A pattern is
+/// read by `pattern`, and the six types defined by a pattern by
+/// `pattern_type`'s `up` and `lo`. D1 reads `rdf:langRange` as no constraint
+/// in `up` and as the empty set in `lo`.
 pub fn restrict(dt: Dt, facets: &[(Facet, Value)]) -> Restricted {
     let base = ValueSet::of_type(dt);
     let (mut up, mut lo) = (base.clone(), base.clone());
     let mut note: Option<&'static str> = None;
     if dt.by_pattern() {
-        // `of_type` gives these types every string, which is only `up`.
-        lo = ValueSet::empty();
+        let t = pattern_type(dt);
+        up.plain.untagged = t.up.clone();
+        lo.plain.untagged = t.lo.clone();
         note = Some("string datatype defined by a pattern");
     }
     let outside = Restricted::Unknown("facet value outside the facet space");
@@ -1955,11 +2070,15 @@ pub fn restrict(dt: Dt, facets: &[(Facet, Value)]) -> Restricted {
                 s.b64 = Words::by_length(lens);
                 s
             }
-            (Facet::Pattern, Value::Str(_))
+            (Facet::Pattern, Value::Str(p))
                 if words && !matches!(dt, Dt::HexBinary | Dt::Base64Binary) =>
             {
-                lo = ValueSet::empty();
-                note = Some("xsd:pattern facet");
+                let Some((u, l, n)) = pattern(p) else {
+                    return outside;
+                };
+                up = up.intersect(&u);
+                lo = lo.intersect(&l);
+                note = n.or(note);
                 continue;
             }
             (Facet::LangRange, Value::Str(_)) if dt == Dt::PlainLiteral => {
@@ -1978,6 +2097,68 @@ pub fn restrict(dt: Dt, facets: &[(Facet, Value)]) -> Restricted {
     match note {
         None => Restricted::Exact(up),
         Some(note) => Restricted::Approx { up, lo, note },
+    }
+}
+
+/// The strings with a character outside the Basic Multilingual Plane.
+fn outside_the_plane() -> Dfa {
+    static D: OnceLock<Dfa> = OnceLock::new();
+    D.get_or_init(|| {
+        let any = || Re::Repeat(Box::new(Re::Leaf(CharSet::all())), 0, None);
+        let re = Re::Cat(vec![
+            any(),
+            Re::Leaf(CharSet::range(0x10000, 0x10FFFF)),
+            any(),
+        ]);
+        Dfa::from_re(&re, STATES).expect("a small automaton")
+    })
+    .clone()
+}
+
+/// The values whose string an `xsd:pattern` matches (Appendix G): strings,
+/// tagged or not, and URIs. `None` for a pattern that is no XML Schema
+/// regular expression. Read exactly where HermiT reads it as the
+/// specification does, by `read_pattern`'s `up` and `lo` where they differ
+/// in an atom, and as no constraint in `up` and nothing in `lo` where they
+/// differ more or the automaton allowance runs out.
+fn pattern(p: &str) -> Option<(ValueSet, ValueSet, Option<&'static str>)> {
+    let strings = |t: Text| {
+        let mut s = ValueSet::empty();
+        s.plain = Plain {
+            untagged: t.clone(),
+            tags: BTreeMap::new(),
+            rest: t.clone(),
+        };
+        s.uri = t;
+        s
+    };
+    let dfa = |re: &Re<CharSet>| Dfa::from_re(re, STATES).map(Text::auto);
+    let dropped = |n| Some((strings(Text::all()), ValueSet::empty(), Some(n)));
+    match read_pattern(p).ok()? {
+        Reading::Same(re) => match dfa(&re) {
+            Some(t) => Some((strings(t.clone()), strings(t), None)),
+            None => dropped("xsd:pattern beyond the automaton allowance"),
+        },
+        Reading::Atoms { up, lo, astral } => {
+            // HermiT matches a character outside the Basic Multilingual Plane
+            // as two units, so `up` then holds every string with one.
+            let up = Dfa::from_re(&up, STATES).and_then(|u| {
+                if astral {
+                    u.product(&outside_the_plane(), false, STATES)
+                } else {
+                    Some(u)
+                }
+            });
+            match (up, dfa(&lo)) {
+                (Some(u), Some(l)) => Some((
+                    strings(Text::auto(u)),
+                    strings(l),
+                    Some("xsd:pattern construct read differently by HermiT"),
+                )),
+                _ => dropped("xsd:pattern beyond the automaton allowance"),
+            }
+        }
+        Reading::Other => dropped("xsd:pattern construct read differently by HermiT"),
     }
 }
 
@@ -2519,17 +2700,20 @@ mod set_tests {
         assert_eq!(one_char.intersect(&x.complement()).count(), 1_112_032);
     }
 
+    /// Stage D1 read the type as any string of the length; D2 reads it by
+    /// the specification in `up` and as HermiT also does in `lo`.
     #[test]
-    fn a_type_defined_by_a_pattern_is_some_string_until_d2() {
+    fn a_restricted_type_defined_by_a_pattern_is_read_two_ways() {
         let len = (Facet::MaxLength, Value::Real(q(5)));
         let Restricted::Approx { up, lo, note } = restrict(Dt::NCName, &[len]) else {
             panic!()
         };
         assert_eq!(note, "string datatype defined by a pattern");
+        let s = |x: &str| Value::Str(x.into());
         assert!(
-            up.contains(&Value::Str("a b".into())) && !up.contains(&Value::Str("abcdef".into()))
+            !up.contains(&s("a b")) && !up.contains(&s("abcdef")) && up.contains(&s("a\u{10000}"))
         );
-        assert_eq!(lo.count(), 0);
+        assert!(lo.contains(&s("abc")) && !lo.contains(&s("a\u{10000}")));
     }
 
     #[test]
@@ -2729,5 +2913,187 @@ mod text_tests {
         let us = ValueSet::of_value(&Value::Lang("x".into(), "en-us".into()));
         assert_eq!(s.intersect(&us).count(), 1);
         assert_eq!(s.complement().intersect(&us).count(), 0);
+    }
+}
+
+#[cfg(test)]
+mod pattern_tests {
+    use super::*;
+
+    fn pat(dt: Dt, p: &str) -> Restricted {
+        restrict(dt, &[(Facet::Pattern, Value::Str(p.into()))])
+    }
+
+    fn s(x: &str) -> Value {
+        Value::Str(x.into())
+    }
+
+    #[test]
+    fn a_pattern_is_exact_where_hermit_reads_it_alike() {
+        let Restricted::Exact(set) = pat(Dt::String, "a|b") else {
+            panic!()
+        };
+        assert_eq!(set.count(), 2);
+        assert!(set.contains(&s("a")) && !set.contains(&s("ab")));
+        let Restricted::Exact(set) = pat(Dt::String, "") else {
+            panic!()
+        };
+        assert_eq!(set.values(5), vec![s("")]);
+    }
+
+    #[test]
+    fn a_pattern_constrains_tagged_strings_and_uris() {
+        let Restricted::Exact(set) = pat(Dt::PlainLiteral, "a[a-z]") else {
+            panic!()
+        };
+        assert!(set.contains(&Value::Lang("ab".into(), "en".into())));
+        assert!(!set.contains(&Value::Lang("b".into(), "en".into())));
+        let Restricted::Exact(set) = pat(Dt::AnyUri, "http:[a-z/]*") else {
+            panic!()
+        };
+        assert!(
+            set.contains(&Value::Uri("http://x".into()))
+                && !set.contains(&Value::Uri("ftp://x".into()))
+        );
+        assert!(!set.contains(&s("http://x")));
+    }
+
+    #[test]
+    fn an_escape_hermit_reads_otherwise_is_read_two_ways() {
+        let Restricted::Approx { up, lo, note } = pat(Dt::String, "\\d") else {
+            panic!()
+        };
+        assert_eq!(note, "xsd:pattern construct read differently by HermiT");
+        assert!(up.contains(&s("5")) && up.contains(&s("d")) && up.contains(&s("\u{663}")));
+        assert!(!lo.contains(&s("5")) && !lo.contains(&s("d")));
+    }
+
+    #[test]
+    fn a_construct_hermit_lacks_drops_the_pattern() {
+        let Restricted::Approx { up, lo, .. } = pat(Dt::String, "[a-z-[aeiou]]") else {
+            panic!()
+        };
+        assert!(up.contains(&s("e")) && up.count() == INF);
+        assert_eq!(lo.count(), 0);
+    }
+
+    #[test]
+    fn a_malformed_pattern_is_outside_the_facet_space() {
+        assert_eq!(
+            pat(Dt::String, "(a"),
+            Restricted::Unknown("facet value outside the facet space")
+        );
+    }
+
+    #[test]
+    fn a_pattern_past_the_allowance_is_dropped() {
+        let Restricted::Approx { up, lo, note } = pat(Dt::String, "[ab]*a[ab]{20}") else {
+            panic!()
+        };
+        assert_eq!(note, "xsd:pattern beyond the automaton allowance");
+        assert_eq!((up.count(), lo.count()), (INF, 0));
+    }
+
+    #[test]
+    fn the_pattern_types_have_their_automata() {
+        let has = |d: Dt, x: &str| ValueSet::of_type(d).contains(&s(x));
+        assert!(has(Dt::NCName, "a1") && !has(Dt::NCName, "a:b") && !has(Dt::NCName, "1a"));
+        assert!(has(Dt::Name, "a:b") && !has(Dt::Name, "1a") && !has(Dt::Name, ""));
+        assert!(has(Dt::NMToken, "1a") && !has(Dt::NMToken, "a b"));
+        assert!(
+            has(Dt::Language, "en-GB")
+                && !has(Dt::Language, "en_GB")
+                && !has(Dt::Language, "abcdefghi")
+        );
+        assert!(
+            has(Dt::Token, "a b")
+                && !has(Dt::Token, "a  b")
+                && !has(Dt::Token, " a")
+                && has(Dt::Token, "")
+        );
+        assert!(has(Dt::NormalizedString, "a b") && !has(Dt::NormalizedString, "a\tb"));
+    }
+
+    #[test]
+    fn the_pattern_types_are_read_two_ways() {
+        let read = |d: Dt| match restrict(d, &[]) {
+            Restricted::Approx {
+                up,
+                lo,
+                note: "string datatype defined by a pattern",
+            } => (up, lo),
+            other => panic!("{d:?}: {other:?}"),
+        };
+        let (up, lo) = read(Dt::Token);
+        assert!(
+            up.contains(&s("a  b"))
+                && up.contains(&s("a\tb"))
+                && !lo.contains(&s("a  b"))
+                && lo.contains(&s("a b"))
+        );
+        assert!(!lo.contains(&s("a\u{1F600}")));
+        let (up, lo) = read(Dt::Name);
+        assert!(up.contains(&s(" a ")) && !lo.contains(&s(" a ")) && lo.contains(&s("a:b")));
+        assert!(
+            up.contains(&s("\u{132}")) && !lo.contains(&s("\u{132}")) && !up.contains(&s("1a"))
+        );
+        let (up, lo) = read(Dt::NCName);
+        assert!(
+            !up.contains(&s(" a"))
+                && !up.contains(&s("a:b"))
+                && up.contains(&s("a\u{10000}"))
+                && !lo.contains(&s("a\u{10000}"))
+        );
+        let (up, lo) = read(Dt::Language);
+        assert!(up.contains(&s(" en ")) && lo.contains(&s("en-GB")) && !lo.contains(&s(" en ")));
+    }
+
+    #[test]
+    fn a_literal_of_a_pattern_type_is_sure_only_in_both_readings() {
+        assert_eq!(
+            pattern_literal(Dt::NCName, "abc"),
+            Some(("abc".to_string(), true))
+        );
+        assert_eq!(pattern_literal(Dt::NCName, "a b"), None);
+        assert_eq!(
+            pattern_literal(Dt::Language, " en "),
+            Some(("en".to_string(), false))
+        );
+        assert_eq!(
+            pattern_literal(Dt::Name, "\u{132}"),
+            Some(("\u{132}".to_string(), false))
+        );
+        assert_eq!(
+            pattern_literal(Dt::Token, " a "),
+            Some(("a".to_string(), false))
+        );
+    }
+
+    #[test]
+    fn a_dot_lets_brics_match_a_character_outside_the_plane() {
+        let Restricted::Approx { up, lo, .. } = pat(Dt::String, "..") else {
+            panic!()
+        };
+        assert!(
+            up.contains(&s("\u{1F600}"))
+                && up.contains(&s("ab"))
+                && !lo.contains(&s("\u{1F600}"))
+                && lo.contains(&s("ab"))
+        );
+        let Restricted::Approx { up, .. } = pat(Dt::String, ".") else {
+            panic!()
+        };
+        assert!(up.contains(&s("\u{1F600}")) && !up.contains(&s("ab")));
+        assert!(matches!(
+            pat(Dt::String, "[ -\u{D7FF}]"),
+            Restricted::Exact(_)
+        ));
+    }
+
+    #[test]
+    fn the_whitespace_rule_of_each_type() {
+        assert_eq!(white_space(Dt::NormalizedString, "a\tb "), "a b ");
+        assert_eq!(white_space(Dt::Token, " a \n b "), "a b");
+        assert_eq!(white_space(Dt::Language, " en "), "en");
     }
 }

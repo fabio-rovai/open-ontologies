@@ -2017,17 +2017,26 @@ impl OwlParser {
     }
 
     fn read_constant(&mut self, term: &str) -> crate::datatypes::DataRange {
-        use crate::datatypes::{DataRange, Dt, Read, Value, ValueSet, hour_24, read_literal, split_literal};
+        use crate::datatypes::{DataRange, Dt, Read, Value, ValueSet, hour_24, pattern_literal, read_literal, split_literal};
         let Some((lex, dt, lang)) = split_literal(term) else { return DataRange::unknown() };
         let v = match read_literal(&lex, dt.as_deref(), lang.as_deref()) {
-            Read::Value(d, _) if d.by_pattern() => {
-                // Stage D1 checks neither the type's pattern nor its
-                // whitespace rule, so the literal may be ill-typed, or a
-                // string other than its spelling (`" en "^^xsd:language` is
-                // `en`). It is some string; which one is not claimed.
-                self.note("string datatype defined by a pattern");
-                return DataRange::Sets { up: ValueSet::of_type(Dt::String), lo: ValueSet::empty() };
-            }
+            Read::Value(d, Value::Str(_)) if d.by_pattern() => match pattern_literal(d, &lex) {
+                // Outside the type once its whitespace rule is applied: an
+                // ill-typed literal, read as the arm below reads one.
+                None => {
+                    self.note("literal outside the lexical space of its datatype");
+                    return DataRange::exact(ValueSet::empty());
+                }
+                Some((w, true)) => Value::Str(w),
+                // HermiT keeps the spelling and reads the type through its
+                // own automaton (`datatypes::pattern_type`), so `up` holds
+                // the spelling and the value, and `lo` nothing.
+                Some((w, false)) => {
+                    self.note("literal of a string datatype defined by a pattern");
+                    let up = ValueSet::of_value(&Value::Str(lex.clone())).union(&ValueSet::of_value(&Value::Str(w)));
+                    return DataRange::Sets { up, lo: ValueSet::empty() };
+                }
+            },
             Read::Value(_, v) => v,
             Read::IllTyped => {
                 // OWL 2 DL bars the literal (Structural Specification,
@@ -2099,8 +2108,13 @@ impl OwlParser {
         if node.starts_with('<') {
             if let Some(d) = Dt::from_iri(node) {
                 if d.by_pattern() {
-                    self.note("string datatype defined by a pattern");
-                    return (node.to_string(), DataRange::Sets { up: ValueSet::of_type(d), lo: ValueSet::empty() });
+                    // Read by the specification and by HermiT, which reads
+                    // these types through its own automata (`pattern_type`).
+                    let Restricted::Approx { up, lo, note } = restrict(d, &[]) else {
+                        unreachable!("restrict reads a type defined by a pattern two ways")
+                    };
+                    self.note(note);
+                    return (node.to_string(), DataRange::Sets { up, lo });
                 }
                 return (node.to_string(), DataRange::exact(ValueSet::of_type(d)));
             }
@@ -5951,6 +5965,17 @@ impl Tableau {
             for &v in &values {
                 let (set, mut own) = self.value_set(v);
                 own.extend(self.data_node_dep(v));
+                if set.is_unknown() {
+                    // A string set past the automaton allowance: nothing is
+                    // claimed of it, so the run stops undecided, as when the
+                    // checker's own allowance runs out.
+                    self.budget.exhausted = true;
+                    self.budget.stopped_by = Some("datatype checker");
+                    self.trace.record(&format!(
+                        "datatype checker: the strings of data node {v} passed the automaton allowance, so the run stops undecided"
+                    ));
+                    return Some(self.all_open());
+                }
                 if set.count() == 0 {
                     self.trace.record(&format!("datatype clash: no value fits data node {v}"));
                     return Some(own);

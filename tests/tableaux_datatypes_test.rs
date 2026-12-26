@@ -2185,25 +2185,25 @@ fn an_xml_literal_is_reported() {
     );
 }
 
-/// HermiT: `A` unsatisfiable. Stage D1 reads `xsd:pattern` as no constraint
-/// and says so.
+/// HermiT: `A` unsatisfiable. Stage D1 read the pattern as no constraint; D2
+/// reads it exactly.
 #[test]
-fn a_pattern_is_read_approximately_until_d2() {
-    flagged(
+fn a_pattern_with_two_alternatives_has_no_third_value() {
+    classes(
         r#"
         :p a owl:DatatypeProperty .
         :A a owl:Class ;
             rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "3"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "a|b" ] ) ] ] .
         "#,
-        "xsd:pattern facet",
-        Hermit::Consistent(&["A"]),
+        &["A"],
     );
 }
 
-/// HermiT: `A` unsatisfiable. `xsd:token` has no double spaces; D1 reads it as
-/// `xsd:string`.
+/// HermiT: `A` unsatisfiable. `xsd:token` has no double spaces. Stage D1 read
+/// the type as `xsd:string`; D2 reads it by the specification in `lo` and,
+/// since HermiT admits a tab in a token, as every string in `up`.
 #[test]
-fn a_pattern_defined_string_type_is_read_approximately_until_d2() {
+fn a_token_has_no_double_space() {
     flagged(
         r#"
         :p a owl:DatatypeProperty .
@@ -2217,40 +2217,44 @@ fn a_pattern_defined_string_type_is_read_approximately_until_d2() {
 }
 
 /// HermiT refuses the file (`MalformedLiteralException`): `a b` is no
-/// `xsd:NCName`. Stage D1 does not check the type's pattern, so it reads the
-/// literal as some string and says so.
+/// `xsd:NCName`. Stage D1 read the literal as some string; D2 checks the type
+/// and reads the ill-typed literal as denoting no data value, so the assertion
+/// cannot hold.
 #[test]
-fn a_literal_of_a_pattern_defined_type_is_read_approximately_until_d2() {
-    flagged(
+fn a_literal_outside_a_pattern_type_is_ill_typed() {
+    let v = flagged(
         r#"
         :p a owl:DatatypeProperty .
         :a a owl:NamedIndividual ; :p "a b"^^xsd:NCName .
         "#,
-        "string datatype defined by a pattern",
+        "literal outside the lexical space of its datatype",
         Hermit::Refused("MalformedLiteralException"),
     );
+    assert_eq!(v["consistent"], false, "{v}");
 }
 
 /// HermiT: inconsistent, since it keeps the spaces of `" en "`. By the
 /// specification `xsd:language` collapses them, so the two values are one `en`
-/// and the ontology is consistent. Stage D1 claims neither.
+/// and the ontology is consistent. Stage D2 reads the literal as `" en "` or
+/// `en` and claims neither answer.
 #[test]
-fn a_padded_literal_of_a_pattern_defined_type_is_read_approximately_until_d2() {
+fn a_padded_language_literal_is_read_both_ways() {
     flagged(
         r#"
         :p a owl:DatatypeProperty , owl:FunctionalProperty .
         :a a owl:NamedIndividual ; :p " en "^^xsd:language ; :p "en" .
         "#,
-        "string datatype defined by a pattern",
+        "literal of a string datatype defined by a pattern",
         Hermit::Inconsistent,
     );
 }
 
 /// HermiT: consistent. `a b` is no `xsd:NCName`, so it lies in the complement
-/// of `xsd:NCName[maxLength 5]`. Stage D1 reads the restricted type as some
-/// string of at most five characters, which `lo` cannot claim.
+/// of `xsd:NCName[maxLength 5]`. Stage D1 read the restricted type as any
+/// string of at most five characters; D2 reads `xsd:NCName` by the
+/// specification in `up`, so the complement surely holds `a b`.
 #[test]
-fn a_faceted_type_defined_by_a_pattern_is_read_approximately_until_d2() {
+fn the_complement_of_a_restricted_ncname_holds_a_space() {
     flagged(
         r#"
         :p a owl:DatatypeProperty .
@@ -3087,4 +3091,980 @@ fn the_el_classifier_matches_one_data_range_on_both_sides() {
         "{EL_CLASSES}:E owl:equivalentClass [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] . :D rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:integer ] ."
     ));
     assert!(pairs.contains(&("D".to_string(), "E".to_string())), "{pairs:?}");
+}
+
+/// A run that stops undecided, as when a budget is spent: it neither
+/// finishes nor calls itself complete, and claims nothing HermiT
+/// contradicts.
+fn stops(body: &str, hermit: Hermit) {
+    let v = owl_dl(body);
+    assert_eq!(v["search_finished"], false, "{v}");
+    assert_eq!(v["complete"], false, "{v}");
+    if let Hermit::Consistent(expected) = hermit {
+        assert_ne!(v["consistent"], false, "{v}");
+        assert!(unsat(&v).is_subset(&set(expected)), "{v}");
+    }
+}
+
+// ── 19. Patterns ─────────────────────────────────────────────────────────
+
+/// HermiT: consistent, `A` satisfiable.
+#[test]
+fn a_pattern_with_two_alternatives_has_two_values() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "a|b" ] ) ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_pattern_and_a_maximum_length_conflict() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[0-9]{3}" ] [ xsd:maxLength 2 ] ) ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. XML Schema patterns are anchored at both ends.
+#[test]
+fn a_pattern_matches_the_whole_string() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "ba" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "a" ] ) ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: consistent, `A` satisfiable.
+#[test]
+fn a_caret_is_an_ordinary_character() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "^a" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "^a" ] ) ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn name_start_and_name_characters_exclude_a_leading_digit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "1a" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "\\i\\c*" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn name_start_and_name_characters_admit_a_name() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "ab" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "\\i\\c*" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn class_subtraction_removes_the_vowels() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "e" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[a-z-[aeiou]]" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn class_subtraction_keeps_the_consonants() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "b" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[a-z-[aeiou]]" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: consistent, `A` satisfiable.
+#[test]
+fn ten_one_digit_strings_fit() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "10"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[0-9]" ] ) ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn eleven_one_digit_strings_do_not_fit() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "11"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[0-9]" ] ) ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_star_without_a_plus_is_the_empty_string() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:intersectionOf ( [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "a*" ] ) ] [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "a+" ] ) ] ] ) ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. OWL 2 intersects the facets of one restriction.
+#[test]
+fn two_pattern_facets_in_one_restriction_both_hold() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[ab]+" ] [ xsd:pattern "[bc]+" ] [ xsd:length 2 ] ) ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: consistent, `A` satisfiable.
+#[test]
+fn two_patterns_intersect_in_one_string() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[ab]+" ] [ xsd:pattern "[bc]+" ] [ xsd:length 2 ] ) ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `aa` and `aaa`.
+#[test]
+fn a_bounded_repeat_has_two_values() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "3"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "a{2,3}" ] ) ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_dot_does_not_match_a_new_line() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "\n" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "." ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_digit_escape_matches_a_digit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "5" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "\\d" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_digit_escape_does_not_match_the_letter_d() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "d" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "\\d" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_digit_escape_matches_an_arabic_indic_digit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "٣" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "\\d" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_word_escape_matches_an_accented_letter() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "é" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "\\w" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_space_escape_matches_a_tab() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "\t" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "\\s" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn an_ampersand_is_an_ordinary_character() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a&b" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "a&b" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_tilde_is_an_ordinary_character() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "~a" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "~a" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn an_at_sign_is_an_ordinary_character() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "@" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "@" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_hash_is_an_ordinary_character() {
+    flagged(
+        r##"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "#" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "#" ] ) ] ] .
+        "##,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn angle_brackets_are_ordinary_characters() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "<1-2>" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "<1-2>" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_quote_is_an_ordinary_character() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( '"a"' ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern '"a"' ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_dot_matches_an_astral_character() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "😀" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "." ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_negated_class_matches_other_characters() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "z" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[^a-c]" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn an_escaped_dot_is_a_dot() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "\\." ] ) ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_pattern_on_a_uri_tests_its_string() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "ftp://x"^^xsd:anyURI ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:anyURI ; owl:withRestrictions ( [ xsd:pattern "http:.*" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+    assert_eq!(unsat(&v), set(&["A"]), "{v}");
+}
+
+/// HermiT: refuses the file (UnsupportedFacetException).
+#[test]
+fn a_category_escape_is_refused_by_hermit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "A" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "\\p{Lu}" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Refused("UnsupportedFacetException"),
+    );
+}
+
+/// HermiT: consistent. Lengths that are multiples of 67 and of 71 are
+/// multiples of 4757, past the automaton allowance, so the run stops
+/// undecided, as when a budget is spent.
+#[test]
+fn a_meet_of_two_patterns_past_the_allowance_stops_the_run() {
+    stops(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:intersectionOf ( [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "([ab]{67})*" ] ) ] [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "([ab]{71})*" ] ) ] ) ] ] .
+        :a a owl:NamedIndividual .
+        :a a :A .
+        "#,
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable. Its automaton needs 8,192 states, past the
+/// allowance, so the pattern is dropped: every string in `up`, none in `lo`.
+#[test]
+fn a_pattern_past_the_allowance_is_reported() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "bbbbbbbbbbbbb" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[ab]*a[ab]{12}" ] ) ] ] .
+        "#,
+        "xsd:pattern beyond the automaton allowance",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: refuses the file (UnsupportedFacetException).
+#[test]
+fn a_malformed_pattern_is_refused() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "(a" ] ) ] ] .
+        "#,
+        "facet value outside the facet space",
+        Hermit::Refused("UnsupportedFacetException"),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_pattern_matches_a_tagged_string() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "ab"@en ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ xsd:pattern "a." ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_pattern_tests_the_string_of_a_tagged_literal() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "b"@en ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ xsd:pattern "a." ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+    assert_eq!(unsat(&v), set(&["A"]), "{v}");
+}
+
+/// HermiT: consistent, `A` satisfiable.
+#[test]
+fn a_dollar_is_an_ordinary_character() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a$" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "a$" ] ) ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent, `A` satisfiable. `aa` and `aaa`.
+#[test]
+fn an_open_repeat_counts_its_strings() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:intersectionOf ( [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "a{2,}" ] ) ] [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:maxLength 3 ] ) ] ) ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn an_open_repeat_has_no_third_string() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "3"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:intersectionOf ( [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "a{2,}" ] ) ] [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:maxLength 3 ] ) ] ) ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: consistent. brics reads `\n` as the letter `n`.
+#[test]
+fn an_escaped_n_is_a_line_feed() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "n" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "\\n" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_pattern_on_uris_matches_a_uri() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "http://x"^^xsd:anyURI ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:anyURI ; owl:withRestrictions ( [ xsd:pattern "http:.*" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_pattern_on_strings_holds_no_uri() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "http://x"^^xsd:anyURI ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "http:.*" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+    assert_eq!(unsat(&v), set(&["A"]), "{v}");
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn the_empty_pattern_matches_the_empty_string_only() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "" ] ) ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+// ── 20. String datatypes defined by a pattern ────────────────────────────
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_colon_is_not_in_an_ncname() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a:b" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:NCName ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&["A"]),
+    );
+    assert_eq!(unsat(&v), set(&["A"]), "{v}");
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_colon_is_in_a_name() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a:b" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:Name ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_normalized_string_has_no_tab() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a\tb" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:normalizedString ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_token_has_no_tab() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a\tb" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:token ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_language_tag_is_a_language() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "en-GB" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:language ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn an_underscore_is_not_in_a_language() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "en_GB" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:language ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&["A"]),
+    );
+    assert_eq!(unsat(&v), set(&["A"]), "{v}");
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_space_is_not_in_an_nmtoken() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a b" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:NMTOKEN ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&["A"]),
+    );
+    assert_eq!(unsat(&v), set(&["A"]), "{v}");
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn no_language_has_length_nine_in_one_subtag() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "abcdefghi" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:language ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&["A"]),
+    );
+    assert_eq!(unsat(&v), set(&["A"]), "{v}");
+}
+
+/// HermiT refuses `" a "^^xsd:token`, whose value by the specification is `a`.
+#[test]
+fn a_padded_token_literal_is_read_both_ways() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty , owl:FunctionalProperty .
+        :a a owl:NamedIndividual ; :p " a "^^xsd:token ; :p "a" .
+        "#,
+        "literal of a string datatype defined by a pattern",
+        Hermit::Refused("MalformedLiteralException"),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn the_complement_of_ncname_holds_a_space() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a b" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf xsd:NCName ] ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn an_nmtoken_may_start_with_a_digit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "1a" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:NMTOKEN ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_name_may_not_start_with_a_digit() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "1a" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:Name ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&["A"]),
+    );
+    assert_eq!(unsat(&v), set(&["A"]), "{v}");
+}
+
+/// HermiT: `A` unsatisfiable. `Ĳ` is a name start character in XML 1.0 (fifth
+/// edition) and not in the fourth, which brics follows.
+#[test]
+fn a_name_character_of_the_fifth_edition_only() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "Ĳ" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:Name ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: consistent. brics allows spaces at both ends of `xsd:Name`.
+#[test]
+fn a_padded_name_is_a_name_to_hermit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( " a" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:Name ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_padded_language_value_is_a_language_to_hermit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( " en" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:language ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn an_ncname_outside_the_plane_is_none_to_hermit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a𐀀" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:NCName ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_token_outside_the_plane_is_none_to_hermit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a😀" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:token ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_restricted_normalized_string_holds_a_tab_to_hermit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "a\tb" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:normalizedString ; owl:withRestrictions ( [ xsd:maxLength 5 ] ) ] ] .
+        "#,
+        "string datatype defined by a pattern",
+        Hermit::Consistent(&[]),
+    );
+}
+
+// ── 21. Characters outside the Basic Multilingual Plane ──────────────────
+
+/// HermiT: consistent. brics matches the character as two UTF-16 units.
+#[test]
+fn two_dots_hold_one_character_outside_the_plane_to_hermit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "😀" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern ".." ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: consistent, `A` satisfiable. The three classes hold every character
+/// of the plane, so what is left of length one lies outside it.
+#[test]
+fn a_character_outside_the_plane_has_length_one() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:intersectionOf ( [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:length 1 ] ) ] [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[ -퟿]" ] ) ] ] [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[-�]" ] ) ] ] [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[\t\n\r]" ] ) ] ] ) ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. Outside `[ -�]` the plane has only tab, line
+/// feed and carriage return.
+#[test]
+fn a_negated_class_holds_three_characters_of_the_plane_to_hermit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "4"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[^ -�]" ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: consistent. By the specification nothing is left; brics matches a
+/// character outside the plane with the two ranges.
+#[test]
+fn two_wide_ranges_hold_a_character_outside_the_plane_to_hermit() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:intersectionOf ( [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[ -�]{2}" ] ) ] [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[ -퟿][ -�]" ] ) ] ] [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "[-�][ -�]" ] ) ] ] ) ] ] .
+        "#,
+        "xsd:pattern construct read differently by HermiT",
+        Hermit::Consistent(&[]),
+    );
 }
