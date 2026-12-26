@@ -51,3 +51,4 @@ docs/assets/*.scene.json text eol=lf
 # The document fixtures are read as bytes and hashed, and the PDF's
 # cross-reference table records byte offsets that a CRLF checkout would move.
 tests/fixtures/documents/** -text
+tests/fixtures/documents-heldout/** -text
