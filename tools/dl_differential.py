@@ -109,8 +109,9 @@ CORPORA.
                   generated file is in OWL 2 DL and HermiT accepts it.
   --features NAMES  a comma-separated subset of the --gen-owl2 features, or
                   of the opt-in ones the default never draws: chains, and the
-                  datatype features dt-num, dt-float, dt-str, dt-bool, dt-bin
-                  and dt-time (a part of the datatype map each), dt-card,
+                  datatype features dt-num, dt-float, dt-str, dt-bool, dt-bin,
+                  dt-time, dt-pattern, dt-ptype and dt-lang (a part of the
+                  datatype map each), dt-card,
                   dt-assert, dt-pdisj, dt-npa, dt-def and dt-ops (a shape of
                   data axiom each), and dt-divergent (the cases where HermiT
                   departs from the specification, which the engine reports).
@@ -1077,7 +1078,7 @@ CHAIN_SHAPES = ("plain", "first", "last", "three", "self")
 # and a case with it is AGREE or UNSUPPORTED too. Nothing draws "a" beside
 # "a"^^xsd:string in a negative assertion: the store holds them as one term,
 # as RDF 1.1 says, and HermiT compares them by spelling.
-DT_SPACES = ["dt-num", "dt-float", "dt-str", "dt-bool", "dt-bin", "dt-time"]
+DT_SPACES = ["dt-num", "dt-float", "dt-str", "dt-bool", "dt-bin", "dt-time", "dt-pattern", "dt-ptype", "dt-lang"]
 DT_SHAPES = ["dt-card", "dt-assert", "dt-pdisj", "dt-npa", "dt-def", "dt-ops"]
 DT_FEATURES = DT_SPACES + DT_SHAPES + ["dt-divergent"]
 OPT_IN += DT_FEATURES
@@ -1096,12 +1097,17 @@ def _plain(lex, tag=None):
     return ("lit", s, s)
 
 
+def _facet(f):
+    """A facet's name, in `xsd:` unless it names its own prefix."""
+    return f if ":" in f else "xsd:" + f
+
+
 def _rng(dt, *facets, prefix="xsd"):
     if not facets:
         return ("draw", "{}:{}".format(prefix, dt), "{}:{}".format(prefix, dt))
     ttl = "[ a rdfs:Datatype ; owl:onDatatype {}:{} ; owl:withRestrictions ( {} ) ]".format(
-        prefix, dt, " ".join("[ xsd:{} {} ]".format(f, v[1]) for f, v in facets))
-    fss = "DatatypeRestriction({}:{} {})".format(prefix, dt, " ".join("xsd:{} {}".format(f, v[2]) for f, v in facets))
+        prefix, dt, " ".join("[ {} {} ]".format(_facet(f), v[1]) for f, v in facets))
+    fss = "DatatypeRestriction({}:{} {})".format(prefix, dt, " ".join("{} {}".format(_facet(f), v[2]) for f, v in facets))
     return ("draw", ttl, fss)
 
 
@@ -1155,6 +1161,25 @@ DT_CATALOGUE = {
         [_dt("2020-01-01T00:00:00Z"), _dt("2020-01-01T01:00:00+01:00"), _dt("2020-01-01T00:00:00"),
          _dt("2020-01-01T00:00:00.000Z")]),
 }
+# Stage D2. dt-pattern draws patterns HermiT reads as the specification does
+# (no `.`, no escape, no range across the surrogates), dt-ptype the six string
+# types defined by a pattern, which the engine always reports, and dt-lang
+# language ranges of one sub-tag; dt-divergent draws the D2 departures too.
+DT_CATALOGUE.update({
+    "dt-pattern": lambda r: (
+        [_rng("string", ("pattern", _plain(p))) for p in ("a|b", "a*", "[ab]{2}", "[0-9]+", "(ab)?c")]
+        + [_rng("string", ("pattern", _plain("[ab]+")), ("maxLength", _lit(2, "nonNegativeInteger")))],
+        [_plain(""), _plain("a"), _plain("ab"), _plain("aa"), _plain("c"), _plain("abc"), _plain("12")]),
+    "dt-ptype": lambda r: (
+        [_rng(t) for t in ("NCName", "Name", "NMTOKEN", "token", "language", "normalizedString")]
+        + [_rng("NCName", ("maxLength", _lit(3, "nonNegativeInteger")))],
+        [_plain("a"), _plain("a:b"), _plain("1a"), _plain("en-GB"), _plain("a b"), _plain("abcd"),
+         _lit("abc", "NCName"), _lit("en", "language"), _lit("a1", "NMTOKEN")]),
+    "dt-lang": lambda r: (
+        [_rng("PlainLiteral", ("rdf:langRange", _plain(x)), prefix="rdf") for x in ("en", "EN", "fr", "*")],
+        [_plain("a", "en"), _plain("a", "en-GB"), _plain("a", "fr"), _plain("a"), _plain("b", "en-US"),
+         _plain("a", "eng")]),
+})
 DT_PROBE = {"dt-num": ("xsd:integer", "xsd:decimal", "owl:real", "xsd:byte", "xsd:unsignedByte",
                        "xsd:nonPositiveInteger"),
             "dt-float": ("xsd:float", "xsd:double"),
@@ -1165,7 +1190,12 @@ DT_PROBE = {"dt-num": ("xsd:integer", "xsd:decimal", "owl:real", "xsd:byte", "xs
             "dt-assert": ("DataPropertyAssertion",), "dt-pdisj": ("DisjointDataProperties",),
             "dt-npa": ("NegativeDataPropertyAssertion",), "dt-def": ("DatatypeDefinition",),
             "dt-ops": ("DataComplementOf", "DataIntersectionOf", "DataUnionOf", "DataOneOf"),
-            "dt-divergent": ('"NaN"', "\U0001F600", "T24", '"Cg=="', '"-0.0"', '"01"')}
+            "dt-pattern": ("xsd:pattern",),
+            "dt-ptype": ("xsd:NCName", "xsd:Name", "xsd:NMTOKEN", "xsd:token", "xsd:language",
+                         "xsd:normalizedString"),
+            "dt-lang": ("rdf:langRange",),
+            "dt-divergent": ('"NaN"', "\U0001F600", "T24", '"Cg=="', '"-0.0"', '"01"', "xsd:pattern",
+                             '" a"', "rdf:langRange")}
 
 
 def gen_tag(family, features):
@@ -1434,7 +1464,23 @@ class Generator:
         reports the construct."""
         rng, C, d = self.rng, self.atom, "d0"
         c = C()
-        kind = rng.choice(["nan", "astral", "t24", "octets", "zeros", "spelling"])
+        kind = rng.choice(["nan", "astral", "t24", "octets", "zeros", "spelling", "dot", "escape", "padded",
+                           "range"])
+        if kind == "dot":
+            astral = ("lit", '"\\U0001F600"', '"\U0001F600"')
+            dots = _rng("string", ("pattern", _plain(rng.choice([".", "..", "[^a]"]))))
+            return [("sub", c, ("dlit", d, astral)), ("sub", c, ("dall", d, dots))]
+        if kind == "escape":
+            esc = ("lit", '"\\\\d"', '"\\\\d"')
+            return [("sub", c, ("dlit", d, _plain(rng.choice(["5", "d"])))),
+                    ("sub", c, ("dall", d, _rng("string", ("pattern", esc))))]
+        if kind == "padded":
+            return [("sub", c, ("dlit", d, _plain(" a"))),
+                    ("sub", c, ("dall", d, _rng(rng.choice(["Name", "NMTOKEN", "language"]))))]
+        if kind == "range":
+            tag = rng.choice(["de-Latn-DE", "de-DE-1996"])
+            de = _rng("PlainLiteral", ("rdf:langRange", _plain("de-DE")), prefix="rdf")
+            return [("sub", c, ("dlit", d, _plain("x", tag))), ("sub", c, ("dall", d, de))]
         if kind == "nan":
             bound = rng.choice(["minInclusive", "maxInclusive", "minExclusive"])
             return [("sub", c, ("dsome", d, _rng("double", (bound, _lit("NaN", "double")))))]

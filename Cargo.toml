@@ -70,6 +70,7 @@ num-bigint = "0.4"
 num-rational = "0.4"
 num-traits = "0.2"
 quick-xml = { version = "0.37", features = ["serialize"] }
+regex-syntax = "0.8"
 serde_yaml = "0.9"
 calamine = { version = "0.39", features = ["chrono"] }
 arrow = { version = "60", default-features = false, features = ["csv", "json"] }

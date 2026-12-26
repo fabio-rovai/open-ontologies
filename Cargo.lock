@@ -2823,6 +2823,7 @@ dependencies = [
  "proptest",
  "quick-xml 0.37.5",
  "rayon",
+ "regex-syntax",
  "reqwest",
  "rmcp",
  "rusqlite",

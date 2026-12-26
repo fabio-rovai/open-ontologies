@@ -15,9 +15,11 @@
 //! and the OWL 2 datatype map (Section 4 of the Structural Specification), a
 //! data value being a leaf node under its subject, with the datatype clash of
 //! Horrocks and Sattler (IJCAI 2001) and the checker of Motik and Horrocks
-//! (ISWC 2008); `xsd:pattern`, the string datatypes defined by a pattern and
-//! `rdf:langRange` are read approximately and reported. Keys are not
-//! implemented, so this is a strict fragment of OWL 2 DL.
+//! (ISWC 2008). `xsd:pattern`, the string datatypes defined by a pattern and
+//! `rdf:langRange` are read with automata over character sets
+//! (`crate::automata`), exactly where HermiT reads them as XML Schema 1.1 and
+//! RFC 4647 do, and otherwise by what both readings allow, reported. Keys are
+//! not implemented, so this is a strict fragment of OWL 2 DL.
 //! `owl:oneOf` over individuals and an object `owl:hasValue` are read as
 //! nominals.
 //!
@@ -57,14 +59,15 @@
 //! | Dis    | propertyDisjointWith (data properties) | ✅ |
 //! | ¬U(a,v) | NegativePropertyAssertion (data)      | ✅ |
 //! | U(a,v) | data property assertions   | ✅     |
-//! | pattern | xsd:pattern               | ⚠      |
+//! | pattern | xsd:pattern               | ✅     |
 //! | pattern | string datatypes defined by a pattern | ⚠ |
-//! | lang   | rdf:langRange              | ⚠      |
+//! | lang   | rdf:langRange              | ✅     |
 //! | Key    | hasKey                     | ❌     |
 //!
-//! The tableau does not read the ❌ row, and it reads the three ⚠ rows only
-//! approximately, by a set of values that holds every value they name and
-//! one that holds only values they name. Each is reported in
+//! The tableau does not read the ❌ row, and it reads the ⚠ row only
+//! approximately, since HermiT reads those types its own way: by a set of
+//! values that holds every value they name and one that holds only values
+//! they name. Each is reported in
 //! `constructs_not_modelled` (`DlReasoner::constructs_not_modelled`), which is
 //! how a reader learns that an answer did not take it into account. That
 //! reporting is the whole point: `owl:AsymmetricProperty` used to be in
@@ -168,6 +171,7 @@ const OWL_DISTINCT_MEMBERS: &str = "<http://www.w3.org/2002/07/owl#distinctMembe
 const RDFS_DATATYPE: &str = "<http://www.w3.org/2000/01/rdf-schema#Datatype>";
 const RDFS_LITERAL: &str = "<http://www.w3.org/2000/01/rdf-schema#Literal>";
 const RDF_LANG_STRING: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#langString>";
+const RDF_PLAIN_LITERAL: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral>";
 const OWL_ON_DATATYPE: &str = "<http://www.w3.org/2002/07/owl#onDatatype>";
 const OWL_WITH_RESTRICTIONS: &str = "<http://www.w3.org/2002/07/owl#withRestrictions>";
 const OWL_DATATYPE_COMPLEMENT_OF: &str = "<http://www.w3.org/2002/07/owl#datatypeComplementOf>";
@@ -515,6 +519,12 @@ struct LiteralCensus {
     spellings: HashMap<crate::datatypes::Value, BTreeSet<String>>,
     /// Some `xsd:length`, `xsd:minLength` or `xsd:maxLength` facet exists.
     length_facets: bool,
+    /// Some data range is the whole of `rdf:PlainLiteral` or a restriction
+    /// of it with no `xsd:pattern` or `rdf:langRange` facet. HermiT finds no
+    /// value on a data node that holds such a range with a pattern or
+    /// language range, or with the complement of one, where the
+    /// specification finds some, so `data_range` reports those ranges.
+    whole_plain: bool,
     /// Both `"0.0"^^xsd:double` and `"-0.0"^^xsd:double` occur.
     double_zeros: bool,
     /// The octets some `xsd:hexBinary` and some `xsd:base64Binary` share.
@@ -529,10 +539,30 @@ impl LiteralCensus {
         let mut c = LiteralCensus::default();
         let (mut hex, mut b64) = (HashSet::new(), HashSet::new());
         let (mut pos, mut neg) = (false, false);
-        for pairs in index.by_subject.values() {
+        // Whether a datatype restriction has a pattern or language range.
+        let text_facets = |node: &str| {
+            index.object(node, OWL_WITH_RESTRICTIONS).is_some_and(|head| {
+                index.walk_list(&head).iter().any(|item| {
+                    index.by_subject.get(item).is_some_and(|ps| {
+                        ps.iter().any(|(p, _)| {
+                            matches!(
+                                crate::datatypes::Facet::from_iri(p),
+                                Some(crate::datatypes::Facet::Pattern | crate::datatypes::Facet::LangRange)
+                            )
+                        })
+                    })
+                })
+            })
+        };
+        for (s, pairs) in &index.by_subject {
             for (p, o) in pairs {
                 if XSD_LENGTH_FACETS.contains(&p.as_str()) {
                     c.length_facets = true;
+                }
+                // Named anywhere but as the base of a restriction with a
+                // pattern or language range, it is counted as a whole range.
+                if o == RDF_PLAIN_LITERAL && (p != OWL_ON_DATATYPE || !text_facets(s)) {
+                    c.whole_plain = true;
                 }
                 if p == OWL_TARGET_VALUE {
                     c.npa_targets.insert(o.clone());
@@ -2017,17 +2047,26 @@ impl OwlParser {
     }
 
     fn read_constant(&mut self, term: &str) -> crate::datatypes::DataRange {
-        use crate::datatypes::{DataRange, Dt, Read, Value, ValueSet, hour_24, read_literal, split_literal};
+        use crate::datatypes::{DataRange, Dt, Read, Value, ValueSet, hour_24, pattern_literal, read_literal, split_literal};
         let Some((lex, dt, lang)) = split_literal(term) else { return DataRange::unknown() };
         let v = match read_literal(&lex, dt.as_deref(), lang.as_deref()) {
-            Read::Value(d, _) if d.by_pattern() => {
-                // Stage D1 checks neither the type's pattern nor its
-                // whitespace rule, so the literal may be ill-typed, or a
-                // string other than its spelling (`" en "^^xsd:language` is
-                // `en`). It is some string; which one is not claimed.
-                self.note("string datatype defined by a pattern");
-                return DataRange::Sets { up: ValueSet::of_type(Dt::String), lo: ValueSet::empty() };
-            }
+            Read::Value(d, Value::Str(_)) if d.by_pattern() => match pattern_literal(d, &lex) {
+                // Outside the type once its whitespace rule is applied: an
+                // ill-typed literal, read as the arm below reads one.
+                None => {
+                    self.note("literal outside the lexical space of its datatype");
+                    return DataRange::exact(ValueSet::empty());
+                }
+                Some((w, true)) => Value::Str(w),
+                // HermiT keeps the spelling and reads the type through its
+                // own automaton (`datatypes::pattern_type`), so `up` holds
+                // the spelling and the value, and `lo` nothing.
+                Some((w, false)) => {
+                    self.note("literal of a string datatype defined by a pattern");
+                    let up = ValueSet::of_value(&Value::Str(lex.clone())).union(&ValueSet::of_value(&Value::Str(w)));
+                    return DataRange::Sets { up, lo: ValueSet::empty() };
+                }
+            },
             Read::Value(_, v) => v,
             Read::IllTyped => {
                 // OWL 2 DL bars the literal (Structural Specification,
@@ -2099,8 +2138,13 @@ impl OwlParser {
         if node.starts_with('<') {
             if let Some(d) = Dt::from_iri(node) {
                 if d.by_pattern() {
-                    self.note("string datatype defined by a pattern");
-                    return (node.to_string(), DataRange::Sets { up: ValueSet::of_type(d), lo: ValueSet::empty() });
+                    // Read by the specification and by HermiT, which reads
+                    // these types through its own automata (`pattern_type`).
+                    let Restricted::Approx { up, lo, note } = restrict(d, &[]) else {
+                        unreachable!("restrict reads a type defined by a pattern two ways")
+                    };
+                    self.note(note);
+                    return (node.to_string(), DataRange::Sets { up, lo });
                 }
                 return (node.to_string(), DataRange::exact(ValueSet::of_type(d)));
             }
@@ -2155,6 +2199,17 @@ impl OwlParser {
                     DataRange::unknown()
                 }
             };
+            // In every case checked HermiT found fewer values here than the
+            // specification, never more (`LiteralCensus::whole_plain`), so a
+            // clash the specification finds HermiT finds too. The reading
+            // stays the specification's, and the note keeps the other
+            // answers from being claimed complete.
+            if self.census.whole_plain
+                && facets.iter().any(|(f, _)| matches!(f, Facet::Pattern | Facet::LangRange))
+                && (dt == Dt::String || dt == Dt::PlainLiteral || dt.by_pattern())
+            {
+                self.note("pattern or language range beside rdf:PlainLiteral");
+            }
             // The base carries the pattern-type approximation, if any.
             return (text, DataRange::And(vec![base, range]));
         }
@@ -5951,6 +6006,17 @@ impl Tableau {
             for &v in &values {
                 let (set, mut own) = self.value_set(v);
                 own.extend(self.data_node_dep(v));
+                if set.is_unknown() {
+                    // A string set past the automaton allowance: nothing is
+                    // claimed of it, so the run stops undecided, as when the
+                    // checker's own allowance runs out.
+                    self.budget.exhausted = true;
+                    self.budget.stopped_by = Some("datatype checker");
+                    self.trace.record(&format!(
+                        "datatype checker: the strings of data node {v} passed the automaton allowance, so the run stops undecided"
+                    ));
+                    return Some(self.all_open());
+                }
                 if set.count() == 0 {
                     self.trace.record(&format!("datatype clash: no value fits data node {v}"));
                     return Some(own);

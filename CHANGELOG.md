@@ -6,15 +6,23 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **The `owl-dl` tableau reads patterns and language ranges.** The owl-dl
+  tableau now reads xsd:pattern and rdf:langRange facets with automata over
+  character sets. On two sets of 2,000 random ontologies with patterns and
+  language ranges it agreed with HermiT on 1,078 and 1,092, up from 268 and
+  294. It gave no wrong answer. One disagreement is a HermiT error on an
+  ontology with no data property: HermiT finds a class unsatisfiable, then
+  satisfiable once an unused inverse property is added. The build before this
+  change gives the same answer as this one. String types defined by a pattern,
+  such as xsd:NCName, are still read approximately and listed.
 - **The `owl-dl` tableau reads data properties and datatypes.** The owl-dl
   tableau now reads the data properties and datatypes of the OWL 2 datatype
   map. The owl-dl tableau also reads the datatypes and facets of the OWL 2
   datatype map. This change was tested on 2,000 random ontologies with
   datatypes. It agreed with HermiT on 1,777 and did not give a wrong answer.
   Before this change the owl-dl tableau agreed with HermiT on 181. The owl-dl
-  tableau reads patterns, language ranges and XML literals approximately and
-  lists them. It will not write a model certificate for an ontology that has a
-  data range or data value.
+  tableau reads XML literals approximately and lists them. It will not write a
+  model certificate for an ontology that has a data range or data value.
 - **The `owl-dl` tableau reads property chains.** The owl-dl tableau now
   reads property chains. In 2,000 random ontologies with nested chains, it
   agreed with HermiT on 1,965, timed out on 35, and gave no wrong answer.
