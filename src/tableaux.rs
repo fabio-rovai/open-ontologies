@@ -3928,6 +3928,55 @@ impl Budget {
 
 }
 
+/// Whether a named node is in a key's class. See `Tableau::key_membership`.
+#[derive(Debug, Clone)]
+enum Membership {
+    /// In the class, on these choice points.
+    In(Dep),
+    /// Not in it on this branch so far.
+    Out,
+    /// The class is `¬A`, and the label has neither `A` nor `¬A`.
+    Open,
+}
+
+/// Why the key rule stopped short.
+enum KeyStop {
+    /// Two nodes the rule makes one element are known to be different.
+    Clash(Dep),
+    /// One application would do more work than `tableaux_key_work` allows.
+    OutOfRoom,
+}
+
+/// Which rule `Tableau::identify` serves, for the trace.
+#[derive(Clone, Copy)]
+enum Identify {
+    /// The o-rule, over the nominal both nodes carry.
+    Nominal(u32),
+    /// The key rule.
+    Key,
+}
+
+/// The work one application of the key rule has done, against
+/// `crate::runtime::tableaux_key_work`.
+struct KeyWork {
+    done: u64,
+    cap: Option<u64>,
+}
+
+impl KeyWork {
+    fn new() -> Self {
+        KeyWork { done: 0, cap: crate::runtime::tableaux_key_work() }
+    }
+
+    /// Charge one unit of work, and every 1,024 units one step of `budget`,
+    /// so the step budget and the clocks bound the rule as well. Whether
+    /// the application has to stop.
+    fn charge(&mut self, budget: &mut Budget) -> bool {
+        self.done += 1;
+        self.cap.is_some_and(|c| self.done > c) || (self.done % 1024 == 0 && budget.spend())
+    }
+}
+
 /// What a branch knows about the values of two data nodes, of any parents
 /// (design, "Value identity across nodes"). Labels and inequalities only grow
 /// on a branch, so an answer stays true for the rest of it. Nothing in this
@@ -4808,6 +4857,187 @@ impl Tableau {
         if root(hi) && !root(lo) { (hi, lo) } else { (lo, hi) }
     }
 
+    /// Make nodes `x` and `y` one element on the choice points `dep`, and
+    /// return the node kept (the one `merge_order` picks), or the clash when
+    /// they are known to be different elements, on `dep` and the
+    /// inequality's choice points. The o-rule of SHOIQ (Horrocks and
+    /// Sattler, JAR 39, 2007) and the key rule both make two individuals'
+    /// nodes one, so they share this.
+    fn identify(&mut self, x: u32, y: u32, mut dep: Dep, why: Identify) -> Result<u32, Dep> {
+        if self.are_distinct(x, y) {
+            dep.extend(self.distinct_dep(x, y));
+            self.trace.record(&match why {
+                Identify::Nominal(a) => {
+                    format!("Clash: nodes {x} and {y} carry the nominal {a} and are different elements")
+                }
+                Identify::Key => format!("Clash: nodes {x} and {y} share a key and are different elements"),
+            });
+            return Err(dep);
+        }
+        let (keep, remove) = self.merge_order(x, y);
+        self.trace.record(&match why {
+            Identify::Nominal(a) => format!("o-rule: node {remove} carries the nominal {a} of node {keep}"),
+            Identify::Key => format!("key rule: node {remove} shares a key with node {keep}"),
+        });
+        self.ctx = dep;
+        self.merge_nodes(keep, remove);
+        Ok(keep)
+    }
+
+    /// The choice points on which node `id` is a named individual's, or
+    /// `None` when it is anonymous. Only an individual written as an IRI is
+    /// in NAMED (OWL 2 Direct Semantics, Section 2.2), so a blank-node
+    /// individual is anonymous, and so is every node a rule made unless the
+    /// o-rule merged it into an individual's node. A node carrying several
+    /// names is read by its smallest; any one would do.
+    fn named(&self, id: u32) -> Option<Dep> {
+        let n = self.nodes.get(&id)?;
+        let a = n
+            .labels
+            .iter()
+            .filter_map(|l| match l {
+                Concept::Atom(a) if self.tbox.named_nominals.contains(a) => Some(*a),
+                _ => None,
+            })
+            .min()?;
+        Some(self.label_dep(id, &Concept::Atom(a)))
+    }
+
+    /// Whether named node `id` is in `class`, a key's class.
+    ///
+    /// The model a complete graph stands for reads every atom off the
+    /// labels, so a node is an `A` exactly when it carries `A`, and a node
+    /// that gains `A` later is seen at the next application. `¬A` differs: a
+    /// node with neither `A` nor `¬A` is in `¬A` in that model, but may
+    /// still gain `A` on this branch, so it is open, and is branched on
+    /// rather than merged.
+    fn key_membership(&self, id: u32, class: &Concept) -> Membership {
+        let labels = &self.nodes[&id].labels;
+        match class {
+            Concept::Top => Membership::In(Dep::new()),
+            Concept::Atom(_) | Concept::NegAtom(_) if labels.contains(class) => {
+                Membership::In(self.label_dep(id, class))
+            }
+            Concept::NegAtom(a) if !labels.contains(&Concept::Atom(*a)) => Membership::Open,
+            _ => Membership::Out,
+        }
+    }
+
+    /// The named `role`-values of `x`, in id order, each with the choice
+    /// points of its edge and of its name. `successors` reads `role`, its
+    /// sub-roles and the parent back-link, and every key role has an inverse
+    /// (`ProcessedTBox::new`), so an assertion written from the value's side
+    /// is an edge here too.
+    fn named_values(&self, x: u32, role: u32) -> Vec<(u32, Dep)> {
+        let mut out: Vec<(u32, Dep)> = self
+            .successors(x, role)
+            .into_iter()
+            .filter_map(|z| {
+                let mut d = self.named(z)?;
+                d.extend(self.edge_dep(x, role, z));
+                Some((z, d))
+            })
+            .collect();
+        out.sort_unstable_by_key(|&(z, _)| z);
+        out
+    }
+
+    /// The key rule (OWL 2 Direct Semantics, Section 2.3.5): two named nodes
+    /// in a key's class that share a named value on each of its object
+    /// properties are one element.
+    ///
+    /// For each key, every named node in the class becomes its tuples, one
+    /// named value per property in every combination, and the tuples go into
+    /// a hash map, so the work is the number of tuples, not the number of
+    /// pairs of nodes. The nodes of one group are merged into one, each merge
+    /// on the choice points of both names, both memberships, and for each
+    /// property both edges and the value's name. A group that an earlier
+    /// merge of this application changed is left to the next application,
+    /// which follows at once, since a merge sends `expand` round its loop
+    /// again. Only named nodes are read and merged, which makes the rule
+    /// DL-safe (Motik, Sattler and Studer, JWS 3(1), 2005): no blockable node
+    /// is ever touched.
+    ///
+    /// Whether anything changed, or why the rule stopped.
+    fn apply_key_rule(&mut self) -> Result<bool, KeyStop> {
+        let mut work = KeyWork::new();
+        let mut ids: Vec<u32> = self.nodes.keys().copied().collect();
+        ids.sort_unstable();
+        let named: Vec<(u32, Dep)> = ids.into_iter().filter_map(|id| Some((id, self.named(id)?))).collect();
+        if named.len() < 2 {
+            return Ok(false);
+        }
+        let tbox = Arc::clone(&self.tbox);
+        let mut changed = false;
+        for key in &tbox.keys {
+            // Keys with data properties are applied once the datatype part
+            // of the rule is in.
+            if !key.data.is_empty() {
+                continue;
+            }
+            // A tuple of values, and the nodes that have it, each with its
+            // membership and the choice points of its name and edges.
+            let mut groups: HashMap<Vec<u32>, Vec<(u32, Option<Dep>, Dep)>> = HashMap::new();
+            for (id, name_dep) in &named {
+                if !self.nodes.contains_key(id) {
+                    continue;
+                }
+                let member = match self.key_membership(*id, &key.class) {
+                    Membership::In(d) => Some(d),
+                    Membership::Out | Membership::Open => continue,
+                };
+                let mut tuples: Vec<(Vec<u32>, Dep)> = vec![(Vec::new(), name_dep.clone())];
+                for &r in &key.roles {
+                    let values = self.named_values(*id, r);
+                    let mut next = Vec::with_capacity(tuples.len() * values.len());
+                    for (t, d) in &tuples {
+                        for (z, zd) in &values {
+                            if work.charge(&mut self.budget) {
+                                return Err(KeyStop::OutOfRoom);
+                            }
+                            let mut t = t.clone();
+                            t.push(*z);
+                            let mut d = d.clone();
+                            d.extend(zd.iter().copied());
+                            next.push((t, d));
+                        }
+                    }
+                    tuples = next;
+                }
+                for (t, d) in tuples {
+                    groups.entry(t).or_default().push((*id, member.clone(), d));
+                }
+            }
+            let mut groups: Vec<(Vec<u32>, Vec<(u32, Option<Dep>, Dep)>)> =
+                groups.into_iter().filter(|(_, m)| m.len() > 1).collect();
+            groups.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            for (tuple, members) in groups {
+                if tuple.iter().chain(members.iter().map(|(id, _, _)| id)).any(|id| !self.nodes.contains_key(id)) {
+                    continue;
+                }
+                let mut survivor: Option<(u32, Dep)> = None;
+                for (id, member, d) in &members {
+                    let Some(md) = member else { continue };
+                    if !self.nodes.contains_key(id) || survivor.as_ref().is_some_and(|(s, _)| s == id) {
+                        continue;
+                    }
+                    let mut dep = d.clone();
+                    dep.extend(md.iter().copied());
+                    survivor = Some(match survivor {
+                        None => (*id, dep),
+                        Some((s, sd)) => {
+                            dep.extend(sd);
+                            let kept = self.identify(s, *id, dep.clone(), Identify::Key).map_err(KeyStop::Clash)?;
+                            changed = true;
+                            (kept, dep)
+                        }
+                    });
+                }
+            }
+        }
+        Ok(changed)
+    }
+
     /// The o-rule of SHOIQ (Horrocks and Sattler, JAR 39, 2007): two nodes
     /// carrying one nominal `{a}` are one element and are merged, and if they
     /// are known to be different elements that is a clash. A merge here is
@@ -4848,17 +5078,7 @@ impl Tableau {
             let nominal = Concept::Atom(a);
             let mut dep = self.label_dep(x, &nominal);
             dep.extend(self.label_dep(y, &nominal));
-            if self.are_distinct(x, y) {
-                dep.extend(self.distinct_dep(x, y));
-                self.trace.record(&format!(
-                    "Clash: nodes {x} and {y} carry the nominal {a} and are different elements"
-                ));
-                return Err(dep);
-            }
-            let (keep, remove) = self.merge_order(x, y);
-            self.trace.record(&format!("o-rule: node {remove} carries the nominal {a} of node {keep}"));
-            self.ctx = dep;
-            self.merge_nodes(keep, remove);
+            self.identify(x, y, dep, Identify::Nominal(a))?;
             merged = true;
         }
     }
@@ -5569,7 +5789,32 @@ impl Tableau {
             self.ctx = self.all_open();
             self.update_blocking();
             if !changed {
-                break;
+                // The key rule last, on the graph the other rules left. It
+                // reads only named nodes, which no rule makes, and their
+                // edges, and a merge it makes sends the loop round again, so
+                // every graph `expand` accepts is closed under it.
+                if self.tbox.keys.is_empty() {
+                    break;
+                }
+                match self.apply_key_rule() {
+                    Err(KeyStop::Clash(d)) => {
+                        self.fail_dep = d;
+                        return false;
+                    }
+                    // As at the depth and node caps: this branch proved
+                    // nothing, so it may not license a jump.
+                    Err(KeyStop::OutOfRoom) => {
+                        self.budget.exhausted = true;
+                        self.fail_dep = self.all_open();
+                        return false;
+                    }
+                    Ok(true) => {
+                        self.ctx = self.all_open();
+                        self.update_blocking();
+                        continue;
+                    }
+                    Ok(false) => break,
+                }
             }
         }
 
@@ -6787,9 +7032,10 @@ impl DlReasoner {
                 None => kept.push(Key { class: k.class, roles: k.roles, data: k.data }),
             }
         }
-        // No rule applies a kept key yet, so each is still reported as
-        // `owl:hasKey`.
-        let keys_pending = kept.len() as u64;
+        // The rule does not apply keys on `¬A` or keys with data properties
+        // yet, so each is still reported as `owl:hasKey`.
+        let keys_pending =
+            kept.iter().filter(|k| matches!(k.class, Concept::NegAtom(_)) || !k.data.is_empty()).count() as u64;
         tbox.keys = kept;
         let tbox = Arc::new(tbox);
 
@@ -7926,7 +8172,30 @@ impl DlReasoner {
         // genuinely completed: a partial tableau's labels are not conclusions.
         let mut inferred: HashMap<u32, HashSet<u32>> = HashMap::new();
         if expanded {
+            // A merge (`owl:sameAs`, a ≤-merge of two individuals, a key)
+            // removes one individual's node, and its nominal goes to the node
+            // kept, so that is where its types are read: the two nodes are
+            // one element.
+            let mut holder: HashMap<u32, u32> = HashMap::new();
+            let mut by_id: Vec<u32> = tableau.nodes.keys().copied().collect();
+            by_id.sort_unstable();
+            for id in by_id {
+                for l in &tableau.nodes[&id].labels {
+                    if let Concept::Atom(a) = l
+                        && self.tbox.nominals.contains(a)
+                    {
+                        holder.entry(*a).or_insert(id);
+                    }
+                }
+            }
             for (&ind, &node_id) in &ind_to_node {
+                let node_id = if tableau.nodes.contains_key(&node_id) {
+                    node_id
+                } else if let Some(&kept) = holder.get(&self.own_atom(ind)) {
+                    kept
+                } else {
+                    continue;
+                };
                 if let Some(node) = tableau.nodes.get(&node_id) {
                     for label in &node.labels {
                         if let Concept::Atom(cls) = label

@@ -333,3 +333,575 @@ case! {
     :a a :C ; owl:differentFrom :b . :b a :C .
     "# => outside dl
 }
+
+// ── 1. The key rule on a named class ──────────────────────────────────
+
+case! {
+    /// k01. HermiT: consistent, and `a = b` is entailed (k02 adds `a ≠ b`).
+    a_shared_value_makes_two_named_one: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C ; :p :z . :b a :C ; :p :z .
+    "# => consistent
+}
+
+case! {
+    /// k02. HermiT: inconsistent.
+    the_merge_meets_different_from: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C ; :p :z ; owl:differentFrom :b . :b a :C ; :p :z .
+    "# => inconsistent
+}
+
+case! {
+    /// k03. HermiT: consistent, `a = b` not entailed.
+    different_values_do_not_merge: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C ; :p :z ; owl:differentFrom :b . :b a :C ; :p :w .
+    "# => consistent
+}
+
+case! {
+    /// k04. HermiT: consistent. `b` is not known to be a `C`.
+    one_outside_the_class_does_not_merge: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C ; :p :z ; owl:differentFrom :b . :b :p :z .
+    "# => consistent
+}
+
+case! {
+    /// k05. HermiT: consistent. The `q` values differ.
+    every_key_property_must_share: BASE + r#"
+    :C owl:hasKey ( :p :q ) .
+    :a a :C ; :p :z ; :q :w ; owl:differentFrom :b . :b a :C ; :p :z ; :q :z .
+    "# => consistent
+}
+
+case! {
+    /// k06. HermiT: inconsistent.
+    both_key_properties_shared_merges: BASE + r#"
+    :C owl:hasKey ( :p :q ) .
+    :a a :C ; :p :z ; :q :w ; owl:differentFrom :b . :b a :C ; :p :z ; :q :w .
+    "# => inconsistent
+}
+
+case! {
+    /// k07. HermiT: inconsistent.
+    the_merge_meets_disjoint_types: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :A owl:disjointWith :B .
+    :a a :C , :A ; :p :z . :b a :C , :B ; :p :z .
+    "# => inconsistent
+}
+
+case! {
+    /// k08. HermiT: consistent, `a : B` entailed (k30 refutes `a : ¬B`).
+    the_merge_carries_types: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C ; :p :z . :b a :C , :B ; :p :z .
+    "# => consistent
+}
+
+case! {
+    /// k09. HermiT: inconsistent. `a = b` makes `c` and `w` share a value.
+    merges_cascade: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C ; :p :z . :b a :C ; :p :z .
+    :c a :C ; :p :a ; owl:differentFrom :w . :w a :C ; :p :b .
+    "# => inconsistent
+}
+
+case! {
+    /// k10. HermiT, checked in functional syntax (the OWL API's Turtle
+    /// reader reads `[ owl:inverseOf :p ]` in a key list as a named
+    /// property): inconsistent.
+    a_key_on_an_inverse_property: BASE + r#"
+    :C owl:hasKey ( [ owl:inverseOf :p ] ) .
+    :z :p :a , :b . :a a :C ; owl:differentFrom :b . :b a :C .
+    "# => inconsistent
+}
+
+case! {
+    /// k10b. HermiT, checked in functional syntax: consistent.
+    an_inverse_key_with_different_values: BASE + r#"
+    :C owl:hasKey ( [ owl:inverseOf :p ] ) .
+    :z :p :a . :w :p :b . :a a :C ; owl:differentFrom :b . :b a :C .
+    "# => consistent
+}
+
+case! {
+    /// k11. HermiT: inconsistent. A `q` value is a `p` value.
+    the_key_reads_a_sub_property: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :q rdfs:subPropertyOf :p .
+    :a a :C ; :q :z ; owl:differentFrom :b . :b a :C ; :p :z .
+    "# => inconsistent
+}
+
+case! {
+    /// k12. HermiT: inconsistent. The value comes from `∃p.{z}`.
+    a_value_from_a_has_value_restriction: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :A rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue :z ] .
+    :a a :C , :A ; owl:differentFrom :b . :b a :C ; :p :z .
+    "# => inconsistent
+}
+
+case! {
+    /// k13. HermiT: inconsistent. `z` and `w` are one value.
+    values_made_one_by_same_as: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :z owl:sameAs :w .
+    :a a :C ; :p :z ; owl:differentFrom :b . :b a :C ; :p :w .
+    "# => inconsistent
+}
+
+case! {
+    /// k14. HermiT: inconsistent. Membership comes from a domain.
+    the_class_from_a_domain: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :q rdfs:domain :C .
+    :a :q :w ; :p :z ; owl:differentFrom :b . :b :q :w ; :p :z .
+    "# => inconsistent
+}
+
+case! {
+    /// k15. HermiT: inconsistent. The shared value is `a` itself.
+    the_value_is_one_of_the_two: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C ; :p :a ; owl:differentFrom :b . :b a :C ; :p :a .
+    "# => inconsistent
+}
+
+case! {
+    /// k16. HermiT: inconsistent.
+    a_key_on_owl_thing: BASE + r#"
+    owl:Thing owl:hasKey ( :p ) .
+    :a :p :z ; owl:differentFrom :b . :b :p :z .
+    "# => inconsistent
+}
+
+case! {
+    /// k17. HermiT: inconsistent. The merge turns `a q b` into a loop.
+    the_merge_makes_an_irreflexive_loop: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :q a owl:IrreflexiveProperty .
+    :a a :C ; :p :z ; :q :b . :b a :C ; :p :z .
+    "# => inconsistent
+}
+
+case! {
+    /// k18. HermiT: inconsistent. Two of the three are in one of `A`, `B`.
+    a_pigeonhole_over_a_disjunction: BASE + r#"
+    :A owl:hasKey ( :p ) . :B owl:hasKey ( :p ) .
+    :U a owl:Class ; owl:equivalentClass [ owl:unionOf ( :A :B ) ] .
+    :a a :U ; :p :z . :b a :U ; :p :z . :c a :U ; :p :z .
+    [] a owl:AllDifferent ; owl:distinctMembers ( :a :b :c ) .
+    "# => inconsistent
+}
+
+case! {
+    /// k19. HermiT: consistent. Two can take one class each.
+    two_of_a_disjunction_can_avoid_the_key: BASE + r#"
+    :A owl:hasKey ( :p ) . :B owl:hasKey ( :p ) .
+    :U a owl:Class ; owl:equivalentClass [ owl:unionOf ( :A :B ) ] .
+    :a a :U ; :p :z ; owl:differentFrom :b . :b a :U ; :p :z .
+    "# => consistent
+}
+
+case! {
+    /// k20. HermiT: inconsistent. The second key is shared.
+    two_keys_on_one_class: BASE + r#"
+    :C owl:hasKey ( :p ) . :C owl:hasKey ( :q ) .
+    :a a :C ; :p :z ; :q :w ; owl:differentFrom :b . :b a :C ; :p :w ; :q :w .
+    "# => inconsistent
+}
+
+case! {
+    /// k21. HermiT: inconsistent. The merge gives a functional `q` two
+    /// disjoint values.
+    the_merge_breaks_a_functional_bound: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :q a owl:FunctionalProperty . :A owl:disjointWith :B .
+    :a a :C ; :p :z ; :q :c . :b a :C ; :p :z ; :q :w . :c a :A . :w a :B .
+    "# => inconsistent
+}
+
+case! {
+    /// k22. HermiT: consistent.
+    no_value_no_merge: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C ; owl:differentFrom :b . :b a :C .
+    "# => consistent
+}
+
+case! {
+    /// k23. HermiT: inconsistent. Either disjunct puts `a` in `C`.
+    membership_from_either_disjunct: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :A rdfs:subClassOf :C . :B rdfs:subClassOf :C .
+    :a a [ owl:unionOf ( :A :B ) ] ; :p :z ; owl:differentFrom :b . :b a :C ; :p :z .
+    "# => inconsistent
+}
+
+case! {
+    /// k24. HermiT: consistent, `a = b` not entailed, `a : B` entailed. The
+    /// merge under `a : A` clashes and must be undone.
+    a_merge_under_a_choice_is_undone: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :A rdfs:subClassOf :C .
+    :a a [ owl:unionOf ( :A :B ) ] ; :p :z . :b a :C , [ owl:complementOf :A ] ; :p :z .
+    "# => consistent
+}
+
+case! {
+    /// k24b. HermiT: consistent.
+    the_undone_merge_allows_different_from: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :A rdfs:subClassOf :C .
+    :a a [ owl:unionOf ( :A :B ) ] ; :p :z ; owl:differentFrom :b . :b a :C , [ owl:complementOf :A ] ; :p :z .
+    "# => consistent
+}
+
+case! {
+    /// k24c. HermiT: inconsistent. With `a : ¬B` the merge is forced.
+    the_other_branch_is_forced: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :A rdfs:subClassOf :C .
+    :a a [ owl:unionOf ( :A :B ) ] , [ owl:complementOf :B ] ; :p :z . :b a :C , [ owl:complementOf :A ] ; :p :z .
+    "# => inconsistent
+}
+
+case! {
+    /// k25. HermiT: inconsistent. The merge puts `r` and `q` on one pair.
+    the_merge_meets_disjoint_roles: BASE + r#"
+    :C owl:hasKey ( :p ) . :r a owl:ObjectProperty ; owl:propertyDisjointWith :q .
+    :a a :C ; :p :z ; :r :w . :b a :C ; :p :z ; :q :w .
+    "# => inconsistent
+}
+
+case! {
+    /// k26. HermiT: inconsistent.
+    the_merge_meets_a_negative_assertion: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C ; :p :z . :b a :C ; :p :z ; :q :w .
+    [] a owl:NegativePropertyAssertion ; owl:sourceIndividual :a ; owl:assertionProperty :q ; owl:targetIndividual :w .
+    "# => inconsistent
+}
+
+case! {
+    /// k27. HermiT: consistent. The value `z` exists under one disjunct
+    /// only, so the merge it causes is undone with it.
+    a_value_under_a_choice_is_undone_with_it: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C , :A , [ owl:unionOf ( [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue :z ]
+                                   [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue :w ] ) ] .
+    :b a :C , [ owl:complementOf :A ] ; :p :z .
+    "# => consistent
+}
+
+case! {
+    /// k28. HermiT: inconsistent. Each disjunct's value is shared.
+    both_values_of_a_choice_meet_the_key: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C , :A , [ owl:unionOf ( [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue :z ]
+                                   [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue :w ] ) ] .
+    :b a :C , [ owl:complementOf :A ] ; :p :z , :w .
+    "# => inconsistent
+}
+
+case! {
+    /// k30. HermiT: inconsistent.
+    types_carried_by_a_merge_refute_a_negation: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C , [ owl:complementOf :B ] ; :p :z . :b a :C , :B ; :p :z .
+    "# => inconsistent
+}
+
+case! {
+    /// k31. HermiT: inconsistent. `a = b` and `b = c` make `a = c`.
+    two_merges_through_one_shared_individual: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C ; :p :z . :b a :C ; :p :z , :w . :c a :C ; :p :w ; owl:differentFrom :a .
+    "# => inconsistent
+}
+
+case! {
+    /// k32. HermiT: inconsistent. `a`'s one value must be `z`.
+    a_value_from_a_one_of: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C , [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ owl:oneOf ( :z ) ] ] ,
+           [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom owl:Thing ] ; owl:differentFrom :b .
+    :b a :C ; :p :z .
+    "# => inconsistent
+}
+
+/// The inferred types of individual `name` in a run's ABox section.
+fn inferred_types(v: &serde_json::Value, name: &str) -> BTreeSet<String> {
+    v["abox"]["inferred"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["individual"].as_str().map(local).as_deref() == Some(name))
+        .flat_map(|row| row["inferred_types"].as_array().unwrap().iter().map(|t| local(t.as_str().unwrap())))
+        .collect()
+}
+
+/// k29. HermiT: consistent, `a : B` and `b : A` entailed. The merge
+/// removes one of the two nodes, and that individual's types are read off
+/// the node kept.
+#[test]
+fn a_merge_carries_types_both_ways() {
+    let v = owl_dl(&format!(
+        "{BASE}:C owl:hasKey ( :p ) .\n:a a :C , :A ; :p :z . :b a :C , :B ; :p :z .\n"
+    ));
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
+    assert!(inferred_types(&v, "a").contains("B"), "{v}");
+    assert!(inferred_types(&v, "b").contains("A"), "{v}");
+}
+
+/// k01 again: the tableau models the key, so it lists nothing.
+#[test]
+fn a_modelled_key_is_not_listed() {
+    let v = owl_dl(&format!("{BASE}:C owl:hasKey ( :p ) .\n:a a :C ; :p :z . :b a :C ; :p :z .\n"));
+    complete(&v);
+    assert!(listed(&v).is_empty(), "{v}");
+}
+
+// ── 2. DL safety: an element the tableau made is never merged ─────────
+
+case! {
+    /// s01. HermiT: consistent. The `r`-successor has the key values and
+    /// differs from `b`, but it is anonymous.
+    an_anonymous_successor_with_the_key_values: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :r a owl:ObjectProperty .
+    :b a :C , :B ; :p :z .
+    :a a [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom
+           [ owl:intersectionOf ( :C [ owl:complementOf :B ]
+             [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue :z ] ) ] ] .
+    "# => consistent
+}
+
+case! {
+    /// s02. HermiT: consistent, `D` satisfiable.
+    a_class_of_anonymous_key_holders_is_satisfiable: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :D a owl:Class ; owl:equivalentClass [ owl:intersectionOf ( :C [ owl:complementOf :B ]
+           [ a owl:Restriction ; owl:onProperty :p ; owl:hasValue :z ] ) ] .
+    :b a :C , :B ; :p :z .
+    "# => consistent
+}
+
+case! {
+    /// s03. HermiT: consistent. A blank-node individual is not named.
+    a_blank_node_individual_with_the_key_values: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    _:x a :C , :B ; :p :z .
+    :b a :C , [ owl:complementOf :B ] ; :p :z .
+    "# => consistent
+}
+
+case! {
+    /// s04. HermiT: consistent. A blank-node value is not named.
+    a_shared_blank_node_value: BASE + r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C ; :p _:v ; owl:differentFrom :b . :b a :C ; :p _:v .
+    "# => consistent
+}
+
+case! {
+    /// s05. HermiT: consistent. The shared value is an anonymous element.
+    a_shared_anonymous_value_from_an_existential: BASE + r#"
+    :C owl:hasKey ( :p ) . :s a owl:ObjectProperty .
+    :a a :C ; owl:differentFrom :b . :b a :C .
+    :c a [ a owl:Restriction ; owl:onProperty :s ; owl:someValuesFrom [ owl:intersectionOf (
+           [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :p ] ; owl:hasValue :a ]
+           [ a owl:Restriction ; owl:onProperty [ owl:inverseOf :p ] ; owl:hasValue :b ] ) ] ] .
+    "# => consistent
+}
+
+// ── 3. Blocking ───────────────────────────────────────────────────────
+
+case! {
+    /// b01. HermiT: consistent. Every `C` has the key value `z`, and the
+    /// chain of anonymous `C`s blocks.
+    a_chain_of_key_holders_blocks_beside_one_named: BASE + r#"
+    :C owl:hasKey ( :q ) .
+    :C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :C ] ,
+                       [ a owl:Restriction ; owl:onProperty :q ; owl:hasValue :z ] .
+    :a a :C , :A . :b a [ owl:complementOf :A ] .
+    "# => consistent
+}
+
+case! {
+    /// b02. HermiT: inconsistent. Two named `C`s share `z`.
+    a_chain_of_key_holders_merges_two_named: BASE + r#"
+    :C owl:hasKey ( :q ) .
+    :C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :C ] ,
+                       [ a owl:Restriction ; owl:onProperty :q ; owl:hasValue :z ] .
+    :a a :C ; owl:differentFrom :b . :b a :C .
+    "# => inconsistent
+}
+
+case! {
+    /// b03. HermiT: consistent, `D` satisfiable, `D ⊑ C`.
+    a_chain_of_key_holders_leaves_a_class_satisfiable: BASE + r#"
+    :C owl:hasKey ( :q ) .
+    :C rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :C ] ,
+                       [ a owl:Restriction ; owl:onProperty :q ; owl:hasValue :z ] .
+    :D a owl:Class ; rdfs:subClassOf :C , [ owl:complementOf :A ] .
+    :a a :C , :A .
+    "# => consistent
+}
+
+// ── 4. Classification through nominals ────────────────────────────────
+
+/// n01. HermiT: consistent, `D` unsatisfiable: `a = b`, so `{a} ⊓ ¬{b}` is
+/// empty.
+#[test]
+fn a_key_empties_a_class_through_nominals() {
+    classes(
+        &format!(
+            "{BASE}{}",
+            r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C ; :p :z . :b a :C ; :p :z .
+    :D a owl:Class ; owl:equivalentClass [ owl:intersectionOf ( [ owl:oneOf ( :a ) ] [ owl:complementOf [ owl:oneOf ( :b ) ] ] ) ] .
+    "#
+        ),
+        &["D"],
+    );
+}
+
+/// Named-class subsumptions between different classes, `owl:Thing` dropped.
+fn pairs(v: &serde_json::Value) -> BTreeSet<(String, String)> {
+    let mut out = BTreeSet::new();
+    for row in v["classification"].as_array().unwrap() {
+        let c = local(row["class"].as_str().unwrap());
+        for s in row["superclasses"].as_array().unwrap() {
+            let s = local(s.as_str().unwrap());
+            if !s.ends_with("#Thing") && s != c {
+                out.insert((c.clone(), s));
+            }
+        }
+    }
+    out
+}
+
+/// n02. HermiT: consistent, exactly `D ⊑ A`, `D ⊑ B`, `D ⊑ C`. `D` is
+/// `{b}`, and `b = a`, so `D ⊑ A` needs the key.
+#[test]
+fn a_key_makes_a_subsumption_through_nominals() {
+    let v = owl_dl(&format!(
+        "{BASE}{}",
+        r#"
+    :C owl:hasKey ( :p ) .
+    :a a :C , :A ; :p :z . :b a :C , :B ; :p :z .
+    :D a owl:Class ; owl:equivalentClass [ owl:oneOf ( :b ) ] .
+    "#
+    ));
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
+    let expected: BTreeSet<(String, String)> =
+        [("D", "A"), ("D", "B"), ("D", "C")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    assert_eq!(pairs(&v), expected, "{v}");
+}
+
+// ── 6. Edge cases the rule decides ────────────────────────────────────
+
+case! {
+    /// e02. HermiT: consistent. No pair is in the bottom property.
+    a_key_on_the_bottom_property_never_fires: BASE + r#"
+    :C owl:hasKey ( owl:bottomObjectProperty ) .
+    :a a :C ; owl:differentFrom :b . :b a :C .
+    "# => consistent
+}
+
+case! {
+    /// e07. HermiT: inconsistent. `z p a` is `a p z` for a symmetric `p`.
+    a_key_on_a_symmetric_property: BASE + r#"
+    :p a owl:SymmetricProperty . :C owl:hasKey ( :p ) .
+    :z :p :a , :b . :a a :C ; owl:differentFrom :b . :b a :C .
+    "# => inconsistent
+}
+
+case! {
+    /// e10. HermiT: consistent.
+    a_key_on_owl_nothing_never_fires: BASE + r#"
+    owl:Nothing owl:hasKey ( :p ) .
+    :a :p :z ; owl:differentFrom :b . :b :p :z .
+    "# => consistent
+}
+
+case! {
+    /// e11. HermiT: consistent.
+    a_key_on_the_bottom_data_property_never_fires: BASE + r#"
+    :C owl:hasKey ( owl:bottomDataProperty ) .
+    :a a :C ; owl:differentFrom :b . :b a :C .
+    "# => consistent
+}
+
+// ── 7. Scale and the work bound ───────────────────────────────────────
+
+/// `n` individuals in `C`, individual `i` with the value `value(i)` on the
+/// key property, then `extra`.
+fn many(n: usize, value: impl Fn(usize) -> String, extra: &str) -> String {
+    let mut s = String::from(":p a owl:ObjectProperty . :C a owl:Class .\n:C owl:hasKey ( :p ) .\n");
+    for i in 0..n {
+        s.push_str(&format!(":i{i} a :C ; :p :{} .\n", value(i)));
+    }
+    s.push_str(extra);
+    s
+}
+
+/// x01. HermiT: consistent. 2,000 distinct keys cost 2,000 tuples, not
+/// two million pairs.
+#[test]
+fn two_thousand_distinct_keys() {
+    classes(&many(2000, |i| format!("v{i}"), ""), &[]);
+}
+
+/// x02. HermiT: consistent, `i0 = i199` entailed (x03).
+#[test]
+fn two_hundred_share_one_value() {
+    classes(&many(200, |_| "z".to_string(), ""), &[]);
+}
+
+/// x03. HermiT: inconsistent.
+#[test]
+fn two_hundred_share_one_value_and_two_differ() {
+    inconsistent(&many(200, |_| "z".to_string(), ":i17 owl:differentFrom :i180 .\n"));
+}
+
+/// x04. HermiT: inconsistent.
+#[test]
+fn four_share_one_value_and_all_differ() {
+    inconsistent(&many(4, |_| "z".to_string(), "[] a owl:AllDifferent ; owl:distinctMembers ( :i0 :i1 :i2 :i3 ) .\n"));
+}
+
+/// `owl_dl`, with the key rule bounded at `work` units per application.
+fn owl_dl_with_key_work(body: &str, work: usize) -> serde_json::Value {
+    let before = {
+        let _guard: MutexGuard<'static, ()> = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let before = open_ontologies::runtime::tableaux_key_work();
+        open_ontologies::runtime::set_tableaux_key_work(work);
+        before
+    };
+    let v = owl_dl(body);
+    let _guard: MutexGuard<'static, ()> = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    open_ontologies::runtime::set_tableaux_key_work(before.map_or(0, |n| n as usize));
+    v
+}
+
+/// An application past its work bound stops its branch, as the depth cap
+/// does, and the answer is withheld: on x02, which HermiT finds
+/// consistent, and on x03, which it finds inconsistent.
+#[test]
+fn a_key_past_its_work_bound_withholds_the_answer() {
+    for extra in ["", ":i17 owl:differentFrom :i180 .\n"] {
+        let v = owl_dl_with_key_work(&many(200, |_| "z".to_string(), extra), 10);
+        assert_eq!(v["search_finished"], false, "{v}");
+        assert!(v["consistent"].is_null(), "{v}");
+    }
+}
