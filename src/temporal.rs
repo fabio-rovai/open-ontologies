@@ -476,9 +476,11 @@ impl ScopeManifest {
             out["graph_count"] = serde_json::json!(graphs.len());
         } else {
             out["note"] = serde_json::json!(
-                "every graph in the store, the default graph included. On a store that keeps \
-                 several versions of an entity in several named graphs this union is a state \
-                 that held at no instant."
+                "every graph in the store, the default graph included, except the document \
+                 sources graph https://open-ontologies.org/graph/sources, which records where \
+                 each fact read from a document came from and is read only by name. On a store \
+                 that keeps several versions of an entity in several named graphs this union is \
+                 a state that held at no instant."
             );
         }
         if let Some(v) = &self.valid_at {

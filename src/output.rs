@@ -103,6 +103,7 @@ pub fn renderer_for(command: &str) -> Option<Renderer> {
         "sql-ingest" => render_sql_ingest,
         "import-schema" => render_import_schema,
         "extend" => render_extend,
+        "read" | "conflicts" => crate::documents::report::human,
         // Verdicts
         "shacl" => render_shacl,
         "vocab-check" => render_vocab_check,

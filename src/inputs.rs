@@ -1257,6 +1257,41 @@ pub struct OntoExtractValidateInput {
     pub extraction_json: String,
 }
 
+/// Input for `onto_documents_read`.
+#[derive(Deserialize, JsonSchema)]
+pub struct OntoDocumentsReadInput {
+    /// Files or folders to read. A folder is read recursively, in sorted order.
+    /// Formats: .txt, .md, .html, .docx and .pdf; other files are listed as
+    /// skipped.
+    pub paths: Vec<String>,
+    /// The `cursor` an earlier call returned, to get the chunks after it.
+    /// Pass the same paths.
+    #[serde(default)]
+    pub cursor: Option<String>,
+}
+
+/// One chunk's facts for `onto_documents_add`.
+#[derive(Deserialize, JsonSchema)]
+pub struct OntoDocumentsChunkFacts {
+    /// The chunk id `onto_documents_read` handed out.
+    pub chunk_id: String,
+    /// The facts read from the chunk, each in the form `fact_schema` gives:
+    /// subject, subject_type, predicate, object, object_kind, object_type for
+    /// an entity, single_valued, and the quote copied exactly from the chunk.
+    pub facts: serde_json::Value,
+}
+
+/// Input for `onto_documents_add`.
+#[derive(Deserialize, JsonSchema)]
+pub struct OntoDocumentsAddInput {
+    /// The chunks, each with its id and the facts read from it.
+    pub chunks: Vec<OntoDocumentsChunkFacts>,
+    /// Base IRI that entities are named under. Default
+    /// `http://example.org/data/`, the one `onto_ingest` uses.
+    #[serde(default)]
+    pub base: Option<String>,
+}
+
 /// Input for `onto_cq_run` (#29, competency-question runner).
 #[derive(Deserialize, JsonSchema)]
 pub struct OntoCqRunInput {

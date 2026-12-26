@@ -155,6 +155,28 @@ impl ReadScope {
 /// not — so the two partly-disagreeing policies are now one function.
 const LEGACY_LEDGER_GRAPH: &str = "https://open-ontologies.org/provenance#ledger";
 
+/// The named graph that records where each fact read from a document came
+/// from: the quote, the document, the page and the span (see
+/// [`crate::documents`]). The facts themselves are plain triples in the
+/// default graph.
+///
+/// It is bookkeeping about the facts and not part of the graph they make, so
+/// every reader that takes the whole store leaves it out: the reasoner, the
+/// OWL 2 DL check, SHACL and the union a tool's own queries read. Left in, a
+/// reified `rdf:subject` puts reserved vocabulary in an assertion, the OWL 2 DL
+/// check then puts the store outside OWL 2 DL and withholds `consistent: true`,
+/// and SHACL reads a source node as data. A query names it with `GRAPH` to read
+/// it, and a dataset save keeps it.
+pub const SOURCES_GRAPH: &str = "https://open-ontologies.org/graph/sources";
+
+fn is_sources_graph(graph_name: &GraphName) -> bool {
+    matches!(graph_name, GraphName::NamedNode(n) if n.as_str() == SOURCES_GRAPH)
+}
+
+fn is_sources_named_node(name: &NamedOrBlankNode) -> bool {
+    matches!(name, NamedOrBlankNode::NamedNode(n) if n.as_str() == SOURCES_GRAPH)
+}
+
 fn is_ledger_iri(iri: &str) -> bool {
     iri == tms::LEDGER_GRAPH || iri == LEGACY_LEDGER_GRAPH
 }
@@ -442,7 +464,7 @@ impl GraphStore {
         let mut names = vec![GraphName::DefaultGraph];
         for name in self.store.named_graphs() {
             let name = name?;
-            if !is_ledger_named_node(&name) {
+            if !is_ledger_named_node(&name) && !is_sources_named_node(&name) {
                 names.push(name.into());
             }
         }
@@ -554,7 +576,8 @@ impl GraphStore {
         let mut transaction = target.start_transaction()?;
         for quad in self.store.iter() {
             let quad = quad?;
-            if scope.admits(&quad.graph_name) && !is_ledger_graph(&quad.graph_name) {
+            let sources = scope.is_all_graphs() && is_sources_graph(&quad.graph_name);
+            if scope.admits(&quad.graph_name) && !is_ledger_graph(&quad.graph_name) && !sources {
                 transaction.insert(&quad);
             }
         }
@@ -1286,6 +1309,24 @@ impl GraphStore {
         Self::serialize_quads(self.store.iter(), format)
     }
 
+    /// [`Self::serialize`] over the default graph and the named graphs in
+    /// `named` alone. With `named` empty and a triple format it is the default
+    /// graph as written; with a dataset format the named graphs keep their
+    /// names.
+    pub fn serialize_selected(&self, named: &[&str], format: &str) -> anyhow::Result<String> {
+        Self::serialize_quads(
+            self.store.iter().filter(|q| match q {
+                Ok(q) => match &q.graph_name {
+                    GraphName::DefaultGraph => true,
+                    GraphName::NamedNode(n) => named.contains(&n.as_str()),
+                    GraphName::BlankNode(_) => false,
+                },
+                Err(_) => true,
+            }),
+            format,
+        )
+    }
+
     /// [`Self::serialize`] over the quads given, which are every quad of one
     /// state of the store: the live store's, or a [`PinnedState`]'s.
     fn serialize_quads(
@@ -1322,7 +1363,10 @@ impl GraphStore {
             if carries_graph_name {
                 serializer.serialize_quad(quad.as_ref())?;
             } else {
-                if quad.graph_name == inferred_graph {
+                // The document sources graph is left out for the same reason:
+                // flattened, its records of where each fact was read would
+                // become statements about the world, `rdf:subject` and all.
+                if quad.graph_name == inferred_graph || is_sources_graph(&quad.graph_name) {
                     continue;
                 }
                 serializer.serialize_triple(quad.as_ref())?;
@@ -1639,7 +1683,9 @@ impl GraphStore {
 
     /// Extract all triples as (subject, predicate, object) string tuples.
     ///
-    /// Reads EVERY graph and drops the graph name. That is the right answer for
+    /// Reads EVERY graph but [`SOURCES_GRAPH`], which records where document
+    /// facts came from and is no part of the graph, and drops the graph name.
+    /// That is the right answer for
     /// a single-version store and the wrong one for a store that keeps several
     /// versions of the same entity in several named graphs, where the union is
     /// a state that held at no instant.
@@ -1659,7 +1705,7 @@ impl GraphStore {
         let mut triples = Vec::new();
         for quad in store.iter() {
             let quad = quad?;
-            if tms::is_internal(&quad) { continue; }
+            if tms::is_internal(&quad) || is_sources_graph(&quad.graph_name) { continue; }
             let s = quad.subject.to_string();
             let p = quad.predicate.to_string();
             let o = quad.object.to_string();
@@ -2128,7 +2174,10 @@ impl GraphStore {
     /// so the name of its graph. One function for both readers below, so the
     /// index lookup cannot come to disagree with the scan about what is read.
     fn read_outside(quad: &Quad, ledger: Option<&Ledger>, excluded: &[&str]) -> Option<String> {
-        if tms::is_internal(quad) || ledger.is_some_and(|l| l.derived_only(quad)) {
+        if tms::is_internal(quad)
+            || is_sources_graph(&quad.graph_name)
+            || ledger.is_some_and(|l| l.derived_only(quad))
+        {
             return None;
         }
         let name = match &quad.graph_name {

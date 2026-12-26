@@ -47,3 +47,7 @@ isabelle/fixtures-differential/probe_crlf_*.tsv -text
 # A CRLF checkout changes those bytes and the digest with them, so the test
 # reported a correct WebP as stale on Windows. The scene is LF everywhere.
 docs/assets/*.scene.json text eol=lf
+
+# The document fixtures are read as bytes and hashed, and the PDF's
+# cross-reference table records byte offsets that a CRLF checkout would move.
+tests/fixtures/documents/** -text

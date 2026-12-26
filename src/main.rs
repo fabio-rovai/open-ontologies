@@ -533,6 +533,65 @@ enum Commands {
         #[arg(long)]
         base_iri: Option<String>,
     },
+    /// Read documents into the store, keeping each fact with the sentence it
+    /// came from
+    ///
+    /// Reads .txt, .md, .html, .docx and .pdf files, and folders of them,
+    /// recursively and in sorted order; other files are listed as skipped. Each
+    /// chunk goes to an OpenAI-compatible endpoint, and a fact is kept only if
+    /// its quote is in the document and its value is in the quote. Contradictions
+    /// between documents are listed with both sources. A document read before
+    /// and unchanged is skipped; a changed one replaces its old facts.
+    ///
+    /// `read` and `conflicts` always use the persistent store in the data
+    /// directory (`--data-dir`, default ~/.open-ontologies), whatever the
+    /// storage mode, so `conflicts` reports on what an earlier `read` stored.
+    ///
+    /// Output is text on a terminal and JSON when piped or with --json; the JSON
+    /// always has a `summary`.
+    Read {
+        /// Files or folders to read.
+        #[arg(required = true)]
+        paths: Vec<String>,
+        /// OpenAI-compatible endpoint, ending in /v1. Default: ONTO_LLM_BASE_URL;
+        /// with that unset and OPENAI_API_KEY set, https://api.openai.com/v1.
+        #[arg(long)]
+        base_url: Option<String>,
+        /// Model the endpoint serves. Default: ONTO_LLM_MODEL. There is no
+        /// built-in default.
+        #[arg(long)]
+        model: Option<String>,
+        /// Name of the environment variable that holds the API key. Default:
+        /// ONTO_LLM_API_KEY.
+        #[arg(long)]
+        api_key_env: Option<String>,
+        /// Chunks sent to the endpoint at a time.
+        #[arg(long, default_value_t = 4)]
+        jobs: usize,
+        /// Seconds to wait for each reply.
+        #[arg(long, default_value_t = 300)]
+        timeout: u64,
+        /// The most tokens one reply may use.
+        #[arg(long, default_value_t = 16384)]
+        max_tokens: u32,
+        /// Base IRI entities are named under (the one `ingest` uses by default).
+        #[arg(long, default_value = open_ontologies::documents::DEFAULT_BASE)]
+        base: String,
+        /// Load this ontology first (any format `load` reads), so that the
+        /// extractor is asked for its terms and a fact using any other is
+        /// dropped.
+        #[arg(long)]
+        ontology: Option<String>,
+        /// Also write the graph to this file: Turtle with the facts alone for
+        /// .ttl, TriG with the sources graph for .trig.
+        #[arg(long)]
+        out: Option<String>,
+    },
+    /// Print the contradictions among the documents read, from the store
+    ///
+    /// Uses the persistent store in the data directory (`--data-dir`, default
+    /// ~/.open-ontologies), whatever the storage mode: the one `read` writes.
+    Conflicts,
     /// Validate against SHACL shapes
     ///
     /// Exit code: 0 conforms, 1 does not conform or failed, 2 not determined
@@ -1691,6 +1750,16 @@ enum DaemonAction {
 }
 
 fn setup(data_dir: &str) -> anyhow::Result<(StateDb, Arc<GraphStore>)> {
+    setup_with(data_dir, None)
+}
+
+/// [`setup`] with the storage mode given, as `serve --storage-mode` gives it.
+/// `read` and `conflicts` pass `persistent`, so that one reads into the store
+/// the other reports on without any setting.
+fn setup_with(
+    data_dir: &str,
+    storage_mode: Option<&str>,
+) -> anyhow::Result<(StateDb, Arc<GraphStore>)> {
     let data_dir = expand_tilde(data_dir);
     let data_path = std::path::Path::new(&data_dir);
     std::fs::create_dir_all(data_path)?;
@@ -1714,8 +1783,60 @@ fn setup(data_dir: &str) -> anyhow::Result<(StateDb, Arc<GraphStore>)> {
     let cfg_path = data_path.join("config.toml");
     let cfg = open_ontologies::config::Config::load(&cfg_path).unwrap_or_default();
     open_ontologies::runtime::init_from_config(&cfg);
-    let graph = build_main_graph(&cfg.storage, data_path, None)?;
+    let graph = build_main_graph(&cfg.storage, data_path, storage_mode)?;
     Ok((db, graph))
+}
+
+/// Whether `read` and `conflicts` print text: --json and --pretty ask for
+/// JSON and --human for text; otherwise text on a terminal and JSON when the
+/// output is piped. Every other command keeps the global default.
+fn documents_print_text(json: bool, pretty: bool, human: bool) -> bool {
+    use std::io::IsTerminal;
+    if json || pretty {
+        false
+    } else {
+        human || std::io::stdout().is_terminal()
+    }
+}
+
+fn print_documents(value: &serde_json::Value, text: bool, pretty: bool) {
+    if text {
+        print!(
+            "{}",
+            open_ontologies::output::render_human_for(command_name(), value)
+        );
+    } else if pretty {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(value).unwrap_or_default()
+        );
+    } else {
+        println!("{value}");
+    }
+}
+
+/// A `read` or `conflicts` failure: the message on stderr as text, or on
+/// stdout as JSON with its first line as the summary; then exit 1.
+fn documents_fail(message: &str, text: bool, pretty: bool) -> ! {
+    if text {
+        eprintln!("{message}");
+    } else {
+        let summary = message.lines().next().unwrap_or(message);
+        print_documents(
+            &serde_json::json!({"error": message, "summary": summary}),
+            false,
+            pretty,
+        );
+    }
+    std::process::exit(1)
+}
+
+/// Where `read` and `conflicts` keep the store.
+fn documents_store_path(data_dir: &str) -> String {
+    std::path::Path::new(&expand_tilde(data_dir))
+        .join("triplestore")
+        .display()
+        .to_string()
 }
 
 /// False only when --human is passed without --json or --pretty; checked by
@@ -3635,6 +3756,119 @@ async fn async_main() -> anyhow::Result<()> {
                     cli.pretty,
                 );
             }
+        }
+        Commands::Read {
+            paths,
+            base_url,
+            model,
+            api_key_env,
+            jobs,
+            timeout,
+            max_tokens,
+            base,
+            ontology,
+            out,
+        } => {
+            use open_ontologies::documents::{client, run};
+            use std::io::IsTerminal;
+            let text = documents_print_text(cli.json, cli.pretty, cli.human);
+            let settings = client::resolve_settings(
+                base_url.as_deref(),
+                model.as_deref(),
+                api_key_env.as_deref(),
+                |k| std::env::var(k).ok(),
+            )
+            .unwrap_or_else(|message| documents_fail(&message, text, cli.pretty));
+            let out_path = out
+                .as_deref()
+                .map(|o| std::path::PathBuf::from(expand_tilde(o)));
+            if let Some(p) = &out_path
+                && let Err(message) = run::out_format(p)
+            {
+                documents_fail(&message, text, cli.pretty);
+            }
+            let (_db, graph) = setup_with(&cli.data_dir, Some("persistent")).unwrap_or_else(|e| {
+                documents_fail(
+                    &format!("the store in {} could not be opened: {e}", cli.data_dir),
+                    text,
+                    cli.pretty,
+                )
+            });
+            if let Some(o) = &ontology
+                && let Err(e) = graph.load_file(&expand_tilde(o))
+            {
+                documents_fail(
+                    &format!("the ontology {o} could not be loaded: {e}"),
+                    text,
+                    cli.pretty,
+                );
+            }
+            let inputs: Vec<std::path::PathBuf> = paths
+                .iter()
+                .map(|p| std::path::PathBuf::from(expand_tilde(p)))
+                .collect();
+            let options = run::ReadOptions {
+                settings,
+                base,
+                jobs,
+                timeout: std::time::Duration::from_secs(timeout),
+                max_tokens,
+                progress: std::io::stderr().is_terminal(),
+            };
+            let mut report = run::read(&graph, &inputs, &options)
+                .await
+                .unwrap_or_else(|e| {
+                    documents_fail(&format!("reading stopped: {e}"), text, cli.pretty)
+                });
+            if let Some(p) = &out_path {
+                if let Err(e) = run::write_out(&graph, p) {
+                    documents_fail(
+                        &format!("the graph could not be written to {}: {e}", p.display()),
+                        text,
+                        cli.pretty,
+                    );
+                }
+                report["out"] = serde_json::json!(p.display().to_string());
+            }
+            if let Some(o) = &ontology {
+                report["ontology"] = serde_json::json!(o);
+            }
+            report["store"] = serde_json::json!(documents_store_path(&cli.data_dir));
+            print_documents(&report, text, cli.pretty);
+        }
+        Commands::Conflicts => {
+            let text = documents_print_text(cli.json, cli.pretty, cli.human);
+            let (_db, graph) = setup_with(&cli.data_dir, Some("persistent")).unwrap_or_else(|e| {
+                documents_fail(
+                    &format!("the store in {} could not be opened: {e}", cli.data_dir),
+                    text,
+                    cli.pretty,
+                )
+            });
+            use open_ontologies::documents::{report, store};
+            let read = store::documents(&graph)
+                .unwrap_or_else(|e| documents_fail(&e.to_string(), text, cli.pretty));
+            let conflicts = store::conflicts(&graph)
+                .unwrap_or_else(|e| documents_fail(&e.to_string(), text, cli.pretty));
+            let summary = if read.is_empty() {
+                format!(
+                    "No documents have been read into the store in {} yet; open-ontologies read reads them.",
+                    cli.data_dir
+                )
+            } else {
+                format!(
+                    "{} in the store. {}",
+                    report::plural(read.len(), "document read", "documents read"),
+                    report::conflicts_sentence(&conflicts)
+                )
+            };
+            let value = serde_json::json!({
+                "summary": summary,
+                "documents": read.len(),
+                "conflicts": conflicts,
+                "store": documents_store_path(&cli.data_dir),
+            });
+            print_documents(&value, text, cli.pretty);
         }
         Commands::Ingest {
             path,
