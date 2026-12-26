@@ -6,6 +6,15 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **The `owl-dl` tableau applies keys.** The owl-dl tableau now applies
+  owl:hasKey to named individuals, for a key on a named class, its complement
+  or owl:Thing. It applies them over simple object properties and data
+  properties. On four sets of 2,000 random ontologies with keys, the owl-dl
+  tableau agreed with HermiT on 1,937, 1,943, 1,954 and 1,955, up from 1,521,
+  1,541, 1,339 and 1,315. It gave no wrong answer. Every key test in the W3C
+  OWL 2 suite now agrees with HermiT. A key on a class expression, a
+  non-simple property or owl:topObjectProperty is still listed as not
+  modelled, because HermiT is incomplete on all three.
 - **The `owl-dl` tableau reads patterns and language ranges.** The owl-dl
   tableau now reads xsd:pattern and rdf:langRange facets with automata over
   character sets. On two sets of 2,000 random ontologies with patterns and
