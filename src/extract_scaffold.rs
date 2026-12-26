@@ -55,6 +55,7 @@ pub fn build_scaffold(graph: &Arc<GraphStore>, class_iri: &str) -> anyhow::Resul
         }}"#,
         class_iri
     );
+    let required = required_properties(graph, class_iri);
     let mut props: Vec<PropertySpec> = Vec::new();
     if let Ok(js) = graph.sparql_select_union(&q)
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(&js)
@@ -70,14 +71,33 @@ pub fn build_scaffold(graph: &Arc<GraphStore>, class_iri: &str) -> anyhow::Resul
                 let lbl = row["lbl"]
                     .as_str()
                     .map(|s| crate::language::parse_literal(s).text);
+                let required = required.contains_key(&p);
                 props.push(PropertySpec {
                     property_iri: p,
                     property_label: lbl,
                     range,
-                    required: false,
+                    required,
                 });
             }
         }
+    }
+    // A property the class requires belongs in its schema even when no
+    // `rdfs:domain` names the class: a restriction or a shape is how most
+    // ontologies say "every X has a Y", and leaving the property out would hide
+    // exactly the field the validator must insist on.
+    for (p, hint) in &required {
+        if props.iter().any(|spec| &spec.property_iri == p) {
+            continue;
+        }
+        let range = single_str(graph, p, "http://www.w3.org/2000/01/rdf-schema#range")
+            .or_else(|| hint.clone())
+            .unwrap_or_else(|| "literal".to_string());
+        props.push(PropertySpec {
+            property_iri: p.clone(),
+            property_label: single_str(graph, p, "http://www.w3.org/2000/01/rdf-schema#label"),
+            range,
+            required: true,
+        });
     }
 
     let mut prompt = format!(
@@ -106,6 +126,71 @@ pub fn build_scaffold(graph: &Arc<GraphStore>, class_iri: &str) -> anyhow::Resul
         property_schema: props,
         prompt_template: prompt,
     })
+}
+
+/// The properties every instance of `class_iri` must have, each with the range
+/// the requiring axiom names when it names one (#584).
+///
+/// A property is required when a SHACL shape that targets the class, or one of
+/// its superclasses, gives it `sh:minCount` 1 or more, or when the class is a
+/// subclass, directly or through its superclasses, of an OWL restriction on
+/// the property that needs a value: `owl:minCardinality`, `owl:cardinality`,
+/// their qualified forms with 1 or more, or `owl:someValuesFrom`. A shape
+/// targets the class through `sh:targetClass`, or implicitly when the class is
+/// itself the shape. `sh:minCount 0`, `owl:maxCardinality` and
+/// `owl:allValuesFrom` require nothing.
+fn required_properties(
+    graph: &Arc<GraphStore>,
+    class_iri: &str,
+) -> std::collections::BTreeMap<String, Option<String>> {
+    let q = format!(
+        r#"PREFIX sh: <http://www.w3.org/ns/shacl#>
+        PREFIX owl: <http://www.w3.org/2002/07/owl#>
+        PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+        PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+        SELECT DISTINCT ?p ?hint WHERE {{
+            {{
+                <{c}> rdfs:subClassOf* ?target .
+                {{ ?shape sh:targetClass ?target }} UNION {{ ?target a sh:NodeShape . BIND(?target AS ?shape) }}
+                ?shape sh:property ?ps .
+                ?ps sh:path ?p ; sh:minCount ?n .
+                FILTER(isIRI(?p) && xsd:integer(STR(?n)) >= 1)
+                OPTIONAL {{ ?ps sh:datatype|sh:class ?hint }}
+            }} UNION {{
+                <{c}> rdfs:subClassOf+ ?r .
+                ?r owl:onProperty ?p .
+                ?r owl:minCardinality|owl:cardinality|owl:minQualifiedCardinality|owl:qualifiedCardinality ?n .
+                FILTER(isIRI(?p) && xsd:integer(STR(?n)) >= 1)
+                OPTIONAL {{ ?r owl:onClass|owl:onDataRange ?hint }}
+            }} UNION {{
+                <{c}> rdfs:subClassOf+ ?r .
+                ?r owl:onProperty ?p ; owl:someValuesFrom ?hint .
+                FILTER(isIRI(?p))
+            }}
+        }}"#,
+        c = class_iri
+    );
+    let mut out = std::collections::BTreeMap::new();
+    if let Ok(js) = graph.sparql_select_union(&q)
+        && let Ok(v) = serde_json::from_str::<serde_json::Value>(&js)
+        && let Some(rows) = v["results"].as_array()
+    {
+        for row in rows {
+            let Some(p) = row["p"].as_str() else { continue };
+            let p = p.trim_matches(|c| c == '<' || c == '>').to_string();
+            // Only a named range is a hint; a blank-node class expression is not
+            // something the validator can check a value against.
+            let hint = row["hint"]
+                .as_str()
+                .filter(|h| h.starts_with('<'))
+                .map(|h| h.trim_matches(|c| c == '<' || c == '>').to_string());
+            let entry = out.entry(p).or_insert(None);
+            if entry.is_none() {
+                *entry = hint;
+            }
+        }
+    }
+    out
 }
 
 /// Validate an LLM-supplied JSON extraction against the scaffold. Returns

@@ -1821,7 +1821,7 @@ impl OpenOntologiesServer {
         }
     }
 
-    #[tool(name = "onto_extract_scaffold", description = "Build a schema-guided structured-extraction scaffold for a class (#28, OntoGPT SPIRES MCP-native). Returns the class metadata (label, comment), the property schema derived from rdfs:domain triples that target the class, and a ready-to-use prompt template the orchestrator can hand to its LLM. The server doesn't run the LLM; it scaffolds the prompt and validates the LLM's output via `onto_extract_validate`.")]
+    #[tool(name = "onto_extract_scaffold", description = "Build a schema-guided structured-extraction scaffold for a class (#28, OntoGPT SPIRES MCP-native). Returns the class metadata (label, comment), the property schema derived from rdfs:domain triples that target the class, with `required: true` on each property the class requires through `sh:minCount` 1 or more on a shape that targets it or an owl:minCardinality, owl:cardinality or owl:someValuesFrom restriction it is a subclass of (such a property joins the schema even with no rdfs:domain), and a ready-to-use prompt template the orchestrator can hand to its LLM. The server doesn't run the LLM; it scaffolds the prompt and validates the LLM's output via `onto_extract_validate`.")]
     async fn onto_extract_scaffold(&self, Parameters(input): Parameters<OntoExtractScaffoldInput>) -> String {
         match crate::extract_scaffold::build_scaffold(&self.graph, &input.class_iri) {
             Ok(s) => serde_json::to_string(&s)
