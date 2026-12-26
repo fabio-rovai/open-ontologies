@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 //! The three MCP tools. The agent calling the server is the extractor:
-//! `onto_documents_read` hands it the chunks with the instructions and the
-//! schema, `onto_documents_add` runs the gates on the facts it returns, and
-//! `onto_documents_report` says what the store holds.
+//! `onto_documents_read` hands it the chunks with the instructions, the
+//! schema and the terms already in use, `onto_documents_add` runs the gates
+//! on the facts it returns, and `onto_documents_report` says what the store
+//! holds, the predicates in use among it. There is no settling request here:
+//! the terms in use and the rule on predicates in the instructions do its
+//! work, and a name that differs from one in use only by a legal form goes
+//! under that one's IRI, as on the command line.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,13 +16,15 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::chunk::chunk_id;
+use super::normalise::normalise;
 use super::readers::list_documents;
 use super::report::{dropped_sentence, plural};
 use super::resolve::{ChunkCache, Extracted};
 use super::session::{self, Status};
+use super::settle::{Gated, Resolver, Terms};
 use super::store;
 use super::vocab::Vocabulary;
-use super::{DEFAULT_BASE, extract, names};
+use super::{DEFAULT_BASE, extract, gates, names};
 use crate::graph::GraphStore;
 
 /// The most chunk text one `onto_documents_read` response carries. At least
@@ -180,8 +186,16 @@ pub fn read(
         out["next_step"] = json!(
             "Extract the facts from each chunk as instructions says, then call onto_documents_add with {\"chunks\": [{\"chunk_id\": \"...\", \"facts\": [...]}]}. Copy each quote from the chunk text exactly: a quote the document does not contain is dropped."
         );
-        out["instructions"] = json!(extract::instructions(graph, &vocab));
+        out["instructions"] = json!(format!(
+            "{}{}",
+            extract::instructions(graph, &vocab),
+            extract::TERMS_IN_USE
+        ));
         out["fact_schema"] = extract::fact_schema();
+        out["terms_in_use"] = match Terms::from_store(graph) {
+            Ok(t) => t.to_json(),
+            Err(e) => return err(format!("the store could not be read: {e}")),
+        };
     }
     out
 }
@@ -226,6 +240,7 @@ pub fn add(
     let mut rejected = Vec::new();
     let mut refused = Vec::new();
     let mut added = 0usize;
+    let mut ready = Vec::new();
     for c in chunks {
         let facts = match facts_of(c.facts) {
             Ok(f) => f,
@@ -234,20 +249,44 @@ pub fn add(
                 continue;
             }
         };
-        let (record, extracted, index) = match session::resolve_chunk(graph, cache, c.chunk_id) {
-            Ok(found) => found,
-            Err(e) => {
-                refused.push(json!({"chunk_id": c.chunk_id, "reason": e.to_string()}));
-                continue;
+        match session::resolve_chunk(graph, cache, c.chunk_id) {
+            Ok((record, extracted, index)) => {
+                ready.push((c.chunk_id, record, extracted, index, facts))
             }
-        };
-        match store::add_chunk(graph, &vocab, base, &record, &extracted.chunks[index], &facts) {
+            Err(e) => refused.push(json!({"chunk_id": c.chunk_id, "reason": e.to_string()})),
+        }
+    }
+    // Names are resolved across every chunk of the call and the store, so a
+    // name and the same name with a legal form go under one IRI.
+    let mut terms = match Terms::from_store(graph) {
+        Ok(t) => t,
+        Err(e) => return err(format!("the store could not be read: {e}")),
+    };
+    for (_, _, extracted, index, facts) in &ready {
+        let normalised = normalise(&extracted.chunks[*index].text);
+        for raw in facts {
+            if let Ok(acc) = gates::check(raw, &normalised, &vocab, base) {
+                terms.add(&acc);
+            }
+        }
+    }
+    let resolver = Resolver::build(base, &terms, &Gated::default());
+    for (chunk_id, record, extracted, index, facts) in ready {
+        match store::add_chunk_settled(
+            graph,
+            &vocab,
+            base,
+            &record,
+            &extracted.chunks[index],
+            &facts,
+            &resolver,
+        ) {
             Ok(outcome) => {
                 added += 1;
                 accepted.extend(outcome.accepted);
                 rejected.extend(outcome.rejected);
             }
-            Err(e) => refused.push(json!({"chunk_id": c.chunk_id, "reason": format!("the store refused the facts: {e}")})),
+            Err(e) => refused.push(json!({"chunk_id": chunk_id, "reason": format!("the store refused the facts: {e}")})),
         }
     }
     let mut summary = vec![format!("Added {}.", plural(added, "chunk", "chunks"))];

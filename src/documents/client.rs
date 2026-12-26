@@ -151,6 +151,15 @@ impl Client {
         }
     }
 
+    /// One reply's `content` to `system` and `user`, as it came.
+    pub async fn ask(&self, system: &str, user: &str) -> Result<String, String> {
+        self.complete(&[
+            json!({"role": "system", "content": system}),
+            json!({"role": "user", "content": user}),
+        ])
+        .await
+    }
+
     async fn post(&self, body: &Value) -> Result<(reqwest::StatusCode, String), String> {
         let mut request = self.http.post(&self.url).json(body);
         if let Some(key) = &self.settings.api_key {

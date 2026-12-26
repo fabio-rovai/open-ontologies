@@ -18,6 +18,11 @@
 //! read". A new one removes the old document's sources, and every
 //! default-graph triple left with no source, before the file is read again; a
 //! triple another document also supports stays.
+//!
+//! A fact settled under another term ([`super::settle`]) keeps the wording its
+//! document used in its source node, links to one `oop:Merge` node for each
+//! merge it rests on, and is marked `oop:inverse` when it is stored turned
+//! round. A merge node no fact links to any more is removed with the last one.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -31,6 +36,7 @@ use super::gates::{self, Accepted, Rejected};
 use super::names::normalise_label;
 use super::normalise::normalise;
 use super::readers::Document;
+use super::settle::{Gated, Merge, Resolver, Terms};
 use super::vocab::{OOP, OWL, Vocabulary, iri_of, rows, text_of};
 use crate::graph::{GraphStore, SOURCES_GRAPH};
 
@@ -38,6 +44,7 @@ const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const PROV: &str = "http://www.w3.org/ns/prov#";
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 const NODE: &str = "https://open-ontologies.org/provenance/";
+const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 
 /// One writer at a time, so that reading the store and writing what it
 /// decided cannot interleave with another call doing the same.
@@ -363,6 +370,12 @@ fn remove_sources(graph: &Arc<GraphStore>, selector: &str) -> anyhow::Result<usi
             "DELETE {{ GRAPH <{SOURCES_GRAPH}> {{ ?n ?p ?o }} }} WHERE {{ GRAPH <{SOURCES_GRAPH}> {{ {selector} . ?n ?p ?o }} }}"
         ),
     )?;
+    update(
+        graph,
+        &format!(
+            "DELETE {{ GRAPH <{SOURCES_GRAPH}> {{ ?m ?p ?o }} }} WHERE {{ GRAPH <{SOURCES_GRAPH}> {{ ?m a <{OOP}Merge> ; ?p ?o . FILTER NOT EXISTS {{ ?x <{OOP}settledBy> ?m }} }} }}"
+        ),
+    )?;
     let candidates: Vec<String> = candidates.into_iter().collect();
     for batch in candidates.chunks(200) {
         let values: String = batch
@@ -399,6 +412,9 @@ pub struct FactView {
     pub page: Option<u32>,
     pub start: usize,
     pub end: usize,
+    /// The merges it rests on, when it was settled under other terms.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub settled: Vec<Merge>,
 }
 
 /// A rejected fact as a report shows it.
@@ -423,6 +439,10 @@ pub struct ChunkOutcome {
 /// `record`, and store what passes with its source and what fails with its
 /// reason. Facts added for the same chunk before are replaced, so adding a
 /// chunk twice does not count its facts twice.
+///
+/// Names are resolved against the store's entities and each other: a name
+/// that differs from one already in use only by a trailing legal form goes
+/// under that one's IRI. Nothing else is settled.
 pub fn add_chunk(
     graph: &Arc<GraphStore>,
     vocab: &Vocabulary,
@@ -432,6 +452,77 @@ pub fn add_chunk(
     facts: &[Value],
 ) -> anyhow::Result<ChunkOutcome> {
     let _w = lock();
+    let mut terms = Terms::from_store(graph)?;
+    let normalised = normalise(&chunk.text);
+    for raw in facts {
+        if let Ok(acc) = gates::check(raw, &normalised, vocab, base) {
+            terms.add(&acc);
+        }
+    }
+    let resolver = Resolver::build(base, &terms, &Gated::default());
+    add_locked(graph, vocab, base, record, chunk, facts, &resolver)
+}
+
+/// [`add_chunk`] with the names and predicates settled as `resolver` says.
+pub fn add_chunk_settled(
+    graph: &Arc<GraphStore>,
+    vocab: &Vocabulary,
+    base: &str,
+    record: &DocumentRecord,
+    chunk: &Chunk,
+    facts: &[Value],
+    resolver: &Resolver,
+) -> anyhow::Result<ChunkOutcome> {
+    let _w = lock();
+    add_locked(graph, vocab, base, record, chunk, facts, resolver)
+}
+
+fn merge_iri(m: &Merge) -> String {
+    format!(
+        "{NODE}merge/{}",
+        short_hash(&[
+            &m.kind,
+            &m.term_iri,
+            &m.canonical_iri,
+            &m.inverse.to_string(),
+            &m.basis,
+            &m.term,
+            &m.canonical
+        ])
+    )
+}
+
+fn push_merge(sources: &mut Vec<Triple>, m: &Merge) -> NamedNode {
+    let n = node(&merge_iri(m));
+    let mut t = |p: NamedNode, o: Term| sources.push(Triple::new(n.clone(), p, o));
+    t(node(&format!("{RDF}type")), Term::NamedNode(oop("Merge")));
+    t(oop("kind"), nt(&m.kind));
+    t(oop("term"), nt(&m.term));
+    t(oop("termIri"), Term::NamedNode(node(&m.term_iri)));
+    t(oop("canonical"), Term::NamedNode(node(&m.canonical_iri)));
+    t(oop("canonicalText"), nt(&m.canonical));
+    t(oop("inverse"), boolean(m.inverse));
+    t(oop("basis"), nt(&m.basis));
+    n
+}
+
+fn boolean(b: bool) -> Term {
+    Term::Literal(Literal::new_typed_literal(
+        b.to_string(),
+        node(&format!("{XSD}boolean")),
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_locked(
+    graph: &Arc<GraphStore>,
+    vocab: &Vocabulary,
+    base: &str,
+    record: &DocumentRecord,
+    chunk: &Chunk,
+    facts: &[Value],
+    resolver: &Resolver,
+) -> anyhow::Result<ChunkOutcome> {
     let id = chunk_id(&record.sha256, chunk.index);
     let selector = format!("?n <{OOP}chunkId> {}", Literal::new_simple_literal(&id));
     remove_sources(graph, &selector)?;
@@ -449,14 +540,20 @@ pub fn add_chunk(
     let mut outcome = ChunkOutcome::default();
     for raw in facts {
         match gates::check(raw, &normalised, vocab, base) {
-            Ok(acc) => {
-                let view = fact_view(&acc, &id, record, chunk);
+            Ok(mut acc) => {
+                let merges = resolver.apply(&mut acc);
+                let mut view = fact_view(&acc, &id, record, chunk);
                 let n = node(&format!(
                     "{NODE}fact/{}",
                     short_hash(&[&record.sha256, &id, &view.triple.join(" "), &acc.fact.quote])
                 ));
                 push_source(&mut sources, &n, &a, &doc, &id, chunk, &acc, &view);
+                for m in &merges {
+                    let merge = push_merge(&mut sources, m);
+                    sources.push(Triple::new(n.clone(), oop("settledBy"), merge));
+                }
                 defaults.extend(acc.asserts.iter().cloned());
+                view.settled = merges;
                 outcome.accepted.push(view);
             }
             Err(Rejected { reason, fact }) => {
@@ -538,13 +635,10 @@ fn push_source(
     t(oop("subjectText"), nt(&f.subject));
     t(oop("predicateText"), nt(&f.predicate));
     t(oop("objectText"), nt(&f.object));
-    t(
-        oop("singleValued"),
-        Term::Literal(Literal::new_typed_literal(
-            f.single_valued.to_string(),
-            node(&format!("{XSD}boolean")),
-        )),
-    );
+    t(oop("singleValued"), boolean(f.single_valued));
+    if acc.inverse {
+        t(oop("inverse"), boolean(true));
+    }
     for asserted in &acc.asserts {
         t(oop("asserts"), nt(&asserted.to_string()));
     }
@@ -582,6 +676,7 @@ fn fact_view(acc: &Accepted, id: &str, record: &DocumentRecord, chunk: &Chunk) -
         page: chunk.page,
         start: chunk.start + acc.quote_span.0,
         end: chunk.start + acc.quote_span.1,
+        settled: Vec::new(),
     }
 }
 
@@ -635,59 +730,225 @@ pub struct Conflict {
     /// `owl:FunctionalProperty`, or the extractor said so.
     pub basis: String,
     pub values: Vec<ConflictValue>,
+    /// The merges the facts compared rest on, when any were settled under
+    /// other terms.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rests_on: Vec<Merge>,
 }
 
 pub const BASIS_ONTOLOGY: &str = "owl:FunctionalProperty in the ontology";
 pub const BASIS_EXTRACTOR: &str = "single_valued from the extractor";
 
-struct Source {
-    subject: String,
-    predicate: String,
-    /// The value a conflict compares: the IRI of an entity, the normalised
-    /// text of a value.
-    key: String,
-    subject_text: String,
-    predicate_text: String,
-    object_text: String,
-    quote: String,
-    document: String,
-    page: Option<u32>,
-    single_valued: bool,
+/// A stored fact as its source node records it, turned the way it is
+/// stored: for a fact stored as an inverse, the texts of its subject and
+/// object are swapped back to match.
+#[derive(Clone, Debug)]
+pub struct StoredFact {
+    pub node: String,
+    pub subject: String,
+    pub predicate: String,
+    pub object: Term,
+    pub subject_text: String,
+    /// The predicate as the document worded it.
+    pub predicate_text: String,
+    pub object_text: String,
+    pub quote: String,
+    pub document: String,
+    pub page: Option<u32>,
+    pub single_valued: bool,
+    pub inverse: bool,
 }
 
-fn sources(graph: &Arc<GraphStore>) -> anyhow::Result<Vec<Source>> {
+/// Every stored fact's source.
+pub fn stored_facts(graph: &Arc<GraphStore>) -> anyhow::Result<Vec<StoredFact>> {
     let q = format!(
-        "SELECT ?s ?p ?o ?quote ?path ?page ?sv ?st ?pt ?ot WHERE {{ GRAPH <{SOURCES_GRAPH}> {{
+        "SELECT ?n ?s ?p ?o ?quote ?path ?page ?sv ?st ?pt ?ot ?inv WHERE {{ GRAPH <{SOURCES_GRAPH}> {{
             ?n a <{OOP}FactSource> ; <{RDF}subject> ?s ; <{RDF}predicate> ?p ; <{RDF}object> ?o ;
                <{OOP}quote> ?quote ; <{PROV}wasDerivedFrom> ?d ; <{OOP}singleValued> ?sv ;
                <{OOP}subjectText> ?st ; <{OOP}predicateText> ?pt ; <{OOP}objectText> ?ot .
             ?d <{OOP}path> ?path .
-            OPTIONAL {{ ?n <{OOP}page> ?page }} }} }}"
+            OPTIONAL {{ ?n <{OOP}page> ?page }} OPTIONAL {{ ?n <{OOP}inverse> ?inv }} }} }}"
     );
     let mut out = Vec::new();
     for r in rows(graph, &q)? {
-        let (Some(subject), Some(predicate)) = (iri_of(r.get("s")), iri_of(r.get("p"))) else {
+        let (Some(n), Some(subject), Some(predicate), Some(object)) = (
+            iri_of(r.get("n")),
+            iri_of(r.get("s")),
+            iri_of(r.get("p")),
+            r.get("o").cloned(),
+        ) else {
             continue;
         };
-        let key = match r.get("o") {
-            Some(Term::NamedNode(n)) => format!("<{}>", n.as_str()),
-            Some(Term::Literal(l)) => format!("\"{}", normalise_label(l.value())),
-            _ => continue,
-        };
-        out.push(Source {
+        let inverse = text_of(r.get("inv")).as_deref() == Some("true");
+        let (st, ot) = (
+            text_of(r.get("st")).unwrap_or_default(),
+            text_of(r.get("ot")).unwrap_or_default(),
+        );
+        let (subject_text, object_text) = if inverse { (ot, st) } else { (st, ot) };
+        out.push(StoredFact {
+            node: n,
             subject,
             predicate,
-            key,
-            subject_text: text_of(r.get("st")).unwrap_or_default(),
+            object,
+            subject_text,
             predicate_text: text_of(r.get("pt")).unwrap_or_default(),
-            object_text: text_of(r.get("ot")).unwrap_or_default(),
+            object_text,
             quote: text_of(r.get("quote")).unwrap_or_default(),
             document: text_of(r.get("path")).unwrap_or_default(),
             page: text_of(r.get("page")).and_then(|p| p.parse().ok()),
             single_valued: text_of(r.get("sv")).as_deref() == Some("true"),
+            inverse,
         });
     }
     Ok(out)
+}
+
+/// The merges each fact source rests on, by the source's IRI.
+pub fn merges_by_source(graph: &Arc<GraphStore>) -> anyhow::Result<BTreeMap<String, Vec<Merge>>> {
+    let q = format!(
+        "SELECT ?n ?kind ?term ?ti ?c ?ct ?inv ?basis WHERE {{ GRAPH <{SOURCES_GRAPH}> {{
+            ?n <{OOP}settledBy> ?m . ?m <{OOP}kind> ?kind ; <{OOP}term> ?term ; <{OOP}termIri> ?ti ;
+               <{OOP}canonical> ?c ; <{OOP}canonicalText> ?ct ; <{OOP}inverse> ?inv ; <{OOP}basis> ?basis }} }}"
+    );
+    let mut out: BTreeMap<String, Vec<Merge>> = BTreeMap::new();
+    for r in rows(graph, &q)? {
+        let Some(n) = iri_of(r.get("n")) else {
+            continue;
+        };
+        let m = Merge {
+            kind: text_of(r.get("kind")).unwrap_or_default(),
+            term: text_of(r.get("term")).unwrap_or_default(),
+            canonical: text_of(r.get("ct")).unwrap_or_default(),
+            inverse: text_of(r.get("inv")).as_deref() == Some("true"),
+            basis: text_of(r.get("basis")).unwrap_or_default(),
+            term_iri: iri_of(r.get("ti")).unwrap_or_default(),
+            canonical_iri: iri_of(r.get("c")).unwrap_or_default(),
+        };
+        let ms = out.entry(n).or_default();
+        if !ms.contains(&m) {
+            ms.push(m);
+        }
+    }
+    for ms in out.values_mut() {
+        ms.sort();
+    }
+    Ok(out)
+}
+
+/// A merge the store's facts rest on, with how many facts, from which
+/// documents.
+#[derive(Clone, Debug, Serialize)]
+pub struct SettledView {
+    #[serde(flatten)]
+    pub merge: Merge,
+    pub facts: usize,
+    #[serde(skip)]
+    pub documents: BTreeSet<String>,
+}
+
+/// Every merge the store's facts rest on, in order.
+pub fn settled(graph: &Arc<GraphStore>) -> anyhow::Result<Vec<SettledView>> {
+    let by_source = merges_by_source(graph)?;
+    let documents: BTreeMap<String, String> = stored_facts(graph)?
+        .into_iter()
+        .map(|f| (f.node, f.document))
+        .collect();
+    let mut out: BTreeMap<Merge, SettledView> = BTreeMap::new();
+    for (n, ms) in by_source {
+        for m in ms {
+            let v = out.entry(m.clone()).or_insert_with(|| SettledView {
+                merge: m,
+                facts: 0,
+                documents: BTreeSet::new(),
+            });
+            v.facts += 1;
+            if let Some(d) = documents.get(&n) {
+                v.documents.insert(d.clone());
+            }
+        }
+    }
+    Ok(out.into_values().collect())
+}
+
+/// The labels of the predicates the store's facts use, in order.
+pub fn predicate_labels(graph: &Arc<GraphStore>) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
+    let q = format!(
+        "SELECT DISTINCT ?p ?l WHERE {{ GRAPH <{SOURCES_GRAPH}> {{ ?n a <{OOP}FactSource> ; <{RDF}predicate> ?p }} ?p <{RDFS_LABEL}> ?l }}"
+    );
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for r in rows(graph, &q)? {
+        if let (Some(p), Some(l)) = (iri_of(r.get("p")), text_of(r.get("l"))) {
+            out.entry(p).or_default().push(l);
+        }
+    }
+    for ls in out.values_mut() {
+        ls.sort();
+        ls.dedup();
+    }
+    Ok(out)
+}
+
+/// The types of the entities the store's facts name, by label where the
+/// type has one.
+pub fn entity_types(graph: &Arc<GraphStore>) -> anyhow::Result<BTreeMap<String, BTreeSet<String>>> {
+    let q = format!(
+        "SELECT DISTINCT ?e ?t ?tl WHERE {{
+            {{ GRAPH <{SOURCES_GRAPH}> {{ ?n a <{OOP}FactSource> ; <{RDF}subject> ?e }} }}
+            UNION {{ GRAPH <{SOURCES_GRAPH}> {{ ?n a <{OOP}FactSource> ; <{RDF}object> ?e }} FILTER(isIRI(?e)) }}
+            ?e a ?t . FILTER(!STRSTARTS(STR(?t), \"{OOP}\"))
+            OPTIONAL {{ ?t <{RDFS_LABEL}> ?tl }} }}"
+    );
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for r in rows(graph, &q)? {
+        if let (Some(e), Some(t)) = (iri_of(r.get("e")), iri_of(r.get("t"))) {
+            let shown =
+                text_of(r.get("tl")).unwrap_or_else(|| super::names::local_name(&t).to_string());
+            out.entry(e).or_default().insert(shown);
+        }
+    }
+    Ok(out)
+}
+
+/// The predicates the facts from `only` use, or all of the store's, each with
+/// how many facts use it and the kind of object they take.
+pub fn predicates_in_use(
+    graph: &Arc<GraphStore>,
+    only: Option<&BTreeSet<String>>,
+) -> anyhow::Result<Vec<Value>> {
+    let labels = predicate_labels(graph)?;
+    let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for f in stored_facts(graph)? {
+        if only.is_some_and(|o| !o.contains(&f.document)) {
+            continue;
+        }
+        let c = counts.entry(f.predicate.clone()).or_default();
+        if f.object.is_named_node() {
+            c.0 += 1;
+        } else {
+            c.1 += 1;
+        }
+    }
+    let mut out: Vec<(usize, String, Value)> = counts
+        .into_iter()
+        .map(|(p, (e, v))| {
+            let label = labels
+                .get(&p)
+                .and_then(|l| l.first().cloned())
+                .unwrap_or_else(|| super::names::local_name(&p).to_string());
+            let kind = match (e > 0, v > 0) {
+                (true, false) => "entity",
+                (false, true) => "value",
+                _ => "entity or value",
+            };
+            (
+                e + v,
+                label.clone(),
+                serde_json::json!({"predicate": label, "iri": p, "facts": e + v, "object_kind": kind}),
+            )
+        })
+        .collect();
+    out.sort_by(|a, b| (b.0, &a.1).cmp(&(a.0, &b.1)));
+    Ok(out.into_iter().map(|(_, _, v)| v).collect())
 }
 
 /// The contradictions the store holds: one subject, one single-valued
@@ -696,7 +957,9 @@ fn sources(graph: &Arc<GraphStore>) -> anyhow::Result<Vec<Source>> {
 /// A direct check, not OWL: declaring the property functional and reasoning
 /// would make two people one person rather than report that two documents
 /// disagree. Single-valued comes from `owl:FunctionalProperty` in the store,
-/// or else from the extractor's `single_valued` on any of the facts.
+/// or else from the extractor's `single_valued` on any of the facts. Facts
+/// settled under the same terms are compared as one, and the contradiction
+/// names the merges it rests on.
 pub fn conflicts(graph: &Arc<GraphStore>) -> anyhow::Result<Vec<Conflict>> {
     let functional: BTreeSet<String> = rows(
         graph,
@@ -705,36 +968,45 @@ pub fn conflicts(graph: &Arc<GraphStore>) -> anyhow::Result<Vec<Conflict>> {
     .iter()
     .filter_map(|r| iri_of(r.get("p")))
     .collect();
-    let mut groups: BTreeMap<(String, String), Vec<Source>> = BTreeMap::new();
-    for s in sources(graph)? {
+    let merges = merges_by_source(graph)?;
+    let key_of = |o: &Term| match o {
+        Term::NamedNode(n) => Some(format!("<{}>", n.as_str())),
+        Term::Literal(l) => Some(format!("\"{}", normalise_label(l.value()))),
+        _ => None,
+    };
+    let mut groups: BTreeMap<(String, String), Vec<(String, StoredFact)>> = BTreeMap::new();
+    for f in stored_facts(graph)? {
+        let Some(key) = key_of(&f.object) else {
+            continue;
+        };
         groups
-            .entry((s.subject.clone(), s.predicate.clone()))
+            .entry((f.subject.clone(), f.predicate.clone()))
             .or_default()
-            .push(s);
+            .push((key, f));
     }
     let mut out = Vec::new();
-    for ((_, predicate), group) in groups {
+    for ((subject, predicate), mut group) in groups {
         let basis = if functional.contains(&predicate) {
             BASIS_ONTOLOGY
-        } else if group.iter().any(|s| s.single_valued) {
+        } else if group.iter().any(|(_, s)| s.single_valued) {
             BASIS_EXTRACTOR
         } else {
             continue;
         };
-        let differ = group.iter().any(|x| {
+        let differ = group.iter().any(|(xk, x)| {
             group
                 .iter()
-                .any(|y| x.key != y.key && normalise(&x.quote).text != normalise(&y.quote).text)
+                .any(|(yk, y)| xk != yk && normalise(&x.quote).text != normalise(&y.quote).text)
         });
         if !differ {
             continue;
         }
-        let mut values: Vec<ConflictValue> = Vec::new();
-        let mut ordered: Vec<&Source> = group.iter().collect();
-        ordered.sort_by(|x, y| {
-            (&x.key, &x.document, x.page, &x.quote).cmp(&(&y.key, &y.document, y.page, &y.quote))
+        group.sort_by(|(xk, x), (yk, y)| {
+            (xk, &x.document, x.page, &x.quote).cmp(&(yk, &y.document, y.page, &y.quote))
         });
-        for s in ordered {
+        let mut values: Vec<ConflictValue> = Vec::new();
+        let mut rests_on: Vec<Merge> = Vec::new();
+        for (_, s) in &group {
             let v = ConflictValue {
                 value: s.object_text.clone(),
                 document: s.document.clone(),
@@ -744,12 +1016,32 @@ pub fn conflicts(graph: &Arc<GraphStore>) -> anyhow::Result<Vec<Conflict>> {
             if !values.contains(&v) {
                 values.push(v);
             }
+            for m in merges.get(&s.node).into_iter().flatten() {
+                if !rests_on.contains(m) {
+                    rests_on.push(m.clone());
+                }
+            }
         }
+        rests_on.sort();
+        // The subject and the predicate by the names they are settled
+        // under, or else as the first source words them.
+        let first = &group[0].1;
+        let subject_text = rests_on
+            .iter()
+            .find(|m| m.kind == super::settle::ENTITY && m.canonical_iri == subject)
+            .map(|m| m.canonical.clone())
+            .unwrap_or_else(|| first.subject_text.clone());
+        let predicate_text = rests_on
+            .iter()
+            .find(|m| m.kind == super::settle::RELATION && m.canonical_iri == predicate)
+            .map(|m| m.canonical.clone())
+            .unwrap_or_else(|| first.predicate_text.clone());
         out.push(Conflict {
-            subject: group[0].subject_text.clone(),
-            predicate: group[0].predicate_text.clone(),
+            subject: subject_text,
+            predicate: predicate_text,
             basis: basis.to_string(),
             values,
+            rests_on,
         });
     }
     Ok(out)

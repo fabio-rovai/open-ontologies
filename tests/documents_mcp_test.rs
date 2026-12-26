@@ -8,6 +8,7 @@
 
 mod common;
 mod documents_corpus;
+mod documents_heldout;
 
 use std::process::Stdio;
 use std::sync::Arc;
@@ -467,5 +468,133 @@ fn the_instructions_name_only_the_tools_the_profile_serves() {
     assert!(
         alignment.contains("call onto_load first, then onto_validate."),
         "{alignment}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agent_is_shown_the_terms_in_use_and_names_differing_by_a_legal_form_are_one_entity() {
+    use documents_heldout::{CHUNKS, DOCUMENTS, KEPT, PLANTED, heldout};
+    let tmp = tempfile::tempdir().unwrap();
+    let mut mcp = Mcp::start(&tmp.path().join("server")).await;
+    let docs = tmp.path().join("docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    for e in std::fs::read_dir(heldout()).unwrap() {
+        let e = e.unwrap();
+        std::fs::copy(e.path(), docs.join(e.file_name())).unwrap();
+    }
+    let paths = json!([docs.to_string_lossy()]);
+
+    let read = mcp.ok("onto_documents_read", json!({"paths": paths})).await;
+    let instructions = read["instructions"].as_str().unwrap();
+    assert!(
+        instructions.contains("terms_in_use lists the predicates and names already in the store. When a fact means the same as one of them, write it with that term exactly as listed"),
+        "{instructions}"
+    );
+    assert!(
+        instructions.contains("not as a verb phrase and not from the other side"),
+        "{instructions}"
+    );
+    assert_eq!(
+        read["terms_in_use"],
+        json!({"predicates": [], "entities": []})
+    );
+    let chunks = read["chunks"].as_array().unwrap().clone();
+    assert_eq!(chunks.len(), CHUNKS);
+    let sent = Value::Array(
+        chunks
+            .iter()
+            .map(|c| json!({"chunk_id": c["chunk_id"], "facts": documents_heldout::facts_for(c["text"].as_str().unwrap())}))
+            .collect(),
+    );
+    let added = mcp.ok("onto_documents_add", json!({"chunks": sent})).await;
+    assert_eq!(added["accepted"].as_array().unwrap().len(), KEPT, "{added}");
+
+    // No settling call is made: only the legal-form rule brings names
+    // together, so the two contradictions that rest on it are found.
+    let report = mcp.ok("onto_documents_report", json!({})).await;
+    assert_eq!(
+        report["summary"],
+        format!(
+            "Treated 4 names as 2 entities, listed below. Read {DOCUMENTS} documents in {CHUNKS} chunks. Kept {KEPT} facts, each with the sentence it came from. Dropped none. Found 2 contradictions: {}; {}.",
+            PLANTED[2], PLANTED[3]
+        )
+    );
+    let settled: Vec<(&str, &str, &str)> = report["settled"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["term"].as_str().unwrap(),
+                m["canonical"].as_str().unwrap(),
+                m["basis"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        settled,
+        [
+            ("Pellingham Freight", "Pellingham Freight LLP", "legal form"),
+            (
+                "Quenby Agritech Ltd",
+                "Quenby Agritech Limited",
+                "legal form"
+            ),
+        ]
+    );
+    assert!(report.get("settling").is_none());
+    // The report lists the predicates in use, most used first, with counts.
+    let predicates = report["predicates"].as_array().unwrap();
+    let counts: Vec<(&str, u64)> = predicates
+        .iter()
+        .map(|p| {
+            (
+                p["predicate"].as_str().unwrap(),
+                p["facts"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(counts.iter().map(|c| c.1).sum::<u64>(), KEPT as u64);
+    assert!(counts.windows(2).all(|w| w[0].1 >= w[1].1), "{counts:?}");
+    assert!(counts.contains(&("headquarters", 1)), "{counts:?}");
+    assert!(counts.contains(&("head office", 1)), "{counts:?}");
+    assert!(counts.contains(&("founded in", 3)), "{counts:?}");
+    let founded = predicates
+        .iter()
+        .find(|p| p["predicate"] == "founded in")
+        .unwrap();
+    assert_eq!(founded["object_kind"], "value");
+
+    // A document read again after a change comes with the store's terms.
+    let press = docs.join("quenby-press.txt");
+    let text = std::fs::read_to_string(&press).unwrap();
+    std::fs::write(&press, format!("{text}\n")).unwrap();
+    let again = mcp.ok("onto_documents_read", json!({"paths": paths})).await;
+    assert_eq!(again["chunks"].as_array().unwrap().len(), 1);
+    let terms = &again["terms_in_use"];
+    let listed: Vec<&str> = terms["predicates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["predicate"].as_str().unwrap())
+        .collect();
+    assert!(
+        listed.contains(&"head office") && listed.contains(&"founded in"),
+        "{terms}"
+    );
+    let quenby = terms["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "Quenby Agritech Limited")
+        .unwrap_or_else(|| panic!("{terms}"));
+    assert_eq!(quenby["types"], json!(["Company"]));
+    assert!(
+        !terms["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["name"] == "Quenby Agritech Ltd"),
+        "one entity is listed once, under its canonical name: {terms}"
     );
 }
