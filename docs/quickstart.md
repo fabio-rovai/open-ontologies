@@ -5,14 +5,18 @@ Get from zero to a validated, queryable ontology in under 2 minutes.
 ## Install
 
 ```bash
-# macOS (Apple Silicon)
-curl -LO https://github.com/fabio-rovai/open-ontologies/releases/latest/download/open-ontologies-aarch64-apple-darwin
-chmod +x open-ontologies-aarch64-apple-darwin
-mv open-ontologies-aarch64-apple-darwin /usr/local/bin/open-ontologies
+# macOS (Apple silicon or Intel)
+curl -L -o open-ontologies "https://github.com/fabio-rovai/open-ontologies/releases/latest/download/open-ontologies-$(uname -m | sed s/arm64/aarch64/)-apple-darwin"
+chmod +x open-ontologies && sudo mv open-ontologies /usr/local/bin/
 
-# Initialize (creates ~/.open-ontologies with a database and a default config)
-open-ontologies init
+# Linux (x86_64)
+curl -L -o open-ontologies https://github.com/fabio-rovai/open-ontologies/releases/latest/download/open-ontologies-x86_64-unknown-linux-gnu
+chmod +x open-ontologies && sudo mv open-ontologies /usr/local/bin/
+
+# Windows: download open-ontologies-x86_64-pc-windows-msvc.exe from the latest release, see windows.md
 ```
+
+You do not need `open-ontologies init` to start the tool. It will create your `~/.open-ontologies` with a database and a default config. On the release binaries it will also download a 448 MB embedding model and a 16 MB tokenizer for semantic search.
 
 ## Connect
 
