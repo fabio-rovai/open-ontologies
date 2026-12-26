@@ -27,6 +27,7 @@ pub mod coevolve;
 pub mod communities;
 pub mod config;
 pub mod cq;
+pub mod datatypes;
 pub mod defects;
 /// Explicit exceptions to a disjointness (`exceptFor`), compiled into
 /// ordinary disjointness axioms before any reasoner reads them (#347).

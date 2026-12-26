@@ -554,7 +554,8 @@ trusted base by a wide margin, and the omission is recorded here rather than qui
    is evidence about what was derived and not about what follows.
 8. **The SHOIQ tableaux reasoner.** `reason --profile owl-dl` certifies a yes answer only. No
    model certificate is written when an axiom uses a nominal, a self restriction, disjoint
-   properties or a property chain, because the Lean model has none of them. A no
+   properties, a property chain, a data range or a data value, because the Lean model has none
+   of them. A no
    answer from that command has no certificate, and that is the answer a consistency check usually
    wants. The library has a certifier for the no answer (`src/dl_refute.rs`, checked by
    `lean/DlRefuteMain.lean` under `Dl.unsatisfiable_of_check`), but no command calls it yet, only
@@ -654,7 +655,8 @@ would be the same defect this project exists to attack.
    whether the engine found every inference, so a certificate is evidence about what was derived and
    not about what follows. The SHOIQ tableaux reasoner: model certificates from `reason --profile
    owl-dl` cover a yes answer only, and none is written when an axiom uses a nominal, a self
-   restriction, disjoint properties or a property chain. The library can also certify a no answer (`src/dl_refute.rs`,
+   restriction, disjoint properties, a property chain, a data range or a data value. The library
+   can also certify a no answer (`src/dl_refute.rs`,
    checked in Lean), but no command calls it yet.
    The Rust SHACL validator (TCB-28, TCB-29): not certified, measured against a second verified
    evaluator, and the two read RDF with two different parsers whose agreement is by construction on

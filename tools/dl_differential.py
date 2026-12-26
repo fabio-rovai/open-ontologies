@@ -107,6 +107,13 @@ CORPORA.
                   and disjoint-property axioms, and property chains are regular
                   (chain roles sit strictly below the role they imply), so every
                   generated file is in OWL 2 DL and HermiT accepts it.
+  --features NAMES  a comma-separated subset of the --gen-owl2 features, or
+                  of the opt-in ones the default never draws: chains, and the
+                  datatype features dt-num, dt-float, dt-str, dt-bool, dt-bin
+                  and dt-time (a part of the datatype map each), dt-card,
+                  dt-assert, dt-pdisj, dt-npa, dt-def and dt-ops (a shape of
+                  data axiom each), and dt-divergent (the cases where HermiT
+                  departs from the specification, which the engine reports).
 
 MINIMISATION. Every WRONG_POSITIVE and WRONG_NEGATIVE is minimised, one
 representative per (case, verdict, question kind), to a smallest ontology that
@@ -182,6 +189,9 @@ THING, NOTHING = OWL + "Thing", OWL + "Nothing"
 GEN = "http://oo-dl-differential.invalid/gen#"
 W3C_URL = "https://www.w3.org/2009/11/owl-test/all.rdf"
 W3C_SHA256 = "5383f1ddf4cf2f03703a2f886f41d4e5bc375633a1cfa94a03254fd89330f8bb"
+# The digest of the default --gen-owl2 and --gen-shiq draw at seed 7 before the
+# datatype features, which the self-test holds every later draw to.
+DEFAULT_DRAW_SHA256 = "cd7ed8fb9088e4d8ab7d9579f962b5e4b475a69fdfde3bdd3e53ed0943f32dad"
 
 SEVERITY = ["WRONG_POSITIVE", "WRONG_NEGATIVE", "PARSE_DIFFERS", "HERMIT_UNSUPPORTED", "UNSUPPORTED",
              "OUTSIDE_DL", "TIMEOUT", "NOT_COMPARED", "AGREE"]
@@ -191,8 +201,8 @@ BLOCKING = ("WRONG_POSITIVE", "WRONG_NEGATIVE")
 # prints them, and the OWL API construct names that each one covers. A construct
 # in the right-hand column with no label is one the engine has NO flag for.
 FLAG_OF = {
-    "ObjectOneOf": "owl:oneOf", "DataOneOf": "owl:oneOf",
-    "ObjectHasValue": "owl:hasValue", "DataHasValue": "owl:hasValue",
+    "ObjectOneOf": "owl:oneOf",
+    "ObjectHasValue": "owl:hasValue",
     "ObjectHasSelf": "owl:hasSelf",
     "SubPropertyChainOf": "owl:propertyChainAxiom",
     "HasKey": "owl:hasKey",
@@ -200,24 +210,23 @@ FLAG_OF = {
     "IrreflexiveObjectProperty": "owl:IrreflexiveProperty",
     "AsymmetricObjectProperty": "owl:AsymmetricProperty",
     "DisjointObjectProperties": "owl:propertyDisjointWith",
-    "DisjointDataProperties": "owl:propertyDisjointWith",
     "DisjointObjectProperties(n>2)": "owl:AllDisjointProperties",
     "SameIndividual": "owl:sameAs",
     "DifferentIndividuals": "owl:differentFrom",
     "DifferentIndividuals(n>2)": "owl:AllDifferent",
     "NegativeObjectPropertyAssertion": "owl:NegativePropertyAssertion",
-    "NegativeDataPropertyAssertion": "owl:NegativePropertyAssertion",
-    "DataSomeValuesFrom": "datatype restriction", "DataAllValuesFrom": "datatype restriction",
-    "DataMinCardinality": "datatype restriction", "DataMaxCardinality": "datatype restriction",
-    "DataExactCardinality": "datatype restriction", "DatatypeRestriction": "datatype restriction",
 }
 # Constructs worth a row in the construct table even though the engine has no
-# flag for them: if one of these carries a wrong answer, nothing warned.
+# flag for them: if one of these carries a wrong answer, nothing warned. The
+# data constructs are here since the tableau reads them and flags none.
 WATCHED = ["owl:topObjectProperty", "owl:bottomObjectProperty", "owl:topDataProperty",
            "owl:bottomDataProperty", "ObjectInverseOf", "DisjointUnion", "DatatypeDefinition",
            "DataPropertyAssertion", "DataPropertyRange", "DataPropertyDomain",
            "FunctionalDataProperty", "SubDataPropertyOf", "EquivalentDataProperties",
-           "AnonymousIndividual", "DataComplementOf", "DataUnionOf", "DataIntersectionOf"]
+           "AnonymousIndividual", "DataComplementOf", "DataUnionOf", "DataIntersectionOf",
+           "DataOneOf", "DataHasValue", "DisjointDataProperties", "NegativeDataPropertyAssertion",
+           "DataSomeValuesFrom", "DataAllValuesFrom", "DataMinCardinality", "DataMaxCardinality",
+           "DataExactCardinality", "DatatypeRestriction"]
 
 
 # ---------------------------------------------------------------------------
@@ -691,6 +700,8 @@ def nni(n):
 
 
 def dr_ttl(D):
+    if D[0] == "draw":
+        return D[1]
     if D[0] == "dt":
         return "xsd:" + D[1]
     if D[0] == "dtr":
@@ -700,6 +711,8 @@ def dr_ttl(D):
 
 
 def dr_fss(D):
+    if D[0] == "draw":
+        return D[2]
     if D[0] == "dt":
         return "xsd:" + D[1]
     return 'DatatypeRestriction(xsd:{} xsd:{} "{}"^^xsd:{})'.format(D[1], D[2], D[3], D[1])
@@ -741,6 +754,13 @@ def c_ttl(C):
         return "[ a owl:Restriction ; owl:onProperty g:{} ; {} {} ]".format(C[1], p, dr_ttl(C[2]))
     if t == "dvalue":
         return '[ a owl:Restriction ; owl:onProperty g:{} ; owl:hasValue "{}"^^xsd:integer ]'.format(C[1], C[2])
+    if t == "dlit":
+        return "[ a owl:Restriction ; owl:onProperty g:{} ; owl:hasValue {} ]".format(C[1], C[2][1])
+    if t == "dcard":
+        p = {"min": "owl:minQualifiedCardinality", "max": "owl:maxQualifiedCardinality",
+             "exact": "owl:qualifiedCardinality"}[C[1]]
+        return "[ a owl:Restriction ; owl:onProperty g:{} ; {} {} ; owl:onDataRange {} ]".format(
+            C[3], p, nni(C[2]), dr_ttl(C[4]))
     raise ValueError(C)
 
 
@@ -775,6 +795,11 @@ def c_fss(C):
                                     C[1], dr_fss(C[2]))
     if t == "dvalue":
         return 'DataHasValue(g:{} "{}"^^xsd:integer)'.format(C[1], C[2])
+    if t == "dlit":
+        return "DataHasValue(g:{} {})".format(C[1], C[2][2])
+    if t == "dcard":
+        name = {"min": "DataMinCardinality", "max": "DataMaxCardinality", "exact": "DataExactCardinality"}[C[1]]
+        return "{}({} g:{} {})".format(name, C[2], C[3], dr_fss(C[4]))
     raise ValueError(C)
 
 
@@ -821,6 +846,17 @@ def ax_ttl(A):
                 "owl:targetIndividual g:{} ] .".format(A[1], A[2], A[3]))
     if t == "drel":
         return 'g:{} g:{} "{}"^^xsd:integer .'.format(A[1], A[2], A[3])
+    if t == "drelx":
+        return "g:{} g:{} {} .".format(A[1], A[2], A[3][1])
+    if t == "dnpa":
+        return ("[ a owl:NegativePropertyAssertion ; owl:sourceIndividual g:{} ; owl:assertionProperty g:{} ; "
+                "owl:targetValue {} ] .".format(A[1], A[2], A[3][1]))
+    if t == "ddisj":
+        return "g:{} owl:propertyDisjointWith g:{} .".format(A[1], A[2])
+    if t == "ddef":
+        return "g:{} a rdfs:Datatype ; owl:equivalentClass {} .".format(A[1], dr_ttl(A[2]))
+    if t == "drng":
+        return "g:{} rdfs:range {} .".format(A[1], dr_ttl(A[2]))
     raise ValueError(A)
 
 
@@ -864,6 +900,16 @@ def ax_fss(A):
         return "NegativeObjectPropertyAssertion(g:{} g:{} g:{})".format(A[2], A[1], A[3])
     if t == "drel":
         return 'DataPropertyAssertion(g:{} g:{} "{}"^^xsd:integer)'.format(A[2], A[1], A[3])
+    if t == "drelx":
+        return "DataPropertyAssertion(g:{} g:{} {})".format(A[2], A[1], A[3][2])
+    if t == "dnpa":
+        return "NegativeDataPropertyAssertion(g:{} g:{} {})".format(A[2], A[1], A[3][2])
+    if t == "ddisj":
+        return "DisjointDataProperties(g:{} g:{})".format(A[1], A[2])
+    if t == "ddef":
+        return "Declaration(Datatype(g:{})) DatatypeDefinition(g:{} {})".format(A[1], A[1], dr_fss(A[2]))
+    if t == "drng":
+        return "DataPropertyRange(g:{} {})".format(A[1], dr_fss(A[2]))
     raise ValueError(A)
 
 
@@ -898,8 +944,10 @@ def signature(axioms):
             ind.add(C[2])
         elif t == "self":
             role(C[1])
-        elif t in ("dsome", "dall", "dvalue"):
+        elif t in ("dsome", "dall", "dvalue", "dlit"):
             dat.add(C[1])
+        elif t == "dcard":
+            dat.add(C[3])
 
     for A in axioms:
         t = A[0]
@@ -936,6 +984,13 @@ def signature(axioms):
         elif t == "drel":
             ind.add(A[1])
             dat.add(A[2])
+        elif t in ("drelx", "dnpa"):
+            ind.add(A[1])
+            dat.add(A[2])
+        elif t == "ddisj":
+            dat.update((A[1], A[2]))
+        elif t == "drng":
+            dat.add(A[1])
     return cls, rol, dat, ind
 
 
@@ -1004,6 +1059,113 @@ IND_FEATURES = {"oneOf", "hasValue", "key", "sameAs", "differentFrom", "npa"}
 OPT_IN = ["chains"]
 FEATURE_FLAG["chains"] = "owl:propertyChainAxiom"
 CHAIN_SHAPES = ("plain", "first", "last", "three", "self")
+
+# Stage D: the parts of the datatype map, and the shapes data axioms take.
+# They are opt-in, like "chains", so a default run draws the cases it drew
+# before them.
+# A value-space feature draws its data ranges and constants from a small
+# catalogue, spelled for Turtle and for the functional syntax, chosen so that
+# values meet, part and coincide often. A shape feature draws from a value
+# space at random. Neither draws a case where HermiT departs from the
+# specification (a NaN bound, a character outside the Basic Multilingual Plane
+# under a length, hour 24, a hex and a base64 constant with the same octets,
+# both double zeros, a negative assertion spelled another way); dt-divergent
+# draws exactly those, and the engine must report each, so a case of it is
+# AGREE or UNSUPPORTED and never wrong. The one exception is dt-bin's
+# base64Binary constant: HermiT types every base64Binary constant as the
+# hexBinary value with its octets, so the engine reports it in every shape
+# and a case with it is AGREE or UNSUPPORTED too. Nothing draws "a" beside
+# "a"^^xsd:string in a negative assertion: the store holds them as one term,
+# as RDF 1.1 says, and HermiT compares them by spelling.
+DT_SPACES = ["dt-num", "dt-float", "dt-str", "dt-bool", "dt-bin", "dt-time"]
+DT_SHAPES = ["dt-card", "dt-assert", "dt-pdisj", "dt-npa", "dt-def", "dt-ops"]
+DT_FEATURES = DT_SPACES + DT_SHAPES + ["dt-divergent"]
+OPT_IN += DT_FEATURES
+FEATURE_FLAG.update({f: None for f in DT_FEATURES})
+FEATURE_FLAG["datatype"] = None
+IND_FEATURES |= {"dt-assert", "dt-npa", "dt-divergent"}
+
+
+def _lit(lex, dt, prefix="xsd"):
+    s = '"{}"^^{}:{}'.format(lex, prefix, dt)
+    return ("lit", s, s)
+
+
+def _plain(lex, tag=None):
+    s = '"{}"@{}'.format(lex, tag) if tag else '"{}"'.format(lex)
+    return ("lit", s, s)
+
+
+def _rng(dt, *facets, prefix="xsd"):
+    if not facets:
+        return ("draw", "{}:{}".format(prefix, dt), "{}:{}".format(prefix, dt))
+    ttl = "[ a rdfs:Datatype ; owl:onDatatype {}:{} ; owl:withRestrictions ( {} ) ]".format(
+        prefix, dt, " ".join("[ xsd:{} {} ]".format(f, v[1]) for f, v in facets))
+    fss = "DatatypeRestriction({}:{} {})".format(prefix, dt, " ".join("xsd:{} {}".format(f, v[2]) for f, v in facets))
+    return ("draw", ttl, fss)
+
+
+def _not(D):
+    return ("draw", "[ a rdfs:Datatype ; owl:datatypeComplementOf {} ]".format(D[1]),
+            "DataComplementOf({})".format(D[2]))
+
+
+def _nary(kind, Ds):
+    ttl = {"and": "owl:intersectionOf", "or": "owl:unionOf"}[kind]
+    fss = {"and": "DataIntersectionOf", "or": "DataUnionOf"}[kind]
+    return ("draw", "[ a rdfs:Datatype ; {} ( {} ) ]".format(ttl, " ".join(D[1] for D in Ds)),
+            "{}({})".format(fss, " ".join(D[2] for D in Ds)))
+
+
+def _one(Ls):
+    return ("draw", "[ a rdfs:Datatype ; owl:oneOf ( {} ) ]".format(" ".join(L[1] for L in Ls)),
+            "DataOneOf({})".format(" ".join(L[2] for L in Ls)))
+
+
+_dt = lambda s: _lit(s, "dateTime")
+DT_CATALOGUE = {
+    "dt-num": lambda r: (
+        [_rng("integer", ("minInclusive", _lit(r.randint(-2, 3), "integer")),
+              ("maxExclusive", _lit(r.randint(0, 4), "integer"))),
+         _rng("decimal", ("minExclusive", _lit("0.5", "decimal"))), _rng("byte"), _rng("unsignedByte"),
+         _rng("nonPositiveInteger"), _rng("real", prefix="owl"), _rng("integer")],
+        [_lit(r.randint(-1, 3), "integer"), _lit("01", "integer"), _lit("1.0", "decimal"),
+         _lit("2.50", "decimal"), _lit("127", "byte"), _lit("1/3", "rational", prefix="owl")]),
+    "dt-float": lambda r: (
+        [_rng("float", ("minInclusive", _lit("0.0", "float")), ("maxInclusive", _lit("0.0", "float"))),
+         _rng("double", ("minExclusive", _lit("0.0", "double"))), _rng("float"), _rng("double")],
+        [_lit("0.0", "float"), _lit("-0.0", "float"), _lit("NaN", "double"), _lit("INF", "double"),
+         _lit("1", "double"), _lit("1.0000001", "float")]),
+    "dt-str": lambda r: (
+        [_rng("string", ("length", _lit(0, "nonNegativeInteger"))),
+         _rng("string", ("maxLength", _lit(1, "nonNegativeInteger"))),
+         _rng("string", ("minLength", _lit(2, "nonNegativeInteger"))), _rng("PlainLiteral", prefix="rdf"),
+         _rng("string")],
+        [_plain(""), _plain("a"), _plain("ab"), _plain("a", "en"), _plain("a", "EN")]),
+    "dt-bool": lambda r: ([_rng("boolean"), _one([_lit("true", "boolean")])],
+                          [_lit("true", "boolean"), _lit("false", "boolean"), _lit("1", "boolean"),
+                           _lit("0", "boolean")]),
+    "dt-bin": lambda r: (
+        [_rng("hexBinary", ("length", _lit(1, "nonNegativeInteger"))),
+         _rng("base64Binary", ("maxLength", _lit(1, "nonNegativeInteger"))), _rng("hexBinary")],
+        [_lit("0A", "hexBinary"), _lit("0a", "hexBinary"), _lit("AA==", "base64Binary")]),
+    "dt-time": lambda r: (
+        [_rng("dateTime", ("minInclusive", _dt("2020-01-01T00:00:00Z"))), _rng("dateTimeStamp"),
+         _rng("dateTime", ("maxExclusive", _dt("2020-01-01T12:00:00")))],
+        [_dt("2020-01-01T00:00:00Z"), _dt("2020-01-01T01:00:00+01:00"), _dt("2020-01-01T00:00:00"),
+         _dt("2020-01-01T00:00:00.000Z")]),
+}
+DT_PROBE = {"dt-num": ("xsd:integer", "xsd:decimal", "owl:real", "xsd:byte", "xsd:unsignedByte",
+                       "xsd:nonPositiveInteger"),
+            "dt-float": ("xsd:float", "xsd:double"),
+            "dt-str": ("xsd:string", "rdf:PlainLiteral", '"a"', '""'),
+            "dt-bool": ("xsd:boolean",), "dt-bin": ("xsd:hexBinary", "xsd:base64Binary"),
+            "dt-time": ("xsd:dateTime",),
+            "dt-card": ("DataMinCardinality", "DataMaxCardinality", "DataExactCardinality"),
+            "dt-assert": ("DataPropertyAssertion",), "dt-pdisj": ("DisjointDataProperties",),
+            "dt-npa": ("NegativeDataPropertyAssertion",), "dt-def": ("DatatypeDefinition",),
+            "dt-ops": ("DataComplementOf", "DataIntersectionOf", "DataUnionOf", "DataOneOf"),
+            "dt-divergent": ('"NaN"', "\U0001F600", "T24", '"Cg=="', '"-0.0"', '"01"')}
 
 
 def gen_tag(family, features):
@@ -1199,6 +1361,8 @@ class Generator:
         return self.rng.sample(self.inds, 2)
 
     def feature(self, f):
+        if f in DT_FEATURES:
+            return self.data_feature(f)
         rng = self.rng
         C = self.atom
         if f == "oneOf":
@@ -1263,6 +1427,73 @@ class Generator:
                                 ("sub", ("some", top, C()), C()),
                                 ("sub", C(), ("all", top, self.ce(1)))])]
         raise ValueError(f)
+
+    def divergent_case(self):
+        """One case where HermiT and the specification disagree, from the
+        design's table. The engine answers what both readings support and
+        reports the construct."""
+        rng, C, d = self.rng, self.atom, "d0"
+        c = C()
+        kind = rng.choice(["nan", "astral", "t24", "octets", "zeros", "spelling"])
+        if kind == "nan":
+            bound = rng.choice(["minInclusive", "maxInclusive", "minExclusive"])
+            return [("sub", c, ("dsome", d, _rng("double", (bound, _lit("NaN", "double")))))]
+        if kind == "astral":
+            astral = ("lit", '"\\U0001F600"', '"\U0001F600"')
+            n = _lit(rng.choice([1, 2]), "nonNegativeInteger")
+            return [("sub", c, ("dlit", d, astral)), ("sub", c, ("dall", d, _rng("string", ("length", n))))]
+        if kind == "t24":
+            bound = rng.choice(["minInclusive", "maxExclusive"])
+            return [("sub", c, ("dlit", d, _dt("2020-01-01T24:00:00Z"))),
+                    ("sub", c, ("dall", d, _rng("dateTime", (bound, _dt("2020-01-02T00:00:00Z")))))]
+        if kind in ("octets", "zeros"):
+            x, y = ((_lit("0A", "hexBinary"), _lit("Cg==", "base64Binary")) if kind == "octets"
+                    else (_lit("0.0", "double"), _lit("-0.0", "double")))
+            if rng.random() < 0.5:
+                return [("sub", c, ("dlit", d, x)), ("sub", c, ("dlit", d, y)), ("dfunc", d)]
+            a = rng.choice(self.inds)
+            return [("drelx", a, d, x), ("dnpa", a, d, y)]
+        a = rng.choice(self.inds)
+        return [("drelx", a, d, _lit("1", "integer")), ("dnpa", a, d, _lit("01", "integer"))]
+
+    def data_feature(self, f):
+        if f == "dt-divergent":
+            return self.divergent_case()
+        rng = self.rng
+        space = f if f in DT_SPACES else rng.choice(DT_SPACES)
+        ranges, consts = DT_CATALOGUE[space](rng)
+        ops = []
+        if f == "dt-ops":
+            ops = [_not(rng.choice(ranges)), _nary("and", rng.sample(ranges, 2)),
+                   _nary("or", rng.sample(ranges, 2)), _one(rng.sample(consts, 2))]
+            ranges = ranges + ops
+        C = self.atom
+        D = lambda: rng.choice(ranges)
+        L = lambda: rng.choice(consts)
+        d = rng.choice(["d0", "d1"])
+        out = [("sub", C(), ("dsome", d, D())), ("sub", C(), ("dall", d, D()))]
+        if rng.random() < 0.4:
+            out.append(("sub", C(), ("dlit", d, L())))
+        if ops:
+            out.append(("sub", C(), (rng.choice(["dsome", "dall"]), d, rng.choice(ops))))
+        if f == "dt-card":
+            out.append(("sub", C(), ("dcard", rng.choice(["min", "max", "exact"]), rng.randint(0, 3), d, D())))
+        if f == "dt-pdisj":
+            out += [("ddisj", "d0", "d1"), ("sub", C(), ("dsome", "d1" if d == "d0" else "d0", D()))]
+        if f == "dt-def":
+            out += [("ddef", "T0", D()), ("sub", C(), ("dsome", d, ("draw", "g:T0", "g:T0")))]
+        if self.inds and (f in ("dt-assert", "dt-npa") or rng.random() < 0.4):
+            a = rng.choice(self.inds)
+            out.append(("drelx", a, d, L()))
+            if rng.random() < 0.5:
+                out.append(("drelx", rng.choice(self.inds), d, L()))
+            if f == "dt-npa":
+                out.append(("dnpa", a, d, L()))
+        if f == "dt-assert" or rng.random() < 0.3:
+            out.append(("dfunc", d))
+        if rng.random() < 0.3:
+            out.append(("drng", d, D()))
+        return out
 
 
 def shrink_candidates(C):
@@ -1445,7 +1676,10 @@ def summarise_ours(run):
             "unsatisfiable": sorted(short(c) for c in v["unsat"]),
             "undetermined": sorted(short(c) for c in v["undet"]),
             "subsumptions": len(v["pairs"]), "named_classes": v["named_classes"],
-            "wall_ms": run["wall_ms"], "reason_ms": v["reason_ms"]}
+            "wall_ms": run["wall_ms"], "reason_ms": v["reason_ms"],
+            # Which bound stopped a run that ran out: a wall clock ("phase" or
+            # "global"), or "none" when only the depth, node or step cap did.
+            "binding_bound": v.get("binding_bound")}
 
 
 def summarise_hermit(q):
@@ -2072,6 +2306,8 @@ def minimise_case(env, row):
 
 def feature_present(f, axioms):
     text = " ".join(ax_fss(A) for A in axioms)
+    if f in DT_PROBE:
+        return any(p in text for p in DT_PROBE[f])
     probe = {"oneOf": "ObjectOneOf", "hasValue": "ObjectHasValue", "chain": "ObjectPropertyChain",
              "hasSelf": "ObjectHasSelf", "refl": "ReflexiveObjectProperty",
              "irrefl": "IrreflexiveObjectProperty", "asym": "AsymmetricObjectProperty",
@@ -2210,6 +2446,29 @@ def comparator_checks():
         _, feats = Generator(7, "owl2", i).build()
         if any(f in OPT_IN for f in feats):
             failures.append("generator: the default round-robin drew {} at {}".format(feats, i))
+    # The default draw is byte for byte the one the tool made before the
+    # datatype features: the digest is of that tool's output on these cases.
+    h = hashlib.sha256()
+    for fam in ("owl2", "shiq"):
+        for i in range(3 * len(FEATURES)):
+            axs, feats = Generator(7, fam, i).build()
+            h.update(to_turtle(axs).encode())
+            h.update(to_fss(axs).encode())
+            h.update(repr(feats).encode())
+    if h.hexdigest() != DEFAULT_DRAW_SHA256:
+        failures.append("generator: the default draw changed ({})".format(h.hexdigest()))
+    # Each datatype feature is drawn only when asked for, is present in what it
+    # draws, and renders to a document that declares each data property.
+    for f in DT_FEATURES:
+        for i in range(40):
+            axs, feats = Generator(7, "owl2", i, [f]).build()
+            if feats != [f] or not feature_present(f, axs):
+                failures.append("generator: --features {} gave {} without it at {}".format(f, feats, i))
+                break
+            ttl = to_turtle(axs)
+            for d in sorted(signature(axs)[2]):
+                if "g:{} a owl:DatatypeProperty .".format(d) not in ttl:
+                    failures.append("generator: {} at {} uses g:{} undeclared".format(f, i, d))
     # A generated name is a file name and part of a base IRI. A `[` in it made
     # the engine refuse every file of a subset run, which then compared nothing.
     for tag in (gen_tag("owl2", FEATURES), gen_tag("owl2", FEATURES[:6]), gen_tag("owl2", sub)):
@@ -2503,7 +2762,7 @@ def main(argv=None):
     p.add_argument("--gen-owl2", type=int, default=0, metavar="N")
     p.add_argument("--features", default="", metavar="NAMES",
                    help="comma-separated subset of FEATURES for --gen-owl2 (default: all, round-robin), "
-                        "or of OPT_IN (chains), which the default never draws")
+                        "or of OPT_IN (chains and the dt-* features), which the default never draws")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--engine", default=DEFAULT_BIN)
     p.add_argument("--java", default="java")

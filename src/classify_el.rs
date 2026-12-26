@@ -523,9 +523,34 @@ fn self_as_name(c: &Concept, it: &mut Interner) -> Concept {
         Concept::ForAll(r, f) => Concept::ForAll(*r, Box::new(self_as_name(f, it))),
         Concept::MinCard(r, n, f) => Concept::MinCard(*r, *n, Box::new(self_as_name(f, it))),
         Concept::MaxCard(r, n, f) => Concept::MaxCard(*r, *n, Box::new(self_as_name(f, it))),
-        Concept::Top | Concept::Bottom | Concept::Atom(_) | Concept::NegAtom(_) | Concept::ForAllPath(..) => {
-            c.clone()
-        }
+        Concept::Top
+        | Concept::Bottom
+        | Concept::Atom(_)
+        | Concept::NegAtom(_)
+        | Concept::ForAllPath(..)
+        | Concept::DataRange(_) => c.clone(),
+    }
+}
+
+/// A data range as the name the parser gave it, `{data:<the range>}`, and a
+/// complement as that name's complement: the datatype read as a class, as
+/// before the tableau read data ranges. The restriction stays on its data
+/// role, so a domain, a range or a sub-property of a data role acts on it as
+/// on an object role. Only entailments are lost: a model of the ontology
+/// gives one of the rewritten ontology when each data value takes the
+/// classes and the edges of one individual and a range's name holds the
+/// range's values, and the named classes keep their extensions.
+fn data_range_as_name(c: &Concept) -> Concept {
+    match c {
+        Concept::DataRange(d) if d.neg => Concept::NegAtom(d.id),
+        Concept::DataRange(d) => Concept::Atom(d.id),
+        Concept::And(cs) => Concept::And(cs.iter().map(data_range_as_name).collect()),
+        Concept::Or(cs) => Concept::Or(cs.iter().map(data_range_as_name).collect()),
+        Concept::Exists(r, f) => Concept::Exists(*r, Box::new(data_range_as_name(f))),
+        Concept::ForAll(r, f) => Concept::ForAll(*r, Box::new(data_range_as_name(f))),
+        Concept::MinCard(r, n, f) => Concept::MinCard(*r, *n, Box::new(data_range_as_name(f))),
+        Concept::MaxCard(r, n, f) => Concept::MaxCard(*r, *n, Box::new(data_range_as_name(f))),
+        _ => c.clone(),
     }
 }
 
@@ -544,6 +569,16 @@ pub fn classify(graph: &Arc<GraphStore>) -> anyhow::Result<ClassificationReport>
     }
     for c in p.individual_anon_types.values_mut().flatten() {
         *c = self_as_name(c, it);
+    }
+    for (a, b) in p.axioms.iter_mut().chain(p.disjoint_pairs.iter_mut()) {
+        *a = data_range_as_name(a);
+        *b = data_range_as_name(b);
+    }
+    for (_, c) in p.role_domains.iter_mut().chain(p.role_ranges.iter_mut()) {
+        *c = data_range_as_name(c);
+    }
+    for c in p.individual_anon_types.values_mut().flatten() {
+        *c = data_range_as_name(c);
     }
     let mut t = Normalised::new(p.thing_id, p.nothing_id);
 

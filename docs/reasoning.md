@@ -5,14 +5,19 @@ Native Rust SHOIQ tableaux reasoner. No JVM is required.
 The logic is SHOIQ: ALC with transitive roles, role hierarchies, inverse roles,
 nominals and qualified number restrictions. A `owl:oneOf` over individuals and
 an object `owl:hasValue` are read as nominals, and so are `owl:sameAs`,
-`owl:differentFrom` and `owl:AllDifferent` on named individuals. A data
-`owl:hasValue` or a data `owl:oneOf` is still flagged, and datatype ranges are
-skipped. The tableau reads `owl:hasSelf`, reflexive, irreflexive, and asymmetric
+`owl:differentFrom` and `owl:AllDifferent` on named individuals. The tableau
+reads `owl:hasSelf`, reflexive, irreflexive, and asymmetric
 properties, as well as disjoint object properties, negative object property
 assertions and property chains. The rules of Horrocks, Kutz and Sattler (KR 2006) are used to reason
-about these constructs. No model certificate is written when an axiom uses a
-nominal, a self restriction, disjoint properties or a property chain, because
-the Lean model has none of them. A refutation still is. Reading a nominal as a
+about these constructs. It also reads data properties and the datatypes and
+facets of the OWL 2 datatype map, a data `owl:hasValue` and a data `owl:oneOf`
+included, with each data value a node of its own (Horrocks and Sattler, IJCAI
+2001). An `xsd:pattern` facet, a string datatype defined by a pattern, an
+`rdf:langRange` facet and an `rdf:XMLLiteral` constant are read approximately
+and listed in `constructs_not_modelled`. No model certificate is written when
+an axiom uses a nominal, a self restriction, disjoint properties, a property
+chain, a data range or a data value, because the Lean model has none of them.
+A refutation still is. Reading a nominal as a
 plain class is weaker, so a clash found under that reading still holds. The
 measurements of the engine before nominals are in
 [benchmark/reasoner/regressions/README.md](../benchmark/reasoner/regressions/README.md).
@@ -58,7 +63,7 @@ settle its kind, nothing is inferred and the answer is withheld as before.
 | ABox reasoning | a:C | NamedIndividual |
 | Nominals | {a} | oneOf over individuals |
 | Nominal in a restriction | exists R.{a} | object hasValue |
-| Datatypes | d | Datatype ranges are skipped |
+| Datatypes | d | The OWL 2 datatype map and its facets, data oneOf, data hasValue |
 
 ## Agent-Based Parallel Classification
 
@@ -80,7 +85,7 @@ settle its kind, nothing is inferred and the answer is withheld as before.
 | `rdfs` | Subclass closure, domain/range inference. 6 of the 37 rules |
 | `owl-rl` | + transitive/symmetric/inverse, property chains, sameAs, functional properties, keys, equivalentClass. 24 of the 37 |
 | `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf, a qualified maximum cardinality of one. All 37 |
-| `owl-dl` | SHOIQ tableaux: satisfiability, classification, ABox reasoning, nominals, self restrictions, reflexive, irreflexive and asymmetric properties, disjoint properties, negative assertions and property chains. The graph is checked against OWL 2 DL first. A data hasValue or data oneOf is flagged and datatype ranges are skipped |
+| `owl-dl` | SHOIQ tableaux: satisfiability, classification, ABox reasoning, nominals, self restrictions, reflexive, irreflexive and asymmetric properties, disjoint properties, negative assertions, property chains, data properties and datatypes. The graph is checked against OWL 2 DL first. |
 
 ## Durable derivation tracking
 

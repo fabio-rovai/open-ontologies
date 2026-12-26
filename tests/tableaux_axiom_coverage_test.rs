@@ -84,11 +84,15 @@ fn an_equivalent_property_carries_the_others_restrictions() {
     assert!(supers(&v, "P").contains("Q"), "{v}");
 }
 
+/// A datatype outside the OWL 2 datatype map is read as a set this engine
+/// does not know, so the run says it is not complete. Rewritten with stage
+/// D: it used `xsd:integer`, which the engine now reads exactly (the next
+/// test).
 #[test]
 fn a_datatype_restriction_makes_the_run_say_it_is_not_complete() {
     let v = run("ex:age a owl:DatatypeProperty .\n\
                  ex:Adult a owl:Class ; rdfs:subClassOf\n\
-                   [ a owl:Restriction ; owl:onProperty ex:age ; owl:someValuesFrom xsd:integer ] .\n");
+                   [ a owl:Restriction ; owl:onProperty ex:age ; owl:someValuesFrom xsd:date ] .\n");
     assert_eq!(v["search_finished"], true, "{v}");
     assert_eq!(v["complete"], false, "{v}");
     let listed: Vec<&str> = v["constructs_not_modelled"]
@@ -97,5 +101,17 @@ fn a_datatype_restriction_makes_the_run_say_it_is_not_complete() {
         .iter()
         .map(|c| c["construct"].as_str().unwrap())
         .collect();
-    assert!(listed.contains(&"datatype restriction"), "{listed:?}");
+    assert!(listed.contains(&"datatype outside the OWL 2 datatype map"), "{listed:?}");
+}
+
+/// `Adult ⊑ ∃age.xsd:integer`, read by value. HermiT: consistent, `Adult`
+/// satisfiable.
+#[test]
+fn a_datatype_restriction_is_read_by_value() {
+    let v = run("ex:age a owl:DatatypeProperty .\n\
+                 ex:Adult a owl:Class ; rdfs:subClassOf\n\
+                   [ a owl:Restriction ; owl:onProperty ex:age ; owl:someValuesFrom xsd:integer ] .\n");
+    assert_eq!(v["search_finished"], true, "{v}");
+    assert_eq!(v["complete"], true, "{v}");
+    assert_eq!(v["consistent"], true, "{v}");
 }

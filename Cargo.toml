@@ -66,6 +66,9 @@ anyhow = "1"
 thiserror = "2"
 rayon = "1.10"
 csv = "1"
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
 quick-xml = { version = "0.37", features = ["serialize"] }
 serde_yaml = "0.9"
 calamine = { version = "0.39", features = ["chrono"] }

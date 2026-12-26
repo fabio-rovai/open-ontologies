@@ -6,6 +6,15 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **The `owl-dl` tableau reads data properties and datatypes.** The owl-dl
+  tableau now reads the data properties and datatypes of the OWL 2 datatype
+  map. The owl-dl tableau also reads the datatypes and facets of the OWL 2
+  datatype map. This change was tested on 2,000 random ontologies with
+  datatypes. It agreed with HermiT on 1,777 and did not give a wrong answer.
+  Before this change the owl-dl tableau agreed with HermiT on 181. The owl-dl
+  tableau reads patterns, language ranges and XML literals approximately and
+  lists them. It will not write a model certificate for an ontology that has a
+  data range or data value.
 - **The `owl-dl` tableau reads property chains.** The owl-dl tableau now
   reads property chains. In 2,000 random ontologies with nested chains, it
   agreed with HermiT on 1,965, timed out on 35, and gave no wrong answer.
@@ -187,6 +196,11 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **A blank node with a data value is read as an individual.** The owl-dl
+  tableau now reads a blank node which provides a value for a data property as
+  an anonymous individual. In the past, the value was dropped, so a blank node
+  with two values of a functional data property came back consistent and
+  complete. HermiT finds the ontology to be inconsistent.
 - **The owl-dl tableau no longer aborts when its depth cap is raised
   (#577).** The owl-dl tableau no longer aborts on a stack overflow when
   tableaux_max_depth is raised. Every 64 levels the search now continues in a

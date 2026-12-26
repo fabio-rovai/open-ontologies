@@ -487,12 +487,12 @@ fn has_value_carries_the_individual_s_type_into_a_subsumption() {
     assert_eq!(pairs(&v), pair_set(&[("A", "E")]));
 }
 
-/// A data value is no nominal. HermiT: consistent, no subsumption between
-/// `A` and `B`. The tableau reads `hasValue "5"` on a data property as an
-/// atom, which is not what it means, so the construct is still reported
-/// and the run does not call itself complete.
+/// A data value is no nominal, and it is read by value: `A ⊑ ∃age.{5}` and
+/// `B ⊑ ∃age.{5}` say nothing about each other. HermiT: consistent, no
+/// subsumption between `A` and `B`. Rewritten with stage D: the run used to
+/// list "owl:hasValue on a data value" and say it was not complete.
 #[test]
-fn a_data_has_value_is_still_reported() {
+fn a_data_has_value_is_read_by_value() {
     let v = owl_dl(
         r#"
         :age a owl:DatatypeProperty .
@@ -500,10 +500,11 @@ fn a_data_has_value_is_still_reported() {
         :B a owl:Class ; rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :age ; owl:hasValue "5"^^xsd:integer ] .
         "#,
     );
-    assert_eq!(v["complete"], false, "{v}");
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
     let reported: Vec<&str> =
         v["constructs_not_modelled"].as_array().unwrap().iter().filter_map(|c| c["construct"].as_str()).collect();
-    assert!(reported.contains(&"owl:hasValue on a data value"), "{reported:?}");
+    assert!(!reported.contains(&"owl:hasValue on a data value"), "{reported:?}");
     assert!(!reported.contains(&"owl:hasValue"), "{reported:?}");
     assert_eq!(pairs(&v), pair_set(&[]));
 }

@@ -591,25 +591,17 @@ fn an_asymmetric_role_adds_no_inverse_to_the_el_report() {
 }
 
 /// Disjointness between data properties is a statement about data values,
-/// which are not nodes here, so it stays listed. Datatypes are a later stage.
+/// which are data nodes now. HermiT: consistent. Rewritten with stage D:
+/// the run used to list "owl:propertyDisjointWith on data properties".
 #[test]
-fn disjoint_data_properties_stay_listed() {
+fn disjoint_data_properties_are_read() {
     let v = owl_dl(
         r#"
         :p a owl:DatatypeProperty ; owl:propertyDisjointWith :q . :q a owl:DatatypeProperty .
         "#,
     );
-    assert_eq!(v["complete"], false, "{v}");
-    let listed: Vec<String> = v["constructs_not_modelled"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| c["construct"].as_str().unwrap().to_string())
-        .collect();
-    assert!(
-        listed.contains(&"owl:propertyDisjointWith on data properties".to_string()),
-        "{listed:?}"
-    );
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
 }
 
 /// `owl:topObjectProperty` is not simple, so a disjointness that names it is
@@ -729,10 +721,11 @@ fn a_negative_assertion_on_an_undeclared_source_is_read() {
     );
 }
 
-/// A negative assertion about a data value needs datatypes, a later stage,
-/// so it stays listed.
+/// `¬p(a, "1")` with no value of `p` on `a`. HermiT: consistent. Rewritten
+/// with stage D: the run used to list "owl:NegativePropertyAssertion on a
+/// data value"; the assertion is `a : ∀p.¬{"1"}` now.
 #[test]
-fn a_negative_data_assertion_stays_listed() {
+fn a_negative_data_assertion_is_read() {
     let v = owl_dl(
         r#"
         :p a owl:DatatypeProperty . :a a owl:NamedIndividual .
@@ -740,17 +733,8 @@ fn a_negative_data_assertion_stays_listed() {
            owl:assertionProperty :p ; owl:targetValue "1" .
         "#,
     );
-    assert_eq!(v["complete"], false, "{v}");
-    let listed: Vec<String> = v["constructs_not_modelled"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| c["construct"].as_str().unwrap().to_string())
-        .collect();
-    assert!(
-        listed.contains(&"owl:NegativePropertyAssertion on a data value".to_string()),
-        "{listed:?}"
-    );
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
 }
 
 // ── 5. What the reports say ───────────────────────────────────────────
