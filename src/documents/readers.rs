@@ -1,0 +1,619 @@
+// SPDX-FileCopyrightText: 2026 Fabio Rovai
+// SPDX-License-Identifier: MIT
+
+//! Text out of `.txt`, `.md`, `.html`, `.docx` and `.pdf` files.
+//!
+//! Each reader returns the document's extracted text, which is what every
+//! offset, chunk and quote check downstream is measured against, and the
+//! SHA-256 of the file's bytes, which is what makes a chunk id stale when the
+//! file changes. Nothing is truncated. A PDF is read page by page from its
+//! text layer, and a PDF without one is reported as such rather than read as
+//! empty: there is no OCR here.
+
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+/// The formats this module reads, by file extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    Txt,
+    Markdown,
+    Html,
+    Docx,
+    Pdf,
+}
+
+impl Format {
+    /// The format a path's extension names, case ignored.
+    pub fn of(path: &Path) -> Option<Format> {
+        let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+        match ext.as_str() {
+            "txt" => Some(Format::Txt),
+            "md" | "markdown" => Some(Format::Markdown),
+            "html" | "htm" => Some(Format::Html),
+            "docx" => Some(Format::Docx),
+            "pdf" => Some(Format::Pdf),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Format::Txt => "txt",
+            Format::Markdown => "markdown",
+            Format::Html => "html",
+            Format::Docx => "docx",
+            Format::Pdf => "pdf",
+        }
+    }
+}
+
+/// One page of a PDF, as a span of the document's extracted text, in
+/// characters.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Page {
+    pub number: u32,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// A document as read: where it is, what its bytes hash to, and its text.
+#[derive(Clone, Debug)]
+pub struct Document {
+    /// Absolute path.
+    pub path: PathBuf,
+    /// SHA-256 of the file's bytes, lower-case hex.
+    pub sha256: String,
+    pub format: Format,
+    pub text: String,
+    /// Empty except for a PDF.
+    pub pages: Vec<Page>,
+}
+
+/// Why a file was not read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadError {
+    /// The extension is not one this module reads.
+    Unsupported,
+    /// A PDF whose pages carry no text.
+    NoTextLayer,
+    /// The file could not be opened or parsed.
+    Unreadable(String),
+}
+
+impl std::fmt::Display for ReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ReadError::Unsupported => {
+                write!(
+                    f,
+                    "not a format this reads (.txt, .md, .markdown, .html, .htm, .docx, .pdf)"
+                )
+            }
+            ReadError::NoTextLayer => write!(f, "no text layer, not read"),
+            ReadError::Unreadable(why) => write!(f, "{why}"),
+        }
+    }
+}
+
+/// SHA-256 of `bytes`, lower-case hex.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// Read one file.
+pub fn read_document(path: &Path) -> Result<Document, ReadError> {
+    let format = Format::of(path).ok_or(ReadError::Unsupported)?;
+    let bytes = std::fs::read(path)
+        .map_err(|e| ReadError::Unreadable(format!("cannot read {}: {e}", path.display())))?;
+    read_bytes(path, &bytes, format)
+}
+
+/// Read a file's bytes as `format`, with `path` recorded as where they came
+/// from.
+pub fn read_bytes(path: &Path, bytes: &[u8], format: Format) -> Result<Document, ReadError> {
+    let sha256 = sha256_hex(bytes);
+    let (text, pages) = match format {
+        Format::Txt | Format::Markdown => (decode_text(bytes), Vec::new()),
+        Format::Html => (html_to_text(&decode_text(bytes)), Vec::new()),
+        Format::Docx => (docx_text(bytes)?, Vec::new()),
+        Format::Pdf => pdf_text(bytes)?,
+    };
+    Ok(Document {
+        path: path.to_path_buf(),
+        sha256,
+        format,
+        text,
+        pages,
+    })
+}
+
+/// A path that was given or found and not read, with the reason.
+#[derive(Clone, Debug, Serialize)]
+pub struct Skipped {
+    pub path: String,
+    pub reason: String,
+}
+
+/// The documents under some paths, and the files among them that are not
+/// documents.
+#[derive(Clone, Debug, Default)]
+pub struct Listing {
+    /// Absolute paths, in the order given, each folder's files in sorted
+    /// order, without duplicates.
+    pub files: Vec<PathBuf>,
+    pub skipped: Vec<Skipped>,
+}
+
+/// List the documents under `inputs`: each file named, and every file under
+/// each folder named, recursively and in sorted order. A file of another
+/// format is listed as skipped, never dropped in silence. A symbolic link to
+/// a folder is not followed, so a link cycle cannot make this loop.
+pub fn list_documents(inputs: &[PathBuf]) -> Listing {
+    let mut listing = Listing::default();
+    let mut seen = std::collections::BTreeSet::new();
+    for input in inputs {
+        let absolute = std::path::absolute(input).unwrap_or_else(|_| input.clone());
+        visit(&absolute, true, &mut listing, &mut seen);
+    }
+    listing
+}
+
+fn visit(
+    p: &Path,
+    named: bool,
+    listing: &mut Listing,
+    seen: &mut std::collections::BTreeSet<PathBuf>,
+) {
+    let skip = |listing: &mut Listing, reason: String| {
+        listing.skipped.push(Skipped {
+            path: p.display().to_string(),
+            reason,
+        });
+    };
+    let link = std::fs::symlink_metadata(p)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+    let meta = match std::fs::metadata(p) {
+        Ok(m) => m,
+        Err(e) => return skip(listing, format!("cannot read: {e}")),
+    };
+    if meta.is_dir() {
+        if link && !named {
+            return skip(listing, "a link to a folder, not followed".to_string());
+        }
+        let mut entries: Vec<PathBuf> = match std::fs::read_dir(p) {
+            Ok(rd) => rd.filter_map(|e| e.ok().map(|e| e.path())).collect(),
+            Err(e) => return skip(listing, format!("cannot list: {e}")),
+        };
+        entries.sort();
+        for e in entries {
+            visit(&e, false, listing, seen);
+        }
+    } else if Format::of(p).is_none() {
+        skip(listing, ReadError::Unsupported.to_string());
+    } else if seen.insert(p.to_path_buf()) {
+        listing.files.push(p.to_path_buf());
+    }
+}
+
+/// Bytes as text: UTF-8, or UTF-16 with a byte-order mark, with a UTF-8
+/// byte-order mark dropped and line endings made `\n`. Invalid UTF-8 is
+/// replaced, not refused, so one bad byte does not lose a document.
+fn decode_text(bytes: &[u8]) -> String {
+    let text = if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        let units: Vec<u16> = rest
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        let units: Vec<u16> = rest
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_be_bytes(*c))
+            .collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        let rest = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+        String::from_utf8_lossy(rest).into_owned()
+    };
+    unify_line_endings(&text)
+}
+
+fn unify_line_endings(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// Elements whose content is not text a reader sees.
+const DROPPED_ELEMENTS: [&str; 4] = ["script", "style", "template", "noscript"];
+
+/// Elements that start and end a block, so their text becomes a paragraph.
+const BLOCK_ELEMENTS: [&str; 33] = [
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "body",
+    "caption",
+    "dd",
+    "div",
+    "dl",
+    "dt",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hr",
+    "li",
+    "main",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "section",
+    "table",
+    "title",
+    "tr",
+    "ul",
+];
+
+/// HTML as text: tags dropped, `script` and `style` removed with their
+/// content, comments removed, common entities decoded, whitespace collapsed
+/// as a browser would, and each block element its own paragraph.
+pub fn html_to_text(html: &str) -> String {
+    let mut out = String::with_capacity(html.len() / 2);
+    let lower = html.to_ascii_lowercase();
+    let bytes = html.as_bytes();
+    let mut i = 0;
+    let mut text_start = 0;
+    let flush = |out: &mut String, s: &str| push_collapsed(out, &decode_entities(s));
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        flush(&mut out, &html[text_start..i]);
+        if lower[i..].starts_with("<!--") {
+            i = lower[i..]
+                .find("-->")
+                .map(|j| i + j + 3)
+                .unwrap_or(bytes.len());
+            text_start = i;
+            continue;
+        }
+        let end = tag_end(bytes, i);
+        let tag = lower[i + 1..end].trim_end_matches('>');
+        let closing = tag.starts_with('/');
+        let name: String = tag
+            .trim_start_matches('/')
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect();
+        i = end;
+        if !closing && DROPPED_ELEMENTS.contains(&name.as_str()) {
+            let close = format!("</{name}");
+            i = lower[i..]
+                .find(&close)
+                .map(|j| tag_end(bytes, i + j))
+                .unwrap_or(bytes.len());
+        } else if name == "br" {
+            out.push('\n');
+        } else if BLOCK_ELEMENTS.contains(&name.as_str()) {
+            out.push_str("\n\n");
+        } else if name == "td" || name == "th" {
+            out.push(' ');
+        }
+        text_start = i;
+    }
+    flush(&mut out, &html[text_start.min(html.len())..]);
+    tidy_paragraphs(&out)
+}
+
+/// The index just past the `>` that closes the tag opened at `start`, quoted
+/// attribute values skipped.
+fn tag_end(bytes: &[u8], start: usize) -> usize {
+    let mut quote = None;
+    let mut j = start + 1;
+    while j < bytes.len() {
+        let b = bytes[j];
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => quote = Some(b),
+            None if b == b'>' => return j + 1,
+            None => {}
+        }
+        j += 1;
+    }
+    bytes.len()
+}
+
+/// Append `s` with every run of whitespace made one space.
+fn push_collapsed(out: &mut String, s: &str) {
+    for c in s.chars() {
+        if c.is_whitespace() && c != '\u{a0}' {
+            if !out.ends_with([' ', '\n']) && !out.is_empty() {
+                out.push(' ');
+            }
+        } else {
+            out.push(c);
+        }
+    }
+}
+
+/// Lines trimmed, and blank lines between paragraphs made exactly one.
+fn tidy_paragraphs(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut blank = 0usize;
+    for line in text.split('\n') {
+        let line = line.trim_matches(|c: char| c == ' ' || c == '\t');
+        if line.is_empty() {
+            blank += 1;
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str(if blank > 0 { "\n\n" } else { "\n" });
+        }
+        out.push_str(line);
+        blank = 0;
+    }
+    out
+}
+
+/// The named entities a document is likely to carry, and numeric references.
+/// An entity not listed is left as written.
+pub fn decode_entities(s: &str) -> String {
+    if !s.contains('&') {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        let decoded = tail.find(';').filter(|&j| j <= 12).and_then(|j| {
+            let name = &tail[1..j];
+            let c = if let Some(num) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
+                u32::from_str_radix(num, 16).ok().and_then(char::from_u32)
+            } else if let Some(num) = name.strip_prefix('#') {
+                num.parse::<u32>().ok().and_then(char::from_u32)
+            } else {
+                named_entity(name)
+            };
+            c.map(|c| (c, j + 1))
+        });
+        match decoded {
+            Some((c, len)) => {
+                out.push(c);
+                rest = &tail[len..];
+            }
+            None => {
+                out.push('&');
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn named_entity(name: &str) -> Option<char> {
+    Some(match name {
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "nbsp" => '\u{a0}',
+        "ndash" => '\u{2013}',
+        "mdash" => '\u{2014}',
+        "lsquo" => '\u{2018}',
+        "rsquo" => '\u{2019}',
+        "ldquo" => '\u{201c}',
+        "rdquo" => '\u{201d}',
+        "hellip" => '\u{2026}',
+        "copy" => '\u{a9}',
+        "reg" => '\u{ae}',
+        "trade" => '\u{2122}',
+        "euro" => '\u{20ac}',
+        "pound" => '\u{a3}',
+        "yen" => '\u{a5}',
+        "cent" => '\u{a2}',
+        "sect" => '\u{a7}',
+        "deg" => '\u{b0}',
+        "middot" => '\u{b7}',
+        "bull" => '\u{2022}',
+        "shy" => '\u{ad}',
+        _ => return None,
+    })
+}
+
+/// The text of a `.docx`: the runs of `word/document.xml`, one paragraph per
+/// `w:p`, with tabs and line breaks kept. Deleted text in tracked changes
+/// (`w:delText`) and field instructions are not text and are left out.
+pub fn docx_text(bytes: &[u8]) -> Result<String, ReadError> {
+    use quick_xml::events::Event;
+    use std::io::Read;
+    let unreadable = |what: String| ReadError::Unreadable(format!("not a readable .docx: {what}"));
+    let mut archive =
+        zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| unreadable(e.to_string()))?;
+    let mut xml = String::new();
+    archive
+        .by_name("word/document.xml")
+        .map_err(|e| unreadable(format!("word/document.xml: {e}")))?
+        .read_to_string(&mut xml)
+        .map_err(|e| unreadable(format!("word/document.xml: {e}")))?;
+    let mut reader = quick_xml::Reader::from_str(&xml);
+    let mut out = String::new();
+    let mut in_text = false;
+    loop {
+        match reader.read_event().map_err(|e| unreadable(e.to_string()))? {
+            Event::Start(e) if e.local_name().as_ref() == b"t" => in_text = true,
+            Event::End(e) if e.local_name().as_ref() == b"t" => in_text = false,
+            Event::Empty(e) => match e.local_name().as_ref() {
+                b"tab" => out.push('\t'),
+                b"br" | b"cr" => out.push('\n'),
+                _ => {}
+            },
+            Event::End(e) if e.local_name().as_ref() == b"p" => out.push_str("\n\n"),
+            Event::Text(t) if in_text => {
+                out.push_str(&t.unescape().map_err(|e| unreadable(e.to_string()))?);
+            }
+            Event::CData(t) if in_text => out.push_str(&String::from_utf8_lossy(&t)),
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    Ok(tidy_paragraphs(&unify_line_endings(&out)))
+}
+
+/// The most content one PDF page may decompress to.
+const PDF_PAGE_LIMIT: usize = 64 * 1024 * 1024;
+
+/// The text layer of a PDF, page by page, and the span each page has in the
+/// text. Pages are separated by a blank line, so no paragraph runs across a
+/// page break.
+pub fn pdf_text(bytes: &[u8]) -> Result<(String, Vec<Page>), ReadError> {
+    // A malformed file can panic deep inside a parser. That is one unreadable
+    // document, not a reason to lose the rest of a folder.
+    let parsed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| pdf_pages(bytes)))
+        .map_err(|_| ReadError::Unreadable("the PDF parser failed on this file".to_string()))??;
+    let mut text = String::new();
+    let mut pages = Vec::new();
+    let mut chars = 0usize;
+    for (number, page_text) in parsed {
+        let page_text = tidy_paragraphs(&unify_line_endings(&page_text));
+        if page_text.is_empty() {
+            continue;
+        }
+        if !text.is_empty() {
+            text.push_str("\n\n");
+            chars += 2;
+        }
+        let start = chars;
+        chars += page_text.chars().count();
+        text.push_str(&page_text);
+        pages.push(Page {
+            number,
+            start,
+            end: chars,
+        });
+    }
+    if pages.is_empty() {
+        return Err(ReadError::NoTextLayer);
+    }
+    Ok((text, pages))
+}
+
+/// Each page's number and the text its content stream shows, in order.
+///
+/// Walks the content stream itself rather than calling `extract_text`, which
+/// writes nothing between two lines placed with `Td`, so the last word of one
+/// line ran into the first word of the next.
+fn pdf_pages(bytes: &[u8]) -> Result<Vec<(u32, String)>, ReadError> {
+    use lopdf::Object;
+    let doc = lopdf::Document::load_mem(bytes)
+        .map_err(|e| ReadError::Unreadable(format!("not a readable PDF: {e}")))?;
+    let mut out = Vec::new();
+    for (number, page_id) in doc.get_pages() {
+        let fonts = doc.get_page_fonts(page_id).unwrap_or_default();
+        let encodings: std::collections::BTreeMap<Vec<u8>, lopdf::Encoding> = fonts
+            .into_iter()
+            .filter_map(|(name, font)| {
+                font.get_font_encoding_with_limit(&doc, PDF_PAGE_LIMIT)
+                    .ok()
+                    .map(|e| (name, e))
+            })
+            .collect();
+        let Ok(data) = doc.get_page_content_with_limit(page_id, PDF_PAGE_LIMIT) else {
+            out.push((number, String::new()));
+            continue;
+        };
+        let Ok(content) = lopdf::content::Content::decode(&data) else {
+            out.push((number, String::new()));
+            continue;
+        };
+        let mut text = String::new();
+        let mut encoding = None;
+        let newline = |text: &mut String| {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+        };
+        let show = |text: &mut String, encoding: Option<&lopdf::Encoding>, operands: &[Object]| {
+            let Some(encoding) = encoding else { return };
+            for operand in operands {
+                match operand {
+                    Object::String(bytes, _) => {
+                        let _ = encoding.write_to_string(bytes, text);
+                    }
+                    Object::Array(items) => {
+                        for item in items {
+                            match item {
+                                Object::String(bytes, _) => {
+                                    let _ = encoding.write_to_string(bytes, text);
+                                }
+                                // A large negative adjustment is a word space set by kerning.
+                                Object::Integer(n) if *n < -100 => text.push(' '),
+                                Object::Real(n) if *n < -100.0 => text.push(' '),
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        };
+        for op in &content.operations {
+            match op.operator.as_str() {
+                "Tf" => {
+                    encoding = op
+                        .operands
+                        .first()
+                        .and_then(|o| o.as_name().ok())
+                        .and_then(|n| encodings.get(n));
+                }
+                "Tj" | "TJ" => show(&mut text, encoding, &op.operands),
+                "'" => {
+                    newline(&mut text);
+                    show(&mut text, encoding, &op.operands);
+                }
+                "\"" => {
+                    newline(&mut text);
+                    show(&mut text, encoding, op.operands.get(2..).unwrap_or(&[]));
+                }
+                "T*" | "ET" => newline(&mut text),
+                "Td" | "TD" => {
+                    let ty = op
+                        .operands
+                        .get(1)
+                        .and_then(|o| o.as_float().ok())
+                        .unwrap_or(0.0);
+                    if ty != 0.0 {
+                        newline(&mut text);
+                    } else if !text.ends_with([' ', '\n']) && !text.is_empty() {
+                        text.push(' ');
+                    }
+                }
+                "Tm" => newline(&mut text),
+                _ => {}
+            }
+        }
+        out.push((number, text));
+    }
+    Ok(out)
+}
