@@ -1,0 +1,304 @@
+// SPDX-FileCopyrightText: 2026 Fabio Rovai
+// SPDX-License-Identifier: MIT
+
+//! The summary a reading opens with, and the report as text for a person.
+
+use serde_json::Value;
+
+use super::gates::{
+    MISSING_FIELD, NOT_A_TERM, QUOTE_NOT_IN_DOCUMENT, VALUE_NOT_IN_QUOTE, WRONG_KIND,
+};
+use super::store::{Conflict, RejectedView};
+
+/// What one reading, or the whole store, comes to.
+#[derive(Clone, Debug, Default)]
+pub struct Tally {
+    pub documents: usize,
+    pub chunks: usize,
+    pub already_read: usize,
+    pub kept: usize,
+    pub rejected: Vec<RejectedView>,
+    pub failed_chunks: usize,
+    pub skipped: usize,
+    pub pending_chunks: usize,
+    pub conflicts: Vec<Conflict>,
+}
+
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn and_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [init @ .., last] => format!("{} and {last}", init.join(", ")),
+    }
+}
+
+/// The phrase a rejection reason is counted under.
+fn dropped_phrase(reason: &str) -> &'static str {
+    if reason.starts_with(QUOTE_NOT_IN_DOCUMENT) {
+        "whose quote is not in the document"
+    } else if reason.starts_with(VALUE_NOT_IN_QUOTE) {
+        "whose value is not in the quote"
+    } else if reason.starts_with(NOT_A_TERM) {
+        "that use a term not in the ontology"
+    } else if reason.starts_with(WRONG_KIND) {
+        "whose property takes the other kind of object"
+    } else if reason.starts_with(MISSING_FIELD) {
+        "with a field missing or empty"
+    } else {
+        "for another reason"
+    }
+}
+
+fn file_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string())
+}
+
+fn place(document: &str, page: Option<u32>) -> String {
+    match page {
+        Some(p) => format!("{}, page {p}", file_name(document)),
+        None => file_name(document),
+    }
+}
+
+/// One contradiction in a sentence: `Acme Ltd's chief executive is Jane Doe
+/// (minutes.pdf, page 2) and John Roe (release.md)`.
+pub fn conflict_phrase(c: &Conflict) -> String {
+    let mut seen: Vec<String> = Vec::new();
+    let mut parts: Vec<String> = Vec::new();
+    for v in &c.values {
+        let key = super::names::normalise_label(&v.value);
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        parts.push(format!("{} ({})", v.value, place(&v.document, v.page)));
+    }
+    format!("{}'s {} is {}", c.subject, c.predicate, and_list(&parts))
+}
+
+/// The contradictions sentence: none, one, or the first three of many.
+pub fn conflicts_sentence(conflicts: &[Conflict]) -> String {
+    match conflicts.len() {
+        0 => "Found no contradictions.".to_string(),
+        1 => format!("Found 1 contradiction: {}.", conflict_phrase(&conflicts[0])),
+        n => {
+            let shown: Vec<String> = conflicts.iter().take(3).map(conflict_phrase).collect();
+            let more = if n > 3 {
+                format!("; and {} more", n - 3)
+            } else {
+                String::new()
+            };
+            format!("Found {n} contradictions: {}{more}.", shown.join("; "))
+        }
+    }
+}
+
+/// The plain summary a reading opens with.
+pub fn summary(t: &Tally) -> String {
+    let mut out: Vec<String> = Vec::new();
+    out.push(format!(
+        "Read {} in {}.",
+        plural(t.documents, "document", "documents"),
+        plural(t.chunks, "chunk", "chunks")
+    ));
+    if t.already_read > 0 {
+        out.push(format!(
+            "{} already read and unchanged.",
+            if t.already_read == 1 {
+                "1 was".to_string()
+            } else {
+                format!("{} were", t.already_read)
+            }
+        ));
+    }
+    out.push(match t.kept {
+        0 => "Kept no facts.".to_string(),
+        1 => "Kept 1 fact, with the sentence it came from.".to_string(),
+        n => format!("Kept {n} facts, each with the sentence it came from."),
+    });
+    let mut counts: Vec<(&'static str, usize)> = Vec::new();
+    for r in &t.rejected {
+        let phrase = dropped_phrase(&r.reason);
+        match counts.iter_mut().find(|(p, _)| *p == phrase) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((phrase, 1)),
+        }
+    }
+    if counts.is_empty() {
+        out.push("Dropped none.".to_string());
+    } else {
+        let parts: Vec<String> = counts.iter().map(|(p, n)| format!("{n} {p}")).collect();
+        out.push(format!("Dropped {}.", and_list(&parts)));
+    }
+    if t.failed_chunks > 0 {
+        out.push(format!(
+            "The extractor failed on {}, listed below.",
+            plural(t.failed_chunks, "chunk", "chunks")
+        ));
+    }
+    if t.pending_chunks > 0 {
+        out.push(format!(
+            "{} handed out {} no facts added yet.",
+            plural(t.pending_chunks, "chunk", "chunks"),
+            if t.pending_chunks == 1 { "has" } else { "have" }
+        ));
+    }
+    if t.skipped > 0 {
+        out.push(format!(
+            "Skipped {}, listed below.",
+            plural(t.skipped, "file", "files")
+        ));
+    }
+    out.push(conflicts_sentence(&t.conflicts));
+    out.join(" ")
+}
+
+fn s(v: &Value) -> &str {
+    v.as_str().unwrap_or_default()
+}
+
+fn page(v: &Value) -> Option<u32> {
+    v.as_u64().map(|p| p as u32)
+}
+
+/// The report as text for a person: the summary, then each list that is not
+/// empty.
+pub fn human(report: &Value) -> String {
+    let mut out = String::new();
+    out.push_str(s(&report["summary"]));
+    out.push('\n');
+    if let Some(cs) = report["conflicts"].as_array().filter(|c| !c.is_empty()) {
+        out.push_str("\nContradictions\n");
+        for c in cs {
+            out.push_str(&format!(
+                "  {}'s {} ({})\n",
+                s(&c["subject"]),
+                s(&c["predicate"]),
+                s(&c["basis"])
+            ));
+            for v in c["values"].as_array().into_iter().flatten() {
+                out.push_str(&format!(
+                    "    {}  {}\n      \"{}\"\n",
+                    s(&v["value"]),
+                    place(s(&v["document"]), page(&v["page"])),
+                    s(&v["quote"])
+                ));
+            }
+        }
+    }
+    if let Some(rs) = report["rejected"].as_array().filter(|r| !r.is_empty()) {
+        out.push_str("\nDropped facts\n");
+        for r in rs {
+            let f = &r["fact"];
+            out.push_str(&format!(
+                "  {} (chunk {}): {}\n    {} / {} / {}: \"{}\"\n",
+                place(s(&r["document"]), page(&r["page"])),
+                s(&r["chunk_id"]),
+                s(&r["reason"]),
+                f["subject"].as_str().unwrap_or("?"),
+                f["predicate"].as_str().unwrap_or("?"),
+                f["object"].as_str().unwrap_or("?"),
+                f["quote"].as_str().unwrap_or(""),
+            ));
+        }
+    }
+    if let Some(fs) = report["failed_chunks"].as_array().filter(|f| !f.is_empty()) {
+        out.push_str("\nChunks the extractor failed on\n");
+        for f in fs {
+            out.push_str(&format!(
+                "  {} (chunk {}): {}\n",
+                place(s(&f["document"]), page(&f["page"])),
+                s(&f["chunk_id"]),
+                s(&f["reason"])
+            ));
+        }
+    }
+    if let Some(ps) = report["pending_chunks"]
+        .as_array()
+        .filter(|p| !p.is_empty())
+    {
+        out.push_str("\nChunks with no facts added yet\n");
+        for p in ps {
+            out.push_str(&format!(
+                "  {} (chunk {})\n",
+                file_name(s(&p["document"])),
+                s(&p["chunk_id"])
+            ));
+        }
+    }
+    if let Some(ss) = report["skipped"].as_array().filter(|s| !s.is_empty()) {
+        out.push_str("\nSkipped\n");
+        for k in ss {
+            out.push_str(&format!("  {}: {}\n", s(&k["path"]), s(&k["reason"])));
+        }
+    }
+    if let Some(checks) = report["checks"].as_object().filter(|c| !c.is_empty()) {
+        out.push_str("\nChecks\n");
+        if let Some(sh) = checks.get("shacl") {
+            out.push_str(&format!(
+                "  SHACL: {}\n",
+                if sh["conforms"] == Value::Bool(true) {
+                    "conforms".to_string()
+                } else {
+                    format!("{} violation(s)", sh["violation_count"])
+                }
+            ));
+            for v in sh["violations"].as_array().into_iter().flatten() {
+                out.push_str(&format!(
+                    "    {}: {}\n",
+                    s(&v["focus_node"]),
+                    s(&v["message"])
+                ));
+                for src in v["sources"].as_array().into_iter().flatten() {
+                    out.push_str(&format!(
+                        "      {}: \"{}\"\n",
+                        place(s(&src["document"]), page(&src["page"])),
+                        s(&src["quote"])
+                    ));
+                }
+            }
+        }
+        if let Some(dl) = checks.get("owl_dl") {
+            let verdict = match &dl["consistent"] {
+                Value::Bool(true) => "consistent".to_string(),
+                Value::Bool(false) => "inconsistent".to_string(),
+                _ => "not determined".to_string(),
+            };
+            out.push_str(&format!("  OWL 2 DL: {verdict}\n"));
+            for n in dl["named"].as_array().into_iter().flatten() {
+                for src in n["sources"].as_array().into_iter().flatten() {
+                    out.push_str(&format!(
+                        "    {}: \"{}\"\n",
+                        place(s(&src["document"]), page(&src["page"])),
+                        s(&src["quote"])
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(ds) = report["documents"].as_array().filter(|d| !d.is_empty()) {
+        out.push_str("\nDocuments\n");
+        for d in ds {
+            let chunks = d["chunks"].as_u64().unwrap_or(0) as usize;
+            let reason = d["reason"]
+                .as_str()
+                .map(|r| format!(": {r}"))
+                .unwrap_or_default();
+            out.push_str(&format!(
+                "  {}  {}, {}{reason}\n",
+                s(&d["path"]),
+                s(&d["status"]),
+                plural(chunks, "chunk", "chunks")
+            ));
+        }
+    }
+    out
+}

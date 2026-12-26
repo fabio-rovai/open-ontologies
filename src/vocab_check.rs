@@ -140,6 +140,20 @@ fn declared(
     Ok(out)
 }
 
+/// The classes and the properties `onto` declares, by the same reading the
+/// check below polices data with, terms in the standard namespaces left out.
+/// Document reading's vocabulary gate (`crate::documents`) asks this, so a
+/// term that gate accepts is one this check would accept too.
+pub fn declared_terms(onto: &Arc<GraphStore>) -> anyhow::Result<(BTreeSet<String>, BTreeSet<String>)> {
+    let standard = |t: &String| STD_NS.contains(&ns_of(t).as_str());
+    let classes = declared(onto, CLASS_FILTER, CLASS_AXIOM_FILTER)?;
+    let properties = declared(onto, PROPERTY_FILTER, PROPERTY_AXIOM_FILTER)?;
+    Ok((
+        classes.into_iter().filter(|t| !standard(t)).collect(),
+        properties.into_iter().filter(|t| !standard(t)).collect(),
+    ))
+}
+
 /// Closed-world vocabulary check of `data_ttl` against the loaded ontology `onto`.
 /// `extra_ns` adds namespaces to police beyond the ontology's own.
 /// Returns a JSON `VocabReport`.
