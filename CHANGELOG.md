@@ -6,6 +6,22 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **Documents are read into the store, each fact with its sentence.** The new
+  `read` and `conflicts` commands read .txt, .md, .html, .docx and .pdf files
+  into the store. In the `read` command, a fact is only kept if the sentence it
+  came from is in the document and its value is in that sentence, and the
+  sentence is stored with it. The `conflicts` command lists the contradictions
+  between documents with both sources. The `read` command will skip files that
+  have not changed and replace the facts of those files that have changed.
+- **The agent, or any OpenAI-compatible endpoint, extracts the facts.** In an
+  MCP client, the calling agent reads the documents without a key, and can do
+  so using the three new tools: `onto_documents_read`, `onto_documents_add`
+  and `onto_documents_report`. On the command line, `read` uses any
+  OpenAI-compatible endpoint identified by `ONTO_LLM_BASE_URL` and
+  `ONTO_LLM_MODEL`. It will load a schema if the `--ontology` option is used,
+  and will only load facts in the terms of the schema, and will write the
+  graph to a .ttl file if the `--out` option is used, or to a .trig file with
+  the sources.
 - **The `owl-dl` tableau applies keys.** The owl-dl tableau now applies
   owl:hasKey to named individuals, for a key on a named class, its complement
   or owl:Thing. It applies them over simple object properties and data
@@ -177,6 +193,10 @@ All notable changes to Open Ontologies are documented here.
 
 ### Changed
 
+- **Document sources live in their own named graph,
+  `https://open-ontologies.org/graph/sources`.** The reasoner and SHACL
+  validation do not include the sources graph. The Turtle or N-Triples save
+  will not include the sources graph, but the save to TriG will include it.
 - **`reason --track-derivations` records a key and a property chain in
   product form (#529).** Since #518, a tracked run was refused when one
   conclusion had more than 10,000 instances of a key or a property chain,
@@ -213,6 +233,12 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **`onto_extract_scaffold` marks required properties (#584).** Before this
+  change, `onto_extract_scaffold` marked every property as optional, which
+  resulted in `onto_extract_validate` not reporting any missing required
+  fields. Now, a property is marked required when a SHACL shape has a
+  `sh:minCount` of 1 or more, or when an OWL restriction has a minimum or exact
+  cardinality of 1 or more, or a `someValuesFrom`.
 - **A blank node with an object property assertion is read as an anonymous
   individual (#581).** The owl-dl tableau now reads a blank node with an
   object property assertion as an anonymous individual. Before, it dropped a

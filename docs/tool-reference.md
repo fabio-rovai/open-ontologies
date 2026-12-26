@@ -36,9 +36,9 @@ exactly the surface it has today.
 - `governance`: change an ontology in production and answer for it afterwards.
   Plan, apply, lock, drift, monitor, policy, packs, conservativity and the
   lineage trail.
-- `data`: land external data in the graph and keep it there. File and SQL
-  ingest, schema induction, mapping, CDC watermarks, and the two temporal
-  clocks.
+- `data`: land external data in the graph and keep it there. File, document
+  and SQL ingest, schema induction, mapping, CDC watermarks, and the two
+  temporal clocks.
 - `planning`: act on the graph under laws. Registered actions, BC+ invariants
   and defaults, PDDL compilation and plan validation.
 - `retrieval`: ground a model on the graph. Neighbourhood slices, modules,
