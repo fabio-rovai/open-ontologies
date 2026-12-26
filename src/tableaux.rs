@@ -171,6 +171,7 @@ const OWL_DISTINCT_MEMBERS: &str = "<http://www.w3.org/2002/07/owl#distinctMembe
 const RDFS_DATATYPE: &str = "<http://www.w3.org/2000/01/rdf-schema#Datatype>";
 const RDFS_LITERAL: &str = "<http://www.w3.org/2000/01/rdf-schema#Literal>";
 const RDF_LANG_STRING: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#langString>";
+const RDF_PLAIN_LITERAL: &str = "<http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral>";
 const OWL_ON_DATATYPE: &str = "<http://www.w3.org/2002/07/owl#onDatatype>";
 const OWL_WITH_RESTRICTIONS: &str = "<http://www.w3.org/2002/07/owl#withRestrictions>";
 const OWL_DATATYPE_COMPLEMENT_OF: &str = "<http://www.w3.org/2002/07/owl#datatypeComplementOf>";
@@ -518,6 +519,12 @@ struct LiteralCensus {
     spellings: HashMap<crate::datatypes::Value, BTreeSet<String>>,
     /// Some `xsd:length`, `xsd:minLength` or `xsd:maxLength` facet exists.
     length_facets: bool,
+    /// Some data range is the whole of `rdf:PlainLiteral` or a restriction
+    /// of it with no `xsd:pattern` or `rdf:langRange` facet. HermiT finds no
+    /// value on a data node that holds such a range with a pattern or
+    /// language range, or with the complement of one, where the
+    /// specification finds some, so `data_range` reports those ranges.
+    whole_plain: bool,
     /// Both `"0.0"^^xsd:double` and `"-0.0"^^xsd:double` occur.
     double_zeros: bool,
     /// The octets some `xsd:hexBinary` and some `xsd:base64Binary` share.
@@ -532,10 +539,30 @@ impl LiteralCensus {
         let mut c = LiteralCensus::default();
         let (mut hex, mut b64) = (HashSet::new(), HashSet::new());
         let (mut pos, mut neg) = (false, false);
-        for pairs in index.by_subject.values() {
+        // Whether a datatype restriction has a pattern or language range.
+        let text_facets = |node: &str| {
+            index.object(node, OWL_WITH_RESTRICTIONS).is_some_and(|head| {
+                index.walk_list(&head).iter().any(|item| {
+                    index.by_subject.get(item).is_some_and(|ps| {
+                        ps.iter().any(|(p, _)| {
+                            matches!(
+                                crate::datatypes::Facet::from_iri(p),
+                                Some(crate::datatypes::Facet::Pattern | crate::datatypes::Facet::LangRange)
+                            )
+                        })
+                    })
+                })
+            })
+        };
+        for (s, pairs) in &index.by_subject {
             for (p, o) in pairs {
                 if XSD_LENGTH_FACETS.contains(&p.as_str()) {
                     c.length_facets = true;
+                }
+                // Named anywhere but as the base of a restriction with a
+                // pattern or language range, it is counted as a whole range.
+                if o == RDF_PLAIN_LITERAL && (p != OWL_ON_DATATYPE || !text_facets(s)) {
+                    c.whole_plain = true;
                 }
                 if p == OWL_TARGET_VALUE {
                     c.npa_targets.insert(o.clone());
@@ -2172,6 +2199,17 @@ impl OwlParser {
                     DataRange::unknown()
                 }
             };
+            // In every case checked HermiT found fewer values here than the
+            // specification, never more (`LiteralCensus::whole_plain`), so a
+            // clash the specification finds HermiT finds too. The reading
+            // stays the specification's, and the note keeps the other
+            // answers from being claimed complete.
+            if self.census.whole_plain
+                && facets.iter().any(|(f, _)| matches!(f, Facet::Pattern | Facet::LangRange))
+                && (dt == Dt::String || dt == Dt::PlainLiteral || dt.by_pattern())
+            {
+                self.note("pattern or language range beside rdf:PlainLiteral");
+            }
             // The base carries the pattern-type approximation, if any.
             return (text, DataRange::And(vec![base, range]));
         }

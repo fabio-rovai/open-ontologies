@@ -4215,3 +4215,171 @@ fn a_wildcard_inside_a_range() {
         Hermit::Consistent(&["A"]),
     );
 }
+
+// ── 23. rdf:PlainLiteral beside a pattern or a language range ────────────
+
+// HermiT finds no value on a data node that holds the whole of
+// rdf:PlainLiteral, or a restriction of it by length alone, together with a
+// pattern or language range or the complement of one, where the
+// specification finds some. In every case checked HermiT found fewer values
+// there, never more, so the run keeps the specification's reading, which
+// finds every clash HermiT finds there, and reports the ranges.
+
+/// HermiT: `A` unsatisfiable. The specification finds `"x"@en`.
+#[test]
+fn the_whole_of_plain_literal_beside_a_language_range_is_reported() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom rdf:PlainLiteral ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en" ] ) ] ] .
+        "#,
+        "pattern or language range beside rdf:PlainLiteral",
+        Hermit::Consistent(&["A"]),
+    );
+    assert!(unsat(&v).is_empty(), "{v}");
+}
+
+/// HermiT: `A` unsatisfiable. The specification finds `"x"`.
+#[test]
+fn the_whole_of_plain_literal_beside_the_complement_of_a_language_range_is_reported() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom rdf:PlainLiteral ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en" ] ) ] ] ] .
+        "#,
+        "pattern or language range beside rdf:PlainLiteral",
+        Hermit::Consistent(&["A"]),
+    );
+    assert!(unsat(&v).is_empty(), "{v}");
+}
+
+/// HermiT: `A` unsatisfiable. The specification finds `"x"`.
+#[test]
+fn a_length_range_of_plain_literal_beside_a_pattern_is_reported() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ xsd:maxLength 3 ] ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ xsd:pattern "x" ] ) ] ] .
+        "#,
+        "pattern or language range beside rdf:PlainLiteral",
+        Hermit::Consistent(&["A"]),
+    );
+    assert!(unsat(&v).is_empty(), "{v}");
+}
+
+/// HermiT: `A` unsatisfiable. The specification finds `"y"`.
+#[test]
+fn the_whole_of_plain_literal_beside_the_complement_of_a_string_pattern_is_reported() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom rdf:PlainLiteral ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:onDatatype xsd:string ; owl:withRestrictions ( [ xsd:pattern "x" ] ) ] ] ] .
+        "#,
+        "pattern or language range beside rdf:PlainLiteral",
+        Hermit::Consistent(&["A"]),
+    );
+    assert!(unsat(&v).is_empty(), "{v}");
+}
+
+/// HermiT: `A` unsatisfiable. The specification finds `"x"@en`.
+#[test]
+fn a_datatype_equal_to_plain_literal_beside_a_language_range_is_reported() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :D a rdfs:Datatype ; owl:equivalentClass rdf:PlainLiteral .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom :D ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en" ] ) ] ] .
+        "#,
+        "pattern or language range beside rdf:PlainLiteral",
+        Hermit::Consistent(&["A"]),
+    );
+    assert!(unsat(&v).is_empty(), "{v}");
+}
+
+/// HermiT: `A` unsatisfiable, as the specification has it: a string has
+/// no tag.
+#[test]
+fn a_clash_both_readings_find_beside_plain_literal_stands() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :q a owl:DatatypeProperty ; rdfs:range rdf:PlainLiteral .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom xsd:string ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en" ] ) ] ] .
+        "#,
+        "pattern or language range beside rdf:PlainLiteral",
+        Hermit::Consistent(&["A"]),
+    );
+    assert_eq!(unsat(&v), set(&["A"]), "{v}");
+}
+
+/// HermiT: inconsistent. The specification finds a model with `"x"@en`.
+#[test]
+fn an_individual_beside_plain_literal_and_a_language_range_is_reported() {
+    let v = flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom rdf:PlainLiteral ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en" ] ) ] ] .
+        :a a :A ; :p "x"@en .
+        "#,
+        "pattern or language range beside rdf:PlainLiteral",
+        Hermit::Inconsistent,
+    );
+    assert_ne!(v["consistent"], false, "{v}");
+}
+
+/// HermiT: consistent, `A` satisfiable.
+#[test]
+fn a_restriction_with_a_language_range_and_a_length_is_no_whole_plain_literal() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ xsd:length 1 ] [ rdf:langRange "en" ] ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ xsd:pattern "x" ] ) ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent, `A` satisfiable.
+#[test]
+fn a_length_range_beside_the_whole_of_plain_literal_is_not_reported() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ xsd:length 1 ] ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom rdf:PlainLiteral ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent, `A` satisfiable.
+#[test]
+fn a_uri_pattern_beside_plain_literal_is_not_reported() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :q a owl:DatatypeProperty ; rdfs:range rdf:PlainLiteral .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype xsd:anyURI ; owl:withRestrictions ( [ xsd:pattern "http:[a-z]*" ] ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom xsd:anyURI ] .
+        "#,
+        &[],
+    );
+}
