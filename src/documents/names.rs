@@ -4,12 +4,80 @@
 //! Names to IRIs: entities by their normalised label, and terms minted from
 //! the text when no ontology is loaded.
 //!
-//! Two surface forms are one entity exactly when their labels are equal after
-//! NFKC, case folding, collapsing whitespace and trimming punctuation at the
-//! ends. There is no fuzzy matching: "Acme Ltd" and "Acme Limited" are two
-//! entities.
+//! Two surface forms are one entity when their labels are equal after NFKC,
+//! case folding, collapsing whitespace and trimming punctuation at the ends,
+//! once a trailing legal form is set aside: "Acme Ltd", "Acme Limited" and
+//! "Acme" are one entity, by [`entity_key`]. Anything looser is for the
+//! settling pass to propose and its gate to check; there is no fuzzy matching
+//! here.
 
 use unicode_normalization::UnicodeNormalization;
+
+/// The legal forms a name may end with. The two-letter ones are matched with
+/// their case as written here, or in capitals, so that a name ending in a word
+/// such as "ag" or "sa" keeps it; the others are matched in any case.
+pub const LEGAL_FORMS: [&str; 14] = [
+    "Ltd",
+    "Limited",
+    "plc",
+    "PLC",
+    "Inc",
+    "Incorporated",
+    "LLC",
+    "LLP",
+    "GmbH",
+    "AG",
+    "SA",
+    "Corp",
+    "Corporation",
+    "Co",
+];
+
+fn is_legal_form(word: &str) -> bool {
+    LEGAL_FORMS.iter().any(|form| {
+        if form.chars().count() <= 2 {
+            word == *form || word == form.to_uppercase()
+        } else {
+            word.eq_ignore_ascii_case(form)
+        }
+    })
+}
+
+/// `label` without the legal form it ends with, if it ends with one, with or
+/// without a full stop and after a comma or not: "Acme Ltd.", "Acme, Inc"
+/// and "Acme" all give "Acme". A label that is a legal form and nothing else
+/// is given back whole.
+pub fn strip_legal_form(label: &str) -> &str {
+    let core = label.trim_end_matches(|c: char| !c.is_alphanumeric());
+    let Some((cut, sep)) = core
+        .char_indices()
+        .rev()
+        .find(|(_, c)| c.is_whitespace() || *c == ',')
+    else {
+        return label;
+    };
+    let word = &core[cut + sep.len_utf8()..];
+    if !is_legal_form(word) {
+        return label;
+    }
+    let rest = core[..cut].trim_end_matches(|c: char| c.is_whitespace() || c == ',');
+    if rest.chars().any(char::is_alphanumeric) {
+        rest
+    } else {
+        label
+    }
+}
+
+/// Whether `label` ends with a legal form.
+pub fn has_legal_form(label: &str) -> bool {
+    strip_legal_form(label).len() != label.len()
+}
+
+/// What entity resolution compares: the label normalised, its legal form set
+/// aside.
+pub fn entity_key(label: &str) -> String {
+    normalise_label(strip_legal_form(label))
+}
 
 /// A label as entity resolution compares it.
 pub fn normalise_label(label: &str) -> String {
@@ -142,6 +210,46 @@ mod tests {
             "http://example.org/data/o%27neil-%26-co"
         );
         assert_eq!(entity_iri(b, "?!"), None);
+    }
+
+    #[test]
+    fn a_trailing_legal_form_is_set_aside_with_or_without_a_full_stop_or_comma() {
+        for name in [
+            "Acme Ltd",
+            "Acme Ltd.",
+            "Acme Limited",
+            "ACME LIMITED",
+            "Acme plc",
+            "Acme PLC",
+            "Acme, Inc.",
+            "Acme Inc",
+            "Acme Incorporated",
+            "Acme LLC",
+            "Acme LLP",
+            "Acme GmbH",
+            "Acme AG",
+            "Acme SA",
+            "Acme Corp.",
+            "Acme Corporation",
+            "Acme Co",
+            "Acme & Co.",
+            "Acme",
+        ] {
+            assert_eq!(entity_key(name), "acme", "{name}");
+        }
+        assert!(has_legal_form("Acme, Inc."));
+        assert!(!has_legal_form("Acme"));
+        assert_eq!(strip_legal_form("Acme Ltd."), "Acme");
+        // A word that only looks like one is kept: two-letter forms keep
+        // their case, and a legal form alone is a name.
+        assert_eq!(entity_key("Precision ag"), "precision ag");
+        assert_eq!(entity_key("Casa sa"), "casa sa");
+        assert_eq!(entity_key("Limited"), "limited");
+        assert_eq!(entity_key("Ltd."), "ltd");
+        // Only the last word is a legal form, and only one is set aside.
+        assert_eq!(entity_key("Limited Editions Ltd"), "limited editions");
+        assert_eq!(entity_key("Acme Co Ltd"), "acme co");
+        assert_ne!(entity_key("Acme Holdings"), entity_key("Acme"));
     }
 
     #[test]
