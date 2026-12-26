@@ -18,8 +18,13 @@
 //! (ISWC 2008). `xsd:pattern`, the string datatypes defined by a pattern and
 //! `rdf:langRange` are read with automata over character sets
 //! (`crate::automata`), exactly where HermiT reads them as XML Schema 1.1 and
-//! RFC 4647 do, and otherwise by what both readings allow, reported. Keys are
-//! not implemented, so this is a strict fragment of OWL 2 DL.
+//! RFC 4647 do, and otherwise by what both readings allow, reported. It
+//! applies `owl:hasKey` under the OWL 2 Direct Semantics (Section 2.3.5), to
+//! named individuals only, for a key on a named class, its complement or
+//! `owl:Thing` over simple properties, with data properties through the
+//! datatype checker. A key on a class expression, on a non-simple property or
+//! on `owl:topObjectProperty` is reported instead, so this is still a strict
+//! fragment of OWL 2 DL.
 //! `owl:oneOf` over individuals and an object `owl:hasValue` are read as
 //! nominals.
 //!
@@ -62,7 +67,8 @@
 //! | pattern | xsd:pattern               | ✅     |
 //! | pattern | string datatypes defined by a pattern | ⚠ |
 //! | lang   | rdf:langRange              | ✅     |
-//! | Key    | hasKey                     | ❌     |
+//! | Key    | hasKey (named class, its complement or owl:Thing; simple properties) | ✅ |
+//! | Key    | hasKey (class expression, non-simple property, owl:topObjectProperty) | ❌ |
 //!
 //! The tableau does not read the ❌ row, and it reads the ⚠ row only
 //! approximately, since HermiT reads those types its own way: by a set of
@@ -74,7 +80,16 @@
 //! neither the table nor that list, so an ontology using it got a clean
 //! verdict and no warning. When the property hierarchy is not regular, or the
 //! automata would exceed their budget, it leaves the chains out and lists
-//! them, with the reason.
+//! them, with the reason. The keys in the ❌ row stay listed because HermiT is
+//! incomplete on all three, so there is no oracle to test a rule for them
+//! against.
+//!
+//! The key rule keeps the search finite. It creates no node. Each merge
+//! removes one named individual's node and no rule makes a named node, so
+//! there are fewer merges than individuals. Each named node gets at most one
+//! `A ⊔ ¬A` per key, and the data branch fires once per pair of values,
+//! which each of its alternatives settles. The argument of Horrocks and
+//! Sattler bounds the rest, and the depth cap stays as the backstop.
 //!
 //! A ✅ in this table is a claim about behaviour and has been wrong. `Fun` and
 //! `InvFun` carried one for a long time while the rule that enforces them could
