@@ -446,6 +446,15 @@ fn named_entity(name: &str) -> Option<char> {
 /// `w:p`, with tabs and line breaks kept. Deleted text in tracked changes
 /// (`w:delText`) and field instructions are not text and are left out.
 pub fn docx_text(bytes: &[u8]) -> Result<String, ReadError> {
+    docx_text_within(bytes, DOCX_XML_LIMIT)
+}
+
+/// The most `word/document.xml` may decompress to, the same as one PDF page.
+/// A few kilobytes of zip can expand to gigabytes, and reading that whole
+/// would take the process down with it.
+const DOCX_XML_LIMIT: usize = 64 * 1024 * 1024;
+
+fn docx_text_within(bytes: &[u8], limit: usize) -> Result<String, ReadError> {
     use quick_xml::events::Event;
     use std::io::Read;
     let unreadable = |what: String| ReadError::Unreadable(format!("not a readable .docx: {what}"));
@@ -455,8 +464,15 @@ pub fn docx_text(bytes: &[u8]) -> Result<String, ReadError> {
     archive
         .by_name("word/document.xml")
         .map_err(|e| unreadable(format!("word/document.xml: {e}")))?
+        .take(limit as u64 + 1)
         .read_to_string(&mut xml)
         .map_err(|e| unreadable(format!("word/document.xml: {e}")))?;
+    if xml.len() > limit {
+        return Err(unreadable(format!(
+            "word/document.xml decompresses to more than {} MB",
+            limit / (1024 * 1024)
+        )));
+    }
     let mut reader = quick_xml::Reader::from_str(&xml);
     let mut out = String::new();
     let mut in_text = false;
@@ -616,4 +632,60 @@ fn pdf_pages(bytes: &[u8]) -> Result<Vec<(u32, String)>, ReadError> {
         out.push((number, text));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn docx_holding(document_xml: &[u8]) -> Vec<u8> {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut buf);
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("word/document.xml", options).unwrap();
+            zip.write_all(document_xml).unwrap();
+            zip.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    #[test]
+    fn a_docx_that_decompresses_past_the_limit_is_unreadable_and_not_read_whole() {
+        let mut xml = b"<w:document><w:body><w:p><w:r><w:t>".to_vec();
+        xml.extend(std::iter::repeat_n(b'a', 4096));
+        xml.extend_from_slice(b"</w:t></w:r></w:p></w:body></w:document>");
+        let bytes = docx_holding(&xml);
+        match docx_text_within(&bytes, 1024) {
+            Err(ReadError::Unreadable(why)) => {
+                assert!(why.contains("decompresses to more than"), "{why}")
+            }
+            other => panic!("expected the limit to refuse the file, got {other:?}"),
+        }
+        let text = docx_text_within(&bytes, xml.len()).expect("a file at the limit is read");
+        assert_eq!(text.trim().len(), 4096);
+    }
+
+    #[test]
+    fn reading_stops_at_the_limit_and_never_reaches_the_bytes_past_it() {
+        // Past the limit the bytes are not UTF-8. Reading them at all would
+        // fail on the encoding, so the right refusal shows that reading stopped.
+        let mut xml = b"<w:document><w:body><w:p><w:r><w:t>".to_vec();
+        xml.extend(std::iter::repeat_n(b'a', 4096));
+        xml.extend(std::iter::repeat_n(0xFF, 4096));
+        let bytes = docx_holding(&xml);
+        match docx_text_within(&bytes, 1024) {
+            Err(ReadError::Unreadable(why)) => {
+                assert!(why.contains("decompresses to more than"), "{why}")
+            }
+            other => panic!("expected the limit to refuse the file, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_docx_limit_is_the_pdf_page_limit() {
+        assert_eq!(DOCX_XML_LIMIT, PDF_PAGE_LIMIT);
+    }
 }
