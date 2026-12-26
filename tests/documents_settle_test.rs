@@ -421,6 +421,23 @@ fn two_groups_may_share_a_canonical_term_but_no_term_is_read_as_two() {
         "a term already read as another is not a canonical term: {:?}",
         second.refused
     );
+    // A term others are read as is not then read as another.
+    let third = settle::gate(
+        &json!({"relations": [
+            {"canonical": "chief executive", "members": ["chief executive", "named chief executive"]},
+            {"canonical": "chief executive of", "members": ["chief executive of", {"term": "chief executive", "inverse": true}]}
+        ]})
+        .to_string(),
+        &r,
+        &mut taken,
+    );
+    assert_eq!(third.relations.len(), 1, "{:?}", third.refused);
+    assert_eq!(third.relations[0].label, "chief executive");
+    assert_eq!(third.refused.len(), 1);
+    assert_eq!(
+        third.refused[0].reason,
+        format!("\"chief executive\" {IN_TWO_GROUPS}")
+    );
 }
 
 #[test]
@@ -555,6 +572,17 @@ fn an_inverse_is_stored_turned_round_under_the_canonical_predicate_with_its_word
                <{OOP}termIri> <{ns}chiefExecutiveOf> ; <{OOP}inverse> true ;
                <{OOP}basis> \"{BASIS_EXTRACTOR}\" }}"
         )
+    ));
+    // It records minting the canonical term, not the wording it replaced.
+    assert!(ask(
+        &g,
+        &format!(
+            "GRAPH <{SOURCES_GRAPH}> {{ ?n <{OOP}predicateText> \"chief executive of\" ; <{OOP}mints> <{ns}chiefExecutive> }}"
+        )
+    ));
+    assert!(!ask(
+        &g,
+        &format!("GRAPH <{SOURCES_GRAPH}> {{ ?n <{OOP}mints> <{ns}chiefExecutiveOf> }}")
     ));
     // The contradiction is found, oriented, and names the merge.
     let cs = store::conflicts(&g).unwrap();

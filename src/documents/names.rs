@@ -240,12 +240,17 @@ mod tests {
         assert!(has_legal_form("Acme, Inc."));
         assert!(!has_legal_form("Acme"));
         assert_eq!(strip_legal_form("Acme Ltd."), "Acme");
+        // A comma separates the form with no space after it, and goes with it.
+        assert_eq!(entity_key("Acme,Inc"), "acme");
+        assert_eq!(strip_legal_form("Acme, Inc."), "Acme");
         // A word that only looks like one is kept: two-letter forms keep
         // their case, and a legal form alone is a name.
         assert_eq!(entity_key("Precision ag"), "precision ag");
         assert_eq!(entity_key("Casa sa"), "casa sa");
         assert_eq!(entity_key("Limited"), "limited");
         assert_eq!(entity_key("Ltd."), "ltd");
+        assert_eq!(strip_legal_form("& Co"), "& Co");
+        assert_eq!(entity_key("& Co"), "co");
         // Only the last word is a legal form, and only one is set aside.
         assert_eq!(entity_key("Limited Editions Ltd"), "limited editions");
         assert_eq!(entity_key("Acme Co Ltd"), "acme co");

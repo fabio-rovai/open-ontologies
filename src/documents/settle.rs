@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 use super::extract::PROMPT_TERMS;
 use super::gates::Accepted;
 use super::names::{entity_iri, entity_key, has_legal_form, normalise_label, term_key};
-use super::vocab::{OWL, RDFS};
+use super::vocab::RDFS;
 use crate::graph::GraphStore;
 
 pub const BASIS_EXTRACTOR: &str = "proposed by the extractor";
@@ -1052,21 +1052,6 @@ impl Resolver {
                     t.object.clone(),
                 )),
                 None => asserts.push(t.clone()),
-            }
-        }
-        if label.is_some() {
-            let kind = if fo.is_named_node() {
-                "ObjectProperty"
-            } else {
-                "DatatypeProperty"
-            };
-            let declared = Triple::new(
-                p.clone(),
-                NamedNode::new_unchecked("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
-                NamedNode::new_unchecked(format!("{OWL}{kind}")),
-            );
-            if !asserts.contains(&declared) {
-                asserts.push(declared);
             }
         }
         let mut seen = BTreeSet::new();
