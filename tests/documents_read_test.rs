@@ -230,6 +230,15 @@ fn a_pdf_without_a_text_layer_is_reported_not_read() {
     assert_eq!(err.to_string(), "no text layer, not read");
 }
 
+/// A relative path with `/` between its parts on every platform, so one
+/// expected list serves Windows too.
+fn slashed(p: &Path) -> String {
+    p.components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 #[test]
 fn a_folder_is_read_recursively_in_sorted_order_and_other_files_are_listed() {
     let dir = tempfile::tempdir().unwrap();
@@ -243,7 +252,7 @@ fn a_folder_is_read_recursively_in_sorted_order_and_other_files_are_listed() {
     let names: Vec<String> = listing
         .files
         .iter()
-        .map(|p| p.strip_prefix(dir.path()).unwrap().display().to_string())
+        .map(|p| slashed(p.strip_prefix(dir.path()).unwrap()))
         .collect();
     assert_eq!(
         names,
@@ -253,13 +262,7 @@ fn a_folder_is_read_recursively_in_sorted_order_and_other_files_are_listed() {
     let skipped: Vec<String> = listing
         .skipped
         .iter()
-        .map(|s| {
-            Path::new(&s.path)
-                .strip_prefix(dir.path())
-                .unwrap()
-                .display()
-                .to_string()
-        })
+        .map(|s| slashed(Path::new(&s.path).strip_prefix(dir.path()).unwrap()))
         .collect();
     assert_eq!(skipped, ["logo.png", "sub/data.csv"]);
     assert!(
