@@ -1980,9 +1980,8 @@ pub enum Restricted {
 /// `DatatypeRestriction(dt f1 v1 .. fn vn)` (Section 7.5): the values of `dt`
 /// that satisfy every facet. A facet whose value lies outside its facet
 /// space, or that `dt` does not take, leaves the range unread. A pattern is
-/// read by `pattern`, and the six types defined by a pattern by
-/// `pattern_type`'s `up` and `lo`. D1 reads `rdf:langRange` as no constraint
-/// in `up` and as the empty set in `lo`.
+/// read by `pattern`, a language range by `lang_range`, and the six types
+/// defined by a pattern by `pattern_type`'s `up` and `lo`.
 pub fn restrict(dt: Dt, facets: &[(Facet, Value)]) -> Restricted {
     let base = ValueSet::of_type(dt);
     let (mut up, mut lo) = (base.clone(), base.clone());
@@ -2081,12 +2080,13 @@ pub fn restrict(dt: Dt, facets: &[(Facet, Value)]) -> Restricted {
                 note = n.or(note);
                 continue;
             }
-            (Facet::LangRange, Value::Str(_)) if dt == Dt::PlainLiteral => {
-                // Only tagged literals have a language (the rdf:PlainLiteral
-                // specification, Section 4), so `up` drops the untagged ones.
-                up.plain.untagged = Text::none();
-                lo = ValueSet::empty();
-                note = Some("rdf:langRange facet");
+            (Facet::LangRange, Value::Str(r)) if dt == Dt::PlainLiteral => {
+                let Some((u, l, n)) = lang_range(r) else {
+                    return outside;
+                };
+                up = up.intersect(&u);
+                lo = lo.intersect(&l);
+                note = n.or(note);
                 continue;
             }
             _ => return outside,
@@ -2160,6 +2160,58 @@ fn pattern(p: &str) -> Option<(ValueSet, ValueSet, Option<&'static str>)> {
         }
         Reading::Other => dropped("xsd:pattern construct read differently by HermiT"),
     }
+}
+
+/// The tagged strings whose tag `rdf:langRange r` matches (the
+/// rdf:PlainLiteral specification, Section 4). `None` for a value that is no
+/// extended language range (RFC 4647, Section 2.2). The specification names
+/// extended filtering (RFC 4647, Section 3.3.2), its example follows basic
+/// filtering (Section 3.3.1), and HermiT implements basic filtering; the two
+/// agree on a range of one sub-tag and on `*`. A longer range is read with
+/// the tags of its first sub-tag in `up` and by basic filtering in `lo`
+/// (nothing when it has a `*`), which both filterings lie between.
+fn lang_range(r: &str) -> Option<(ValueSet, ValueSet, Option<&'static str>)> {
+    let r = r.to_ascii_lowercase();
+    let subtags: Vec<&str> = r.split('-').collect();
+    let well_formed = |i: usize, s: &str| {
+        s == "*"
+            || (!s.is_empty()
+                && s.len() <= 8
+                && s.chars().all(|c| {
+                    if i == 0 {
+                        c.is_ascii_alphabetic()
+                    } else {
+                        c.is_ascii_alphanumeric()
+                    }
+                }))
+    };
+    if !subtags.iter().enumerate().all(|(i, s)| well_formed(i, s)) {
+        return None;
+    }
+    // Every tagged string, or those whose tag the range `key` matches.
+    let tagged = |key: Option<&str>| {
+        let mut s = ValueSet::empty();
+        match key {
+            None => s.plain.rest = Text::all(),
+            Some(k) => {
+                s.plain
+                    .tags
+                    .insert(TagKey::Range(k.to_string()), Text::all());
+            }
+        }
+        s
+    };
+    if subtags.len() == 1 {
+        let s = tagged((r != "*").then_some(r.as_str()));
+        return Some((s.clone(), s, None));
+    }
+    let up = tagged((subtags[0] != "*").then_some(subtags[0]));
+    let lo = if subtags.contains(&"*") {
+        ValueSet::empty()
+    } else {
+        tagged(Some(r.as_str()))
+    };
+    Some((up, lo, Some("rdf:langRange with more than one sub-tag")))
 }
 
 /// A data range read two ways (design, "Data ranges"): `up` holds every
@@ -3095,5 +3147,85 @@ mod pattern_tests {
         assert_eq!(white_space(Dt::NormalizedString, "a\tb "), "a b ");
         assert_eq!(white_space(Dt::Token, " a \n b "), "a b");
         assert_eq!(white_space(Dt::Language, " en "), "en");
+    }
+}
+
+#[cfg(test)]
+mod lang_range_tests {
+    use super::*;
+
+    fn range(r: &str) -> Restricted {
+        restrict(
+            Dt::PlainLiteral,
+            &[(Facet::LangRange, Value::Str(r.into()))],
+        )
+    }
+
+    fn tagged(tag: &str) -> Value {
+        Value::Lang("x".into(), tag.into())
+    }
+
+    #[test]
+    fn a_range_of_one_sub_tag_is_exact() {
+        let Restricted::Exact(set) = range("EN") else {
+            panic!()
+        };
+        assert!(set.contains(&tagged("en")) && set.contains(&tagged("en-gb")));
+        assert!(!set.contains(&tagged("eng")) && !set.contains(&Value::Str("x".into())));
+        assert_eq!(set.count(), INF);
+    }
+
+    #[test]
+    fn the_wildcard_range_holds_every_tagged_string() {
+        let Restricted::Exact(set) = range("*") else {
+            panic!()
+        };
+        assert!(set.contains(&tagged("fr")) && !set.contains(&Value::Str("x".into())));
+    }
+
+    #[test]
+    fn a_longer_range_lies_between_the_two_filterings() {
+        let Restricted::Approx { up, lo, note } = range("de-DE") else {
+            panic!()
+        };
+        assert_eq!(note, "rdf:langRange with more than one sub-tag");
+        assert!(up.contains(&tagged("de-latn-de")) && !up.contains(&tagged("fr")));
+        assert!(lo.contains(&tagged("de-de-1996")) && !lo.contains(&tagged("de-latn-de")));
+        let Restricted::Approx { lo, .. } = range("de-*-DE") else {
+            panic!()
+        };
+        assert_eq!(lo.count(), 0);
+    }
+
+    #[test]
+    fn two_ranges_meet_in_the_longer() {
+        let (Restricted::Exact(en), Restricted::Approx { lo: gb, .. }) =
+            (range("en"), range("en-GB"))
+        else {
+            panic!()
+        };
+        let both = en.intersect(&gb);
+        assert!(
+            both.contains(&tagged("en-gb-oed"))
+                && !both.contains(&tagged("en-us"))
+                && !both.contains(&tagged("en"))
+        );
+        let en_not_gb = en.intersect(&gb.complement());
+        assert!(
+            en_not_gb.contains(&tagged("en"))
+                && en_not_gb.contains(&tagged("en-us"))
+                && !en_not_gb.contains(&tagged("en-gb"))
+        );
+    }
+
+    #[test]
+    fn a_malformed_range_is_outside_the_facet_space() {
+        for r in ["e1", "abcdefghi", "", "en--gb"] {
+            assert_eq!(
+                range(r),
+                Restricted::Unknown("facet value outside the facet space"),
+                "{r}"
+            );
+        }
     }
 }

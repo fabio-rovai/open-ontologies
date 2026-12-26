@@ -2267,18 +2267,18 @@ fn the_complement_of_a_restricted_ncname_holds_a_space() {
     );
 }
 
-/// HermiT: `A` unsatisfiable. D1 reads `rdf:langRange` as any language tag.
+/// HermiT: `A` unsatisfiable. Stage D1 read `rdf:langRange` as any language
+/// tag; D2 reads a range of one sub-tag exactly.
 #[test]
-fn a_language_range_is_read_approximately_until_d2() {
-    flagged(
+fn a_language_range_excludes_another_language() {
+    classes(
         r#"
         :p a owl:DatatypeProperty .
         :A a owl:Class ;
             rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en" ] ) ] ] ,
                 [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x"@de ) ] ] .
         "#,
-        "rdf:langRange facet",
-        Hermit::Consistent(&["A"]),
+        &["A"],
     );
 }
 
@@ -4066,5 +4066,152 @@ fn two_wide_ranges_hold_a_character_outside_the_plane_to_hermit() {
         "#,
         "xsd:pattern construct read differently by HermiT",
         Hermit::Consistent(&[]),
+    );
+}
+
+// ── 22. Language ranges ──────────────────────────────────────────────────
+
+/// HermiT: consistent, `A` satisfiable. `en` matches `en-GB`.
+#[test]
+fn a_language_range_admits_a_sub_tag() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en" ] ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x"@en-GB ) ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent, `A` satisfiable.
+#[test]
+fn a_language_range_ignores_case() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x"@en ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "EN" ] ) ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: `A` unsatisfiable. `en` does not match `eng`.
+#[test]
+fn a_language_range_is_a_prefix_of_whole_sub_tags() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x"@eng ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en" ] ) ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn the_wildcard_range_needs_a_tag() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x" ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "*" ] ) ] ] .
+        "#,
+        &["A"],
+    );
+}
+
+/// HermiT: consistent, `A` satisfiable.
+#[test]
+fn the_wildcard_range_admits_any_tag() {
+    classes(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x"@fr ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "*" ] ) ] ] .
+        "#,
+        &[],
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn two_ranges_meet_in_the_longer() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:intersectionOf ( [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en" ] ) ] [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en-GB" ] ) ] [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ xsd:length 0 ] ) ] ) ] ] .
+        "#,
+        "rdf:langRange with more than one sub-tag",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: consistent. Under `en` and not `en-GB`, the empty string has
+/// infinitely many tags (`en`, `en-US`, ...).
+#[test]
+fn a_range_and_its_complement_with_a_length_count() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onDataRange [ a rdfs:Datatype ; owl:intersectionOf ( [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en" ] ) ] [ a rdfs:Datatype ; owl:datatypeComplementOf [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "en-GB" ] ) ] ] [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ xsd:length 0 ] ) ] ) ] ] .
+        "#,
+        "rdf:langRange with more than one sub-tag",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable. Extended filtering (RFC 4647, Section 3.3.2)
+/// matches `de-DE` to `de-Latn-DE`; HermiT filters by prefix.
+#[test]
+fn an_extended_range_skips_a_script_sub_tag() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x"@de-Latn-DE ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "de-DE" ] ) ] ] .
+        "#,
+        "rdf:langRange with more than one sub-tag",
+        Hermit::Consistent(&["A"]),
+    );
+}
+
+/// HermiT: consistent.
+#[test]
+fn a_longer_range_admits_a_longer_tag() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x"@de-DE-1996 ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "de-DE" ] ) ] ] .
+        "#,
+        "rdf:langRange with more than one sub-tag",
+        Hermit::Consistent(&[]),
+    );
+}
+
+/// HermiT: `A` unsatisfiable.
+#[test]
+fn a_wildcard_inside_a_range() {
+    flagged(
+        r#"
+        :p a owl:DatatypeProperty .
+        :A a owl:Class ;
+            rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :p ; owl:someValuesFrom [ a rdfs:Datatype ; owl:oneOf ( "x"@de-Latn-DE ) ] ] ,
+                [ a owl:Restriction ; owl:onProperty :p ; owl:allValuesFrom [ a rdfs:Datatype ; owl:onDatatype rdf:PlainLiteral ; owl:withRestrictions ( [ rdf:langRange "de-*-DE" ] ) ] ] .
+        "#,
+        "rdf:langRange with more than one sub-tag",
+        Hermit::Consistent(&["A"]),
     );
 }
