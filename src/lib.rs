@@ -169,6 +169,7 @@ pub mod turbo_index;
 #[cfg(feature = "embeddings")]
 pub mod vecstore;
 pub mod webhook;
+pub mod xsd_regex;
 
 /// Writing a file and forking a process must not overlap in one test binary,
 /// and the library's own unit tests are one binary: every `#[test]` in `src/`
