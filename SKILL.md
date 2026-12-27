@@ -1,6 +1,6 @@
 ---
 name: open-ontologies
-version: "0.5.1"
+version: "2.2.0"
 description: >
   AI-native ontology engineering using 127 MCP tools, 8 of which require an optional Cargo feature, backed by an in-memory Oxigraph triple store.
   Build, validate, query, and govern RDF/OWL ontologies with a generate-validate-iterate loop.

@@ -108,6 +108,7 @@ pub fn renderer_for(command: &str) -> Option<Renderer> {
         "shacl" => render_shacl,
         "vocab-check" => render_vocab_check,
         "reason" => render_reason,
+        "certificate-check" => render_certificate_check,
         "enforce" => render_enforce,
         "unpack" => render_unpack,
         "monitor" => render_monitor,
@@ -766,6 +767,42 @@ fn render_shacl(v: &Value) -> String {
         }
         line
     });
+    out
+}
+
+/// `certificate-check`: whether the store is the one the certificate
+/// describes and, when it is not, the likely cause and what that means.
+fn render_certificate_check(v: &Value) -> String {
+    let mut out = format!("matches: {}", verdict(&v["matches"]));
+    out.push_str(&format!("\nCertificate: {}", text(&v["dir"])));
+    out.push_str(&format!(
+        "\nAssertions: {} in the certificate, {} in the store",
+        text(&v["asserted_in_certificate"]),
+        text(&v["asserted_in_store"])
+    ));
+    if let Some(cause) = v["likely_cause"].as_str() {
+        out.push_str(&format!("\nLikely cause: {cause}"));
+    }
+    if let Some(means) = v["means"].as_str() {
+        out.push_str(&format!("\n{means}"));
+    }
+    let store_only = items(v, "sample_in_store_only");
+    if !store_only.is_empty() {
+        out.push_str(&format!(
+            "\nIn the store only ({} in all):",
+            text(&v["in_store_only"])
+        ));
+        push_lines(&mut out, store_only, text);
+    }
+    let certificate_only = items(v, "sample_in_certificate_only");
+    if !certificate_only.is_empty() {
+        out.push_str(&format!(
+            "\nIn the certificate only ({} in all):",
+            text(&v["in_certificate_only"])
+        ));
+        push_lines(&mut out, certificate_only, text);
+    }
+    push_warnings(&mut out, v);
     out
 }
 

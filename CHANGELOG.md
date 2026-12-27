@@ -35,6 +35,11 @@ All notable changes to Open Ontologies are documented here.
   and will only load facts in the terms of the schema, and will write the
   graph to a .ttl file if the `--out` option is used, or to a .trig file with
   the sources.
+- **`certificate-check` is a top-level command.** In the previous version of
+  the README, it was assumed that the `certificate-check` command was a
+  top-level command. The command only worked within `batch`, and therefore
+  failed when run as written. It is now a top-level command that does the same
+  thing as before. If the certificate is not about the store, it will exit 1.
 - **The `owl-dl` tableau applies keys.** The owl-dl tableau now applies
   owl:hasKey to named individuals, for a key on a named class, its complement
   or owl:Thing. It applies them over simple object properties and data
@@ -252,6 +257,15 @@ All notable changes to Open Ontologies are documented here.
   fields. Now, a property is marked required when a SHACL shape has a
   `sh:minCount` of 1 or more, or when an OWL restriction has a minimum or exact
   cardinality of 1 or more, or a `someValuesFrom`.
+- **`--version` works, and `--help` speaks plainly.** `open-ontologies
+  --version` now prints the package version. Before, the flag was an error.
+  `open-ontologies --help` no longer calls the engine "Terraform for Knowledge
+  Graphs", and the daemon help no longer calls its store both persistent and in
+  memory.
+- **The README shows the derivation the engine writes.** The coffee example in
+  the README showed the derivation that the cup is a Drink from Coffee, while
+  the engine derives it from Espresso. The README now shows the line that the
+  engine writes and the premises that the checker shows.
 - **A blank node with an object property assertion is read as an anonymous
   individual (#581).** The owl-dl tableau now reads a blank node with an
   object property assertion as an anonymous individual. Before, it dropped a

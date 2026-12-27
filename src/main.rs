@@ -191,14 +191,17 @@ const DEFAULT_DATA_DIR: &str = "~/.open-ontologies";
 #[derive(Parser)]
 #[command(
     name = "open-ontologies",
-    about = "Terraform for Knowledge Graphs — AI-native ontology engine"
+    version,
+    about = "Reads documents into a knowledge graph your agent can trust, and reasons over, validates and checks ontologies"
 )]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
 
-    /// Output results as JSON. This is the default; the flag is accepted so
-    /// that scripts can state the format they depend on rather than assume it.
+    /// Output results as JSON. This is the default for every command except
+    /// read and conflicts, which print text on a terminal and JSON when piped;
+    /// the flag is accepted so that scripts can state the format they depend
+    /// on rather than assume it.
     #[arg(long, global = true)]
     json: bool,
 
@@ -375,7 +378,7 @@ enum Commands {
     },
 
     // ─── Daemon ───────────────────────────────────────────────────
-    /// Manage background daemon (persistent in-memory store via serve-http)
+    /// Manage the background daemon (serve-http), which keeps one store open between commands
     Daemon {
         #[command(subcommand)]
         action: DaemonAction,
@@ -712,6 +715,25 @@ enum Commands {
         /// environment variable sets it. Never proxied, as --phase-timeout-ms.
         #[arg(long, value_name = "MS")]
         classify_timeout_ms: Option<usize>,
+    },
+    /// Check that a certificate directory is about the graph in this store
+    ///
+    /// Reads the digest in `<dir>/asserted.sha256`, computes the same digest
+    /// from the store, and reports whether the two agree. The same check as
+    /// `certificate-check` in `batch`. Exit code: 0 they agree, 1 they do not
+    /// or the check failed.
+    CertificateCheck {
+        /// The directory `reason --certificate` wrote
+        dir: String,
+        /// Check against the graph as it was valid at this time
+        #[arg(long)]
+        valid_at: Option<String>,
+        /// Check against the graph as it was recorded at this time
+        #[arg(long)]
+        as_of: Option<String>,
+        /// Check against every version in the store
+        #[arg(long)]
+        all_versions: bool,
     },
     /// Export the loaded ontology as first-order logic, for a prover or a model finder
     ///
@@ -1313,6 +1335,21 @@ impl Commands {
                 }
                 cmd("reason", a)
             }
+            Commands::CertificateCheck { dir, valid_at, as_of, all_versions } => {
+                let mut a = vec![absolutize(dir)];
+                if let Some(v) = valid_at {
+                    a.push("--valid-at".into());
+                    a.push(v.clone());
+                }
+                if let Some(v) = as_of {
+                    a.push("--as-of".into());
+                    a.push(v.clone());
+                }
+                if *all_versions {
+                    a.push("--all-versions".into());
+                }
+                cmd("certificate-check", a)
+            }
         Commands::Fol { out, format, smt_domain, clif_dialect, clif_comments, goals, goals_skip_columns } => {
                 let mut a = vec![
                     "--out".into(),
@@ -1743,7 +1780,7 @@ fn absolutize(path: &str) -> String {
 
 #[derive(Subcommand)]
 enum DaemonAction {
-    /// Start the daemon (serve-http in background, persistent in-memory store)
+    /// Start the daemon (serve-http in the background, keeping one store open between commands)
     Start {
         /// Host to bind to (default: 127.0.0.1)
         #[arg(long, default_value = "127.0.0.1")]
@@ -4020,6 +4057,39 @@ async fn async_main() -> anyhow::Result<()> {
                 ),
             }
         }
+        Commands::CertificateCheck { dir, valid_at, as_of, all_versions } => {
+            let (_db, graph) = setup(&cli.data_dir)?;
+            let request = match open_ontologies::temporal::ScopeRequest::from_args(
+                valid_at.as_deref(),
+                as_of.as_deref(),
+                all_versions,
+            ) {
+                Ok(r) => r,
+                Err(e) => {
+                    output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
+                    std::process::exit(1);
+                }
+            };
+            match open_ontologies::reason::certificate_binds_to_store(
+                &graph,
+                std::path::Path::new(&dir),
+                &request,
+            ) {
+                Ok(mut v) => {
+                    let agrees = v["matches"].as_bool().unwrap_or(false);
+                    v["dir"] = serde_json::json!(dir);
+                    v["ok"] = serde_json::json!(agrees);
+                    output_json(&v, cli.pretty);
+                    if !agrees {
+                        std::process::exit(1);
+                    }
+                }
+                Err(e) => {
+                    output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
+                    std::process::exit(1);
+                }
+            }
+        }
         Commands::VocabCheck { data } => {
             let (_db, graph) = setup(&cli.data_dir)?;
             let data_content = std::fs::read_to_string(&data)?;
@@ -4903,6 +4973,7 @@ mod proxy_serialization_tests {
             Commands::Save { path: "x.ttl".into(), format: "turtle".into() },
             Commands::Clear,
             Commands::Stats,
+            Commands::CertificateCheck { dir: "/tmp/cert".into(), valid_at: None, as_of: None, all_versions: false },
             Commands::Query { query: "SELECT ?s WHERE { ?s ?p ?o }".into() },
             Commands::Lint { input: "x.ttl".into() },
             Commands::Reason { track_derivations: false, profile: "rdfs".into(), certificate: None, rules: None, valid_at: None, as_of: None, all_versions: false, phase_timeout_ms: None, classify_timeout_ms: None },
