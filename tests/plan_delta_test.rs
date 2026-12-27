@@ -12,6 +12,7 @@
 
 use open_ontologies::graph::GraphStore;
 use open_ontologies::plan::Planner;
+use open_ontologies::reason::{INFERRED_GRAPH, InferenceTarget, Reasoner};
 use open_ontologies::state::StateDb;
 use std::sync::Arc;
 
@@ -200,4 +201,134 @@ fn apply_falls_back_to_reload_when_blank_nodes_are_involved() {
     assert_eq!(applied["ok"], true);
     let ask = "ASK { <http://example.org/Padre> a <http://www.w3.org/2002/07/owl#Class> }";
     assert!(graph.sparql_select(ask).unwrap().contains("true"));
+}
+
+fn plan_and_apply(
+    db: &StateDb,
+    graph: &Arc<GraphStore>,
+    proposed: &str,
+) -> (serde_json::Value, serde_json::Value) {
+    let plan = json(
+        &Planner::new(db.clone(), graph.clone())
+            .plan(proposed)
+            .unwrap(),
+    );
+    let applied = json(
+        &Planner::new(db.clone(), graph.clone())
+            .apply("safe")
+            .unwrap(),
+    );
+    (plan, applied)
+}
+
+fn asks(graph: &GraphStore, pattern: &str) -> bool {
+    graph
+        .sparql_select(&format!("ASK {{ {pattern} }}"))
+        .unwrap()
+        .contains("true")
+}
+
+/// A TriG or N-Quads load puts triples in named graphs. The plan reads every
+/// graph, so the delete has to reach every graph as well: `DELETE DATA` without
+/// a `GRAPH` left them all in place under a result that said they were gone.
+#[test]
+fn apply_deletes_triples_held_in_named_graphs() {
+    let (_t, db, graph) = setup();
+    graph
+        .load_content(
+            r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix ex: <http://example.org/> .
+        ex:staff { ex:Persona a owl:Class . ex:ana a ex:Persona . ex:beto a ex:Persona . }
+        ex:leavers { ex:beto a ex:Persona . }
+    "#,
+            oxigraph::io::RdfFormat::TriG,
+        )
+        .unwrap();
+
+    let (plan, applied) = plan_and_apply(
+        &db,
+        &graph,
+        r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix ex: <http://example.org/> .
+        ex:Persona a owl:Class .
+        ex:ana a ex:Persona .
+    "#,
+    );
+
+    // One triple, whichever graphs repeat it: the counts are of triples.
+    assert_eq!(plan["triple_delta"]["deletions"], 1, "{plan}");
+    assert_eq!(applied["strategy"], "delta", "{applied}");
+    assert_eq!(applied["triples_deleted"], 1, "{applied}");
+    let ana = "<http://example.org/ana> ?p ?o";
+    let beto = "<http://example.org/beto> ?p ?o";
+    assert!(
+        !asks(&graph, &format!("GRAPH ?g {{ {beto} }}")),
+        "beto outlived the apply"
+    );
+    assert!(
+        asks(
+            &graph,
+            &format!("GRAPH <http://example.org/staff> {{ {ana} }}")
+        ),
+        "a triple the change keeps stays in its graph"
+    );
+    assert_eq!(graph.triple_count(), 2);
+}
+
+const CHAIN: &str = r#"
+    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+    @prefix ex: <http://example.org/> .
+    ex:Puppy rdfs:subClassOf ex:Dog .
+    ex:Dog rdfs:subClassOf ex:Animal .
+"#;
+
+const PUPPY_IS_AN_ANIMAL: &str = "<http://example.org/Puppy> \
+    <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://example.org/Animal>";
+
+/// [`CHAIN`], with its one conclusion kept in the inference graph.
+fn reasoned_chain() -> (tempfile::TempDir, StateDb, Arc<GraphStore>) {
+    let (t, db, graph) = setup();
+    graph.load_turtle(CHAIN, None).unwrap();
+    Reasoner::run_with_target(&graph, "rdfs", true, InferenceTarget::Inferred).unwrap();
+    assert!(asks(
+        &graph,
+        &format!("GRAPH <{INFERRED_GRAPH}> {{ {PUPPY_IS_AN_ANIMAL} }}")
+    ));
+    (t, db, graph)
+}
+
+#[test]
+fn apply_deletes_a_conclusion_whose_premise_it_removes() {
+    let (_t, db, graph) = reasoned_chain();
+    let (_, applied) = plan_and_apply(
+        &db,
+        &graph,
+        r#"
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix ex: <http://example.org/> .
+        ex:Puppy rdfs:subClassOf ex:Dog .
+    "#,
+    );
+    assert_eq!(applied["triples_deleted"], 2, "{applied}");
+    assert_eq!(
+        graph.triple_count(),
+        1,
+        "the premise and its conclusion are both gone"
+    );
+}
+
+/// A triple held only in the inference graph was never stated, and `save`
+/// leaves it out of a triple format. A proposal that states it has to insert
+/// it, or the statement is missing from the saved file.
+#[test]
+fn apply_states_a_triple_the_store_had_only_inferred() {
+    let (_t, db, graph) = reasoned_chain();
+    let proposed = format!("{CHAIN}\n{PUPPY_IS_AN_ANIMAL} .");
+    let (plan, applied) = plan_and_apply(&db, &graph, &proposed);
+    assert_eq!(plan["triple_delta"]["insertions"], 1, "{plan}");
+    assert_eq!(applied["triples_inserted"], 1, "{applied}");
+    let saved = graph.serialize("ntriples").unwrap();
+    assert!(saved.contains(PUPPY_IS_AN_ANIMAL), "{saved}");
 }
