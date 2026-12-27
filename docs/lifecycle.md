@@ -129,7 +129,8 @@ store-local, so a set difference over them is meaningless and `DELETE DATA` /
 `INSERT DATA` cannot carry them at all. Either way the store ends up holding the
 proposed triples and no others. A `delta` deletes a triple from every graph that
 holds it, named graphs and the inference graph included, and leaves one the
-change keeps in the graph it is in. A triple the store had only inferred is
+change keeps in the graph it is in. Neither touches the graph that records where
+document facts came from. A triple the store had only inferred is
 inserted when the proposal states it.
 
 Applies the most recent plan by default. Pass a `plan_id` (`--plan-id` on the

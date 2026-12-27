@@ -10,7 +10,7 @@
 //! deleted that same invisible instance data wholesale. A plan that cannot
 //! mention what an apply destroys is not a plan.
 
-use open_ontologies::graph::GraphStore;
+use open_ontologies::graph::{GraphStore, SOURCES_GRAPH};
 use open_ontologies::plan::Planner;
 use open_ontologies::reason::{INFERRED_GRAPH, InferenceTarget, Reasoner};
 use open_ontologies::state::StateDb;
@@ -201,6 +201,57 @@ fn apply_falls_back_to_reload_when_blank_nodes_are_involved() {
     assert_eq!(applied["ok"], true);
     let ask = "ASK { <http://example.org/Padre> a <http://www.w3.org/2002/07/owl#Class> }";
     assert!(graph.sparql_select(ask).unwrap().contains("true"));
+}
+
+/// Where each fact read from a document came from is in the sources graph. The
+/// proposed Turtle can't carry it, so a reload must leave it alone, as a delta does.
+#[test]
+fn a_reload_keeps_the_sources_graph() {
+    let store = format!(
+        r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix ex: <http://example.org/> .
+        ex:Persona a owl:Class .
+        ex:Old a owl:Class .
+        <http://example.org/graph/other> {{ ex:Other a owl:Class . }}
+        <{SOURCES_GRAPH}> {{ ex:fact1 ex:quote "Ada leads Brindle" . }}
+    "#
+    );
+    let with_restriction = r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix ex: <http://example.org/> .
+        ex:Persona a owl:Class ; rdfs:subClassOf [
+            a owl:Restriction ;
+            owl:onProperty ex:tieneHijo ;
+            owl:minCardinality 1
+        ] .
+    "#;
+    for mode in ["safe", "migrate"] {
+        let (_t, db, graph) = setup();
+        graph.load_content(&store, oxigraph::io::RdfFormat::TriG).unwrap();
+
+        Planner::new(db.clone(), graph.clone())
+            .plan(with_restriction)
+            .unwrap();
+        let applied = json(
+            &Planner::new(db.clone(), graph.clone())
+                .apply(mode)
+                .unwrap(),
+        );
+
+        assert_eq!(applied["strategy"], "reload", "{mode}: {applied}");
+        let source = format!(
+            "GRAPH <{SOURCES_GRAPH}> {{ <http://example.org/fact1> ?p \"Ada leads Brindle\" }}"
+        );
+        assert!(asks(&graph, &source), "{mode}: the source is gone");
+        for gone in [
+            "<http://example.org/Old> a <http://www.w3.org/2002/07/owl#Class>",
+            "GRAPH <http://example.org/graph/other> { ?s ?p ?o }",
+        ] {
+            assert!(!asks(&graph, gone), "{mode}: still there: {gone}");
+        }
+    }
 }
 
 fn plan_and_apply(

@@ -675,6 +675,15 @@ impl GraphStore {
         self.load_content_with_base_mode(content, format, None, true)
     }
 
+    /// Replace the ontology and leave [`SOURCES_GRAPH`] as it is. No Turtle can
+    /// carry that graph, so a proposal that lacks it doesn't ask for its removal.
+    pub(crate) fn replace_ontology(&self, turtle: &str) -> anyhow::Result<usize> {
+        let quads: Vec<_> = RdfParser::from_format(RdfFormat::Turtle)
+            .for_reader(Cursor::new(turtle.as_bytes()))
+            .collect::<Result<_, _>>()?;
+        self.store_quads(&quads, true, true)
+    }
+
     /// Load RDF content with an optional base IRI for resolving relative IRIs.
     pub fn load_content_with_base(
         &self,
@@ -805,6 +814,15 @@ impl GraphStore {
     }
 
     fn store_parsed_quads(&self, quads: &[Quad], replace: bool) -> anyhow::Result<usize> {
+        self.store_quads(quads, replace, false)
+    }
+
+    fn store_quads(
+        &self,
+        quads: &[Quad],
+        replace: bool,
+        keep_sources: bool,
+    ) -> anyhow::Result<usize> {
         let mut revision = self.revision.lock().unwrap_or_else(|e| e.into_inner());
         let mut delta = 0isize;
         let mut txn = self.store.start_transaction()?;
@@ -822,7 +840,17 @@ impl GraphStore {
                 .ok_or_else(|| anyhow::anyhow!("missing derivation ledger header"))?;
         }
         if replace {
+            let kept: Vec<Quad> = if keep_sources {
+                let sources = NamedNodeRef::new_unchecked(SOURCES_GRAPH);
+                txn.quads_for_pattern(None, None, None, Some(sources.into()))
+                    .collect::<Result<_, _>>()?
+            } else {
+                Vec::new()
+            };
             txn.clear()?;
+            for quad in &kept {
+                txn.insert(quad);
+            }
         }
         for quad in quads {
             if !txn.contains(quad)? {
