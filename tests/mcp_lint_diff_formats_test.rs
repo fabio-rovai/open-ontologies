@@ -7,7 +7,8 @@
 //! They used to pass the raw file to the Turtle parser, so an RDF/XML `.owl`
 //! file failed with "Invalid IRI code point" and Turtle with relative IRIs
 //! failed with "No scheme found in an absolute IRI", while CLI `lint` and
-//! `onto_validate` accepted the same files.
+//! `onto_validate` accepted the same files. CLI `drift` and the `batch` forms
+//! of `diff` and `drift` did the same, and are tested here too.
 
 use open_ontologies::graph::GraphStore;
 use open_ontologies::inputs::{OntoDiffInput, OntoLintInput};
@@ -180,4 +181,80 @@ fn cli_diff_names_the_file_it_cannot_read() {
     assert_eq!(code, Some(1), "{out}");
     let err = out["error"].as_str().unwrap_or_default();
     assert!(err.starts_with(&format!("Cannot read {missing}: ")), "{out}");
+}
+
+/// Runs `args` in a data directory of its own and parses the one JSON line.
+fn cli(tmp: &tempfile::TempDir, args: &[&str]) -> serde_json::Value {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_open-ontologies"))
+        .arg("--data-dir")
+        .arg(tmp.path().join("data"))
+        .args(args)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("not JSON ({e}): {stdout}"))
+}
+
+/// The same command as a `batch` line.
+fn batch(tmp: &tempfile::TempDir, command: &str, old: &str, new: &str) -> serde_json::Value {
+    let commands = serde_json::json!([{"command": command, "args": [old, new]}]);
+    let file = write(tmp, "commands.json", &commands.to_string());
+    cli(tmp, &["batch", &file])["result"].clone()
+}
+
+/// `batch` has its own `diff`, and it still gave the raw file to the Turtle
+/// parser after the CLI and MCP ones stopped.
+#[test]
+fn batch_diff_reads_what_cli_diff_reads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ttl = write(&tmp, "a.ttl", TURTLE);
+    let owl = write(&tmp, "a.owl", RDF_XML);
+    let out = batch(&tmp, "diff", &owl, &ttl);
+    assert!(out.get("error").is_none(), "{out}");
+    assert_eq!(
+        (&out["added"], &out["removed"]),
+        (&0.into(), &0.into()),
+        "{out}"
+    );
+
+    let v1 = write(&tmp, "v1.ttl", REL_V1);
+    let v2 = write(&tmp, "v2.ttl", REL_V2);
+    let out = batch(&tmp, "diff", &v1, &v2);
+    assert!(out.get("error").is_none(), "{out}");
+    assert_eq!(
+        (&out["added"], &out["removed"]),
+        (&1.into(), &0.into()),
+        "{out}"
+    );
+}
+
+#[test]
+fn drift_reads_rdf_xml_and_relative_iris() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ttl = write(&tmp, "a.ttl", TURTLE);
+    let owl = write(&tmp, "a.owl", RDF_XML);
+    let v1 = write(&tmp, "v1.ttl", REL_V1);
+    let v2 = write(&tmp, "v2.ttl", REL_V2);
+
+    for same in [
+        cli(&tmp, &["drift", &owl, &ttl]),
+        batch(&tmp, "drift", &owl, &ttl),
+    ] {
+        assert!(same.get("error").is_none(), "{same}");
+        assert_eq!(same["v1_count"], 2, "{same}");
+        assert_eq!(same["drift_velocity"], 0.0, "{same}");
+    }
+    for grown in [
+        cli(&tmp, &["drift", &v1, &v2]),
+        batch(&tmp, "drift", &v1, &v2),
+    ] {
+        assert!(grown.get("error").is_none(), "{grown}");
+        assert_eq!(grown["removed"], serde_json::json!([]), "{grown}");
+        let added = grown["added"].as_array().unwrap();
+        assert_eq!(added.len(), 1, "{grown}");
+        assert!(
+            added[0].as_str().unwrap().ends_with("v1.ttl#Cow"),
+            "{grown}"
+        );
+    }
 }

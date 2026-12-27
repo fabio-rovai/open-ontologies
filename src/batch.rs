@@ -1055,18 +1055,25 @@ impl BatchRunner {
         }
     }
 
+    /// Two versions of an ontology as Turtle, read as the CLI's `diff` reads
+    /// them: RDF/XML and the other formats are converted, and relative IRIs in
+    /// both resolve against the old file.
+    fn read_versions(old: &str, new: &str) -> Result<(String, String), Value> {
+        let read = |path: &str| {
+            GraphStore::read_as_turtle_against(path, old)
+                .map_err(|e| json!({"error": format!("Cannot read {path}: {e}")}))
+        };
+        Ok((read(old)?, read(new)?))
+    }
+
     fn exec_diff(&self, args: &[String]) -> Value {
         use crate::ontology::OntologyService;
         if args.len() < 2 {
             return json!({"error": "diff requires two file paths"});
         }
-        let old = match std::fs::read_to_string(&args[0]) {
-            Ok(s) => s,
-            Err(e) => return json!({"error": format!("reading {}: {}", args[0], e)}),
-        };
-        let new = match std::fs::read_to_string(&args[1]) {
-            Ok(s) => s,
-            Err(e) => return json!({"error": format!("reading {}: {}", args[1], e)}),
+        let (old, new) = match Self::read_versions(&args[0], &args[1]) {
+            Ok(versions) => versions,
+            Err(e) => return e,
         };
         let result = OntologyService::diff(&old, &new)
             .unwrap_or_else(crate::output::error_json);
@@ -1403,13 +1410,9 @@ impl BatchRunner {
         if args.len() < 2 {
             return json!({"error": "drift requires two file paths"});
         }
-        let v1 = match std::fs::read_to_string(&args[0]) {
-            Ok(s) => s,
-            Err(e) => return json!({"error": format!("reading {}: {}", args[0], e)}),
-        };
-        let v2 = match std::fs::read_to_string(&args[1]) {
-            Ok(s) => s,
-            Err(e) => return json!({"error": format!("reading {}: {}", args[1], e)}),
+        let (v1, v2) = match Self::read_versions(&args[0], &args[1]) {
+            Ok(versions) => versions,
+            Err(e) => return e,
         };
         let detector = crate::drift::DriftDetector::new(self.db.clone());
         let result = detector.detect(&v1, &v2)

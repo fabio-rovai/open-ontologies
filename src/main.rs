@@ -2116,6 +2116,25 @@ fn build_main_graph(
     }
 }
 
+/// Two versions of an ontology as Turtle, for `diff` and `drift`.
+///
+/// Read as lint does: an RDF/XML file is converted rather than handed to the
+/// Turtle parser, and errors stay JSON. Both sides resolve relative IRIs
+/// against the old file, so `<#Dog>` is the same IRI in both versions.
+fn read_versions(old_path: &str, new_path: &str, pretty: bool) -> (String, String) {
+    let read = |path: &str| match GraphStore::read_as_turtle_against(path, old_path) {
+        Ok(c) => c,
+        Err(e) => {
+            output_json(
+                &serde_json::json!({"error": format!("Cannot read {path}: {e}")}),
+                pretty,
+            );
+            std::process::exit(1);
+        }
+    };
+    (read(old_path), read(new_path))
+}
+
 fn output_json(value: &serde_json::Value, pretty: bool) {
     if json_mode() || pretty {
         if pretty {
@@ -3441,22 +3460,7 @@ async fn async_main() -> anyhow::Result<()> {
         }
         Commands::Diff { old_path, new_path } => {
             use open_ontologies::ontology::OntologyService;
-            // Read both sides as lint does: an RDF/XML file is converted rather
-            // than handed to the Turtle parser, and errors stay JSON. Both sides
-            // resolve relative IRIs against the old file, so `<#Dog>` is the same
-            // IRI in both versions.
-            let read = |path: &str| match GraphStore::read_as_turtle_against(path, &old_path) {
-                Ok(c) => c,
-                Err(e) => {
-                    output_json(
-                        &serde_json::json!({"error": format!("Cannot read {path}: {e}")}),
-                        cli.pretty,
-                    );
-                    std::process::exit(1);
-                }
-            };
-            let old = read(&old_path);
-            let new = read(&new_path);
+            let (old, new) = read_versions(&old_path, &new_path, cli.pretty);
             let result = OntologyService::diff(&old, &new)
                 .unwrap_or_else(open_ontologies::output::error_json);
             output_result_checked(&result, cli.pretty);
@@ -4630,8 +4634,7 @@ async fn async_main() -> anyhow::Result<()> {
         }
         Commands::Drift { file_a, file_b } => {
             let (db, _graph) = setup(&cli.data_dir)?;
-            let v1 = std::fs::read_to_string(&file_a)?;
-            let v2 = std::fs::read_to_string(&file_b)?;
+            let (v1, v2) = read_versions(&file_a, &file_b, cli.pretty);
             let detector = open_ontologies::drift::DriftDetector::new(db);
             let result = detector
                 .detect(&v1, &v2)
