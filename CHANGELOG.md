@@ -4,6 +4,8 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-27
+
 ### Added
 
 - **`onto_justify` now accepts profile `owl-dl` and uses the tableau as its
