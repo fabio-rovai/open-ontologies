@@ -158,14 +158,52 @@ impl Default for AlignOptions {
 /// to have chosen between them.
 const TIE_EPSILON: f64 = 0.001 + 1e-9;
 
-/// What an entity is, which decides where its parents are read from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What an entity is, which decides where its parents are read from and
+/// which entities it is compared with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EntityKind {
     /// Typed `owl:Class`. Read exactly as before SKOS support existed.
     OwlClass,
     /// Typed `skos:Concept` and not `owl:Class`.
     SkosConcept,
+    /// Typed `owl:ObjectProperty` or `owl:DatatypeProperty`.
+    Property,
+    /// Typed `owl:NamedIndividual`, or typed by a declared `owl:Class`.
+    Individual,
 }
+
+impl EntityKind {
+    /// Entities are compared only within one group: classes and concepts
+    /// with each other, properties with properties, individuals with
+    /// individuals. A punned IRI is read once in each group it belongs to.
+    fn group(self) -> u8 {
+        match self {
+            Self::OwlClass | Self::SkosConcept => 0,
+            Self::Property => 1,
+            Self::Individual => 2,
+        }
+    }
+
+    /// The name written on each candidate row.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::OwlClass | Self::SkosConcept => "class",
+            Self::Property => "property",
+            Self::Individual => "individual",
+        }
+    }
+}
+
+/// An individual is compared only with the target individuals that share a
+/// word of a name with it. A word carried by more than this many target
+/// individuals (a unit-of-measure prefix, a code-list suffix) does not open a
+/// comparison on its own; a shared full name always does.
+const INDIVIDUAL_BLOCK_MAX: usize = 256;
+
+/// The longest `rdfs:comment`, in words, that is also read as a name of a
+/// property or an individual. Code lists often label each value with its code
+/// (`BRB`) and put the name in the comment (`Barbados`).
+const COMMENT_NAME_MAX_WORDS: usize = 4;
 
 /// The names one side of an alignment has.
 #[derive(Debug, Default)]
@@ -379,6 +417,115 @@ impl AlignmentEngine {
         out
     }
 
+    /// Extract the object and datatype properties and the individuals, with
+    /// their names, as `ClassInfo` rows of kind `Property` or `Individual`.
+    ///
+    /// A property's or individual's names are its `rdfs:label`,
+    /// `skos:prefLabel` and `skos:altLabel` values under the language policy,
+    /// plus any `rdfs:comment` of at most `COMMENT_NAME_MAX_WORDS` words on one
+    /// line that no other property or individual on the same side also
+    /// carries. A comment shared by several entities ("Not known") names none
+    /// of them. With no name at all, the IRI local name is used, as for a
+    /// class. An IRI typed as both a property and an individual gets one row
+    /// of each kind. Classes are read by `extract_classes` and are unchanged.
+    fn extract_other_entities(store: &GraphStore, preferred: &[String]) -> Vec<ClassInfo> {
+        const OWL: &str = "http://www.w3.org/2002/07/owl#";
+        let query = format!(
+            r#"SELECT ?e ?kind ?label WHERE {{
+                {{ ?e a <{OWL}ObjectProperty> . BIND("p" AS ?kind) }}
+                UNION {{ ?e a <{OWL}DatatypeProperty> . BIND("p" AS ?kind) }}
+                UNION {{ ?e a <{OWL}NamedIndividual> . BIND("i" AS ?kind) }}
+                UNION {{ ?e a ?c . ?c a <{OWL}Class> . BIND("i" AS ?kind) }}
+                FILTER(isIRI(?e))
+                OPTIONAL {{
+                    ?e <http://www.w3.org/2000/01/rdf-schema#label>|<{SKOS_NS}prefLabel>|<{SKOS_NS}altLabel> ?label
+                }}
+            }}"#
+        );
+        let mut map: std::collections::BTreeMap<(String, u8), ClassInfo> = std::collections::BTreeMap::new();
+        let rows = store
+            .sparql_select_union(&query)
+            .ok()
+            .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok())
+            .and_then(|v| v["results"].as_array().cloned())
+            .unwrap_or_default();
+        for row in &rows {
+            let Some(raw_iri) = row["e"].as_str() else { continue };
+            let iri = raw_iri.trim_matches(|c| c == '<' || c == '>').to_string();
+            let kind = match row["kind"].as_str().map(|k| k.trim_matches('"')) {
+                Some("p") => EntityKind::Property,
+                Some("i") => EntityKind::Individual,
+                _ => continue,
+            };
+            let entry = map.entry((iri.clone(), kind.group())).or_insert_with(|| ClassInfo {
+                iri: iri.clone(),
+                labels: Vec::new(),
+                kind,
+                definitions: Vec::new(),
+            });
+            if let Some(raw) = row["label"].as_str() {
+                let label = crate::language::parse_literal(raw);
+                if !label.text.is_empty()
+                    && crate::language::label_matches_policy(&label, preferred)
+                    && !entry.labels.contains(&label)
+                {
+                    entry.labels.push(label);
+                }
+            }
+        }
+
+        // Short comments, kept only when exactly one entity on this side
+        // carries that comment (compared after normalisation).
+        let comment_query = "SELECT ?e ?c WHERE { ?e <http://www.w3.org/2000/01/rdf-schema#comment> ?c . FILTER(isIRI(?e)) }";
+        let mut comment_names: Vec<(String, crate::language::Label)> = Vec::new();
+        if let Ok(result) = store.sparql_select_union(comment_query)
+            && let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&result)
+            && let Some(rows) = parsed["results"].as_array()
+        {
+            for row in rows {
+                let (Some(e), Some(c)) = (row["e"].as_str(), row["c"].as_str()) else { continue };
+                let iri = e.trim_matches(|c| c == '<' || c == '>').to_string();
+                let parsed = crate::language::parse_literal(c);
+                let text = parsed.text.trim();
+                if text.is_empty()
+                    || text.contains('\n')
+                    || text.split_whitespace().count() > COMMENT_NAME_MAX_WORDS
+                    || !crate::language::label_matches_policy(&parsed, preferred)
+                {
+                    continue;
+                }
+                comment_names.push((iri, crate::language::Label::new(text, parsed.lang.clone())));
+            }
+        }
+        let mut carriers: std::collections::HashMap<String, std::collections::BTreeSet<&str>> =
+            std::collections::HashMap::new();
+        for (iri, label) in &comment_names {
+            if map.contains_key(&(iri.clone(), 1)) || map.contains_key(&(iri.clone(), 2)) {
+                carriers.entry(normalize_label(&label.text)).or_default().insert(iri.as_str());
+            }
+        }
+        for (iri, label) in &comment_names {
+            if carriers.get(&normalize_label(&label.text)).map(|s| s.len()) != Some(1) {
+                continue;
+            }
+            for group in [1u8, 2u8] {
+                if let Some(entry) = map.get_mut(&(iri.clone(), group))
+                    && !entry.labels.contains(label)
+                {
+                    entry.labels.push(label.clone());
+                }
+            }
+        }
+
+        let mut out: Vec<ClassInfo> = map.into_values().collect();
+        for info in &mut out {
+            if info.labels.is_empty() {
+                info.labels.push(crate::language::Label::new(local_name(&info.iri), None));
+            }
+        }
+        out
+    }
+
     /// Extract property IRIs whose domain is the given class.
     fn extract_properties(store: &GraphStore, class_iri: &str) -> Vec<String> {
         let query = format!(
@@ -408,6 +555,23 @@ impl AlignmentEngine {
                 r#"SELECT DISTINCT ?parent WHERE {{
                     <{class_iri}> <{SKOS_NS}broader>|<{SKOS_NS}broaderTransitive>|<http://www.w3.org/2000/01/rdf-schema#subClassOf> ?parent .
                     FILTER(isIRI(?parent))
+                }}"#
+            ),
+            EntityKind::Property => format!(
+                r#"SELECT DISTINCT ?parent WHERE {{
+                    <{class_iri}> <http://www.w3.org/2000/01/rdf-schema#subPropertyOf> ?parent .
+                    FILTER(isIRI(?parent))
+                }}"#
+            ),
+            // The classes an individual is typed by, leaving out the OWL and
+            // RDFS vocabulary every individual or declaration can carry.
+            EntityKind::Individual => format!(
+                r#"SELECT DISTINCT ?parent WHERE {{
+                    <{class_iri}> a ?parent .
+                    FILTER(isIRI(?parent))
+                    FILTER(!STRSTARTS(STR(?parent), "http://www.w3.org/2002/07/owl#"))
+                    FILTER(!STRSTARTS(STR(?parent), "http://www.w3.org/2000/01/rdf-schema#"))
+                    FILTER(!STRSTARTS(STR(?parent), "http://www.w3.org/1999/02/22-rdf-syntax-ns#"))
                 }}"#
             ),
         };
@@ -451,6 +615,27 @@ impl AlignmentEngine {
     /// that survives the label pre-filter, not once per pair.
     fn features(store: &GraphStore, info: &ClassInfo) -> Features {
         let class = info.iri.as_str();
+        // A property's features are its super-properties and the classes in
+        // its domain and range; an individual's are the classes it is typed by.
+        match info.kind {
+            EntityKind::Property => {
+                let ends = Self::extract_iris(
+                    store,
+                    &format!(
+                        r#"SELECT DISTINCT ?c WHERE {{
+                            <{class}> <http://www.w3.org/2000/01/rdf-schema#domain>|<http://www.w3.org/2000/01/rdf-schema#range> ?c .
+                            FILTER(isIRI(?c))
+                        }}"#
+                    ),
+                    "c",
+                );
+                return Features { parents: Self::extract_parents(store, class, info.kind), ranges: ends, ..Features::default() };
+            }
+            EntityKind::Individual => {
+                return Features { parents: Self::extract_parents(store, class, info.kind), ..Features::default() };
+            }
+            EntityKind::OwlClass | EntityKind::SkosConcept => {}
+        }
         let instances = Self::extract_iris(
             store,
             &format!(r#"SELECT DISTINCT ?ind WHERE {{ ?ind a <{class}> . FILTER(isIRI(?ind)) }}"#),
@@ -745,6 +930,7 @@ impl AlignmentEngine {
             source_store.load_content(source, format)?;
         }
         let source_classes = Self::extract_classes(&source_store, &preferred);
+        let source_others = Self::extract_other_entities(&source_store, &preferred);
 
         // Load target into a temporary graph (or use the main store)
         let target_store_owned;
@@ -762,6 +948,7 @@ impl AlignmentEngine {
             target_ref = &*self.graph;
         }
         let target_classes = Self::extract_classes(target_ref, &preferred);
+        let target_others = Self::extract_other_entities(target_ref, &preferred);
 
         // Get learned weights (or defaults)
         let weights = self.get_learned_weights();
@@ -778,7 +965,7 @@ impl AlignmentEngine {
             ),
             Scoring::Legacy => (Vocabulary::default(), Vocabulary::default()),
         };
-        let mut target_features: std::collections::HashMap<String, Features> =
+        let mut target_features: std::collections::HashMap<(String, u8), Features> =
             std::collections::HashMap::new();
 
         // HNSW prefilter (optional, transparent): when both source and target class
@@ -826,17 +1013,41 @@ impl AlignmentEngine {
         // optionally pruned to the HNSW shortlist when available.
         let mut candidates: Vec<serde_json::Value> = Vec::new();
 
-        for sc in &source_classes {
+        // Targets by group. A class is compared with every target class and a
+        // property with every target property; an individual only with the
+        // target individuals that share a word of a name with it.
+        let target_class_refs: Vec<&ClassInfo> = target_classes.iter().collect();
+        let target_prop_refs: Vec<&ClassInfo> =
+            target_others.iter().filter(|c| c.kind == EntityKind::Property).collect();
+        let target_ind_refs: Vec<&ClassInfo> =
+            target_others.iter().filter(|c| c.kind == EntityKind::Individual).collect();
+        let individual_index = NameIndex::new(&target_ind_refs);
+
+        for sc in source_classes.iter().chain(source_others.iter()) {
             let mut source_features: Option<Features> = None;
             // HNSW prefilter: if we computed a shortlist for this source, skip
             // targets outside the shortlist. If the prefilter map exists but has
             // no entry for THIS source (e.g. source had no embedding), fall back
             // to scanning all targets — preserves correctness on partially-
             // embedded inputs.
-            let shortlist_for_source: Option<&std::collections::HashSet<String>> =
-                hnsw_prefilter.as_ref().and_then(|m| m.get(&sc.iri));
+            //
+            // The shortlist ranks target classes only, so it applies to classes.
+            let shortlist_for_source: Option<&std::collections::HashSet<String>> = if sc.kind.group() == 0 {
+                hnsw_prefilter.as_ref().and_then(|m| m.get(&sc.iri))
+            } else {
+                None
+            };
+            let blocked: Vec<&ClassInfo>;
+            let targets: &[&ClassInfo] = match sc.kind.group() {
+                0 => &target_class_refs,
+                1 => &target_prop_refs,
+                _ => {
+                    blocked = individual_index.candidates(sc).into_iter().map(|i| target_ind_refs[i]).collect();
+                    &blocked
+                }
+            };
 
-            for tc in &target_classes {
+            for tc in targets.iter().copied() {
                 if let Some(shortlist) = shortlist_for_source
                     && !shortlist.contains(&tc.iri)
                 {
@@ -887,7 +1098,7 @@ impl AlignmentEngine {
 
                 let sf = source_features.get_or_insert_with(|| Self::features(&source_store, sc));
                 let tf = target_features
-                    .entry(tc.iri.clone())
+                    .entry((tc.iri.clone(), tc.kind.group()))
                     .or_insert_with(|| Self::features(target_ref, tc));
                 let structural: [(f64, bool); 5] = match scoring {
                     Scoring::Legacy => Self::legacy_structural(sf, tf).map(|v| (v, true)),
@@ -974,7 +1185,7 @@ impl AlignmentEngine {
                     continue;
                 }
 
-                let relation = Self::classify_relation(label_sim, prop_overlap, parent_ovlp);
+                let relation = Self::classify_relation_for(sc.kind, label_sim, prop_overlap, parent_ovlp);
                 let requires_review = confidence < high_threshold;
 
                 #[allow(unused_mut)]
@@ -994,6 +1205,7 @@ impl AlignmentEngine {
                 let mut candidate = serde_json::json!({
                     "source_iri": sc.iri,
                     "target_iri": tc.iri,
+                    "entity_kind": sc.kind.as_str(),
                     "relation": relation,
                     "confidence": (confidence * 1000.0).round() / 1000.0,
                     "signals": signals_json,
@@ -1040,6 +1252,18 @@ impl AlignmentEngine {
                 .then_with(|| a["source_iri"].as_str().unwrap_or("").cmp(b["source_iri"].as_str().unwrap_or("")))
                 .then_with(|| a["target_iri"].as_str().unwrap_or("").cmp(b["target_iri"].as_str().unwrap_or("")))
         });
+
+        // A punned IRI is read in each group it belongs to, so one pair can be
+        // scored twice. The list is sorted best first: keep the first row.
+        {
+            let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+            candidates.retain(|c| {
+                seen.insert((
+                    c["source_iri"].as_str().unwrap_or("").to_string(),
+                    c["target_iri"].as_str().unwrap_or("").to_string(),
+                ))
+            });
+        }
 
         // Stable matching. One-to-one keeps the top-scoring target for each
         // source and the top-scoring source for each target, which is what cut
@@ -1125,10 +1349,15 @@ impl AlignmentEngine {
 
         // Enrich borderline candidates with context for LLM-orchestrated review.
         // Cheap: at most one extract_parents call per borderline candidate per side.
-        let source_class_map: std::collections::HashMap<&str, &ClassInfo> =
-            source_classes.iter().map(|c| (c.iri.as_str(), c)).collect();
-        let target_class_map: std::collections::HashMap<&str, &ClassInfo> =
-            target_classes.iter().map(|c| (c.iri.as_str(), c)).collect();
+        // A punned IRI shows the context of its class reading.
+        let mut source_class_map: std::collections::HashMap<&str, &ClassInfo> = std::collections::HashMap::new();
+        for c in source_classes.iter().chain(source_others.iter()) {
+            source_class_map.entry(c.iri.as_str()).or_insert(c);
+        }
+        let mut target_class_map: std::collections::HashMap<&str, &ClassInfo> = std::collections::HashMap::new();
+        for c in target_classes.iter().chain(target_others.iter()) {
+            target_class_map.entry(c.iri.as_str()).or_insert(c);
+        }
         for candidate in &mut candidates {
             if !candidate["requires_review"].as_bool().unwrap_or(false) {
                 continue;
@@ -1297,9 +1526,33 @@ impl AlignmentEngine {
         }
     }
 
+    /// The relation for a pair of the given kind. Classes keep
+    /// `classify_relation`. For a property or an individual a name match alone
+    /// is `skos:exactMatch`, and the OWL claim (`owl:equivalentProperty`,
+    /// `owl:sameAs`) needs structural support as well: a shared domain or range
+    /// for a property, a shared type for an individual.
+    fn classify_relation_for(kind: EntityKind, label_sim: f64, prop_overlap: f64, parent_overlap: f64) -> &'static str {
+        let (owl, support) = match kind {
+            EntityKind::OwlClass | EntityKind::SkosConcept => {
+                return Self::classify_relation(label_sim, prop_overlap, parent_overlap);
+            }
+            EntityKind::Property => ("owl:equivalentProperty", prop_overlap.max(parent_overlap)),
+            EntityKind::Individual => ("owl:sameAs", parent_overlap),
+        };
+        if label_sim > 0.8 && support > 0.5 {
+            owl
+        } else if label_sim > 0.8 {
+            "skos:exactMatch"
+        } else {
+            "skos:closeMatch"
+        }
+    }
+
     /// Generate a Turtle triple for the given relation.
     fn relation_to_triple(source: &str, target: &str, relation: &str) -> String {
         let predicate = match relation {
+            "owl:equivalentProperty" => "http://www.w3.org/2002/07/owl#equivalentProperty",
+            "owl:sameAs" => "http://www.w3.org/2002/07/owl#sameAs",
             "owl:equivalentClass" => "http://www.w3.org/2002/07/owl#equivalentClass",
             "skos:exactMatch" => "http://www.w3.org/2004/02/skos/core#exactMatch",
             "skos:closeMatch" => "http://www.w3.org/2004/02/skos/core#closeMatch",
@@ -1472,6 +1725,56 @@ fn jaccard_similarity(a: &[String], b: &[String]) -> f64 {
     if union == 0.0 { 0.0 } else { intersection / union }
 }
 
+/// Which target entities share a name, or a word of a name, with a source
+/// entity. Used to choose the individuals an individual is compared with.
+struct NameIndex {
+    names: std::collections::HashMap<String, Vec<usize>>,
+    words: std::collections::HashMap<String, Vec<usize>>,
+}
+
+impl NameIndex {
+    fn new(entities: &[&ClassInfo]) -> Self {
+        let mut names: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+        let mut words: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+        for (i, e) in entities.iter().enumerate() {
+            for l in &e.labels {
+                let n = normalize_label(&l.text);
+                for w in n.split_whitespace() {
+                    let list = words.entry(w.to_string()).or_default();
+                    if list.last() != Some(&i) {
+                        list.push(i);
+                    }
+                }
+                let list = names.entry(n).or_default();
+                if list.last() != Some(&i) {
+                    list.push(i);
+                }
+            }
+        }
+        Self { names, words }
+    }
+
+    /// Indices of the entities sharing a full name with `e`, or a word carried
+    /// by at most `INDIVIDUAL_BLOCK_MAX` entities, in ascending order.
+    fn candidates(&self, e: &ClassInfo) -> Vec<usize> {
+        let mut out: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+        for l in &e.labels {
+            let n = normalize_label(&l.text);
+            if let Some(list) = self.names.get(&n) {
+                out.extend(list.iter().copied());
+            }
+            for w in n.split_whitespace() {
+                if let Some(list) = self.words.get(w)
+                    && list.len() <= INDIVIDUAL_BLOCK_MAX
+                {
+                    out.extend(list.iter().copied());
+                }
+            }
+        }
+        out.into_iter().collect()
+    }
+}
+
 /// Metadata about a class extracted from an ontology.
 #[derive(Debug, Clone)]
 pub struct ClassInfo {
@@ -1534,11 +1837,16 @@ fn normalize_label(label: &str) -> String {
     // Replace underscores and hyphens with spaces, then camelCase split
     let cleaned = label.replace(['_', '-'], " ");
     let mut result = String::with_capacity(cleaned.len() + 8);
-    for (i, ch) in cleaned.chars().enumerate() {
-        if i > 0 && ch.is_uppercase() && !cleaned.as_bytes().get(i.wrapping_sub(1)).is_some_and(|c| c.is_ascii_uppercase()) {
+    // The previous CHARACTER, not the byte at the same index: with a
+    // multi-byte letter earlier in the label the two differ, and an acronym
+    // after it was split letter by letter ("ÉtéUSA" gave "été u s a").
+    let mut prev: Option<char> = None;
+    for ch in cleaned.chars() {
+        if prev.is_some() && ch.is_uppercase() && !prev.is_some_and(|c| c.is_ascii_uppercase()) {
             result.push(' ');
         }
         result.push(ch);
+        prev = Some(ch);
     }
     // Collapse multiple spaces and lowercase
     result.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
@@ -1556,6 +1864,8 @@ mod tests {
         assert_eq!(normalize_label("Auricularis_Superior"), "auricularis superior");
         assert_eq!(normalize_label("Spinal_Cord"), "spinal cord");
         assert_eq!(normalize_label("head-and-neck"), "head and neck");
+        assert_eq!(normalize_label("ÉtéUSA"), "été usa");
+        assert_eq!(normalize_label("CaféNATO"), "café nato");
     }
 
     #[test]

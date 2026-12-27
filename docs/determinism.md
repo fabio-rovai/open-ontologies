@@ -105,10 +105,12 @@ for i in 1 2 3 4 5; do
     benchmark/oaei/data/anatomy/human.owl \
     --scoring legacy --min-confidence 0.80 --dry-run \
   | python3 -c "import json,sys,hashlib; c=json.load(sys.stdin)['candidates']; \
-p=[(x['source_iri'],x['target_iri']) for x in c]; \
-print(len(c), hashlib.sha256(repr(sorted(p)).encode()).hexdigest()[:12])"
+p=[(x['source_iri'],x['target_iri']) for x in c if x.get('entity_kind','class')=='class']; \
+print(len(p), hashlib.sha256(repr(sorted(p)).encode()).hexdigest()[:12])"
 done
 ```
+
+We have changed the command to hash class rows only. In Anatomy, align now also finds one property row (`part_of` to `part_of`) and the 1,152 class rows and their hash have not changed.
 
 ## The general rule
 

@@ -1,6 +1,6 @@
 # Schema Alignment
 
-Detect `owl:equivalentClass`, `skos:exactMatch`, `rdfs:subClassOf` candidates between two ontologies, two SKOS vocabularies, or one of each.
+Detect candidates between two ontologies, two SKOS vocabularies, or one of each: `owl:equivalentClass`, `skos:exactMatch` and `rdfs:subClassOf` for classes and concepts, `owl:equivalentProperty` for properties, and `owl:sameAs` for individuals.
 
 ## What is aligned
 
@@ -8,8 +8,18 @@ Detect `owl:equivalentClass`, `skos:exactMatch`, `rdfs:subClassOf` candidates be
 | ------ | ----- | ------- | --------------------- |
 | `owl:Class` | `rdfs:label`, `skos:prefLabel`, `skos:altLabel`, OBO exact and related synonyms | `rdfs:subClassOf` to a named class | labels, parents, `skos:definition` |
 | `skos:Concept` that is not also an `owl:Class` | `rdfs:label`, `skos:prefLabel`, `skos:altLabel`, `skos:hiddenLabel` | `skos:broader`, `skos:broaderTransitive`, `rdfs:subClassOf` | labels, parents, `skos:definition` |
+| `owl:ObjectProperty`, `owl:DatatypeProperty` | `rdfs:label`, `skos:prefLabel`, `skos:altLabel`, a short `rdfs:comment` (below) | `rdfs:subPropertyOf`; its domain and range classes count as property overlap | labels, parents |
+| `owl:NamedIndividual`, or any IRI typed by a declared `owl:Class` | as for properties | the classes it is typed by | labels, parents |
 
 An entity typed both `owl:Class` and `skos:Concept` is read once, as a class, so an OWL ontology aligns exactly as it did before SKOS support. Definitions are shown to the reviewer in the borderline `context` block and never scored: string similarity over prose measures phrasing, not meaning.
+
+Each kind of entity is compared with other entities of the same kind: classes with classes, properties with properties, individuals with individuals. An IRI that is both a class and an individual is read in both groups, and when both readings score the same pair, only one of the rows is kept.
+
+Code lists often label each value with its code, such as BRB, and put the name, Barbados, in a comment. If a comment has at most 4 words on one line, it is also read as a name of a property or an individual, unless another property or individual on the same side has the same comment.
+
+An individual is not compared with target individuals that do not have at least one word of a name in common with it. A word that is shared by more than 256 target individuals does not count on its own, but a shared full name always does.
+
+For a property or an individual, a name match alone will result in `skos:exactMatch`. The OWL claim needs to have structural support: `owl:equivalentProperty` requires a shared domain or range class, and `owl:sameAs` requires a shared type.
 
 ## Signals
 
@@ -54,7 +64,7 @@ One weakness is stated rather than hidden: siblings share parents, so a weak nam
 - A perfect name match between two flat lists cannot score above 0.85.
 - Agreement costs confidence. The same name with the same parent scored `0.25 + 0.15 = 0.40`, under half of what the same pair scored with the parent deleted.
 
-The OAEI Anatomy result (P 0.960, R 0.730, F1 0.829, 1,152 correspondences, set hash `469e0e04cb58`) reproduces byte for byte with `--scoring legacy --min-confidence 0.80`.
+The OAEI Anatomy result (P 0.960, R 0.730, F1 0.829, 1,152 class correspondences, set hash `469e0e04cb58`) reproduces byte for byte with `--scoring legacy --min-confidence 0.80`.
 
 ### Thresholds
 
