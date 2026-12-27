@@ -45,6 +45,12 @@ All notable changes to Open Ontologies are documented here.
   only inferred also counted as present, so a proposal that stated it did not
   insert it and a `save` to Turtle left it out. The delta now names the graph
   of each deletion, and inserts what was only inferred.
+- **With `idle_ttl_secs` above 0, every tool call now restores an evicted
+  store before it runs.** Before, only the 11 tools that called `ensure_loaded`
+  themselves did. The other 68 read an empty store (`onto_reason` reported a
+  fixpoint over 0 triples) or wrote to it, and the write was lost when the next
+  restoring call reloaded the snapshot. The restore now happens once, in the
+  server's `call_tool`.
 
 ## [3.0.0] - 2026-12-27
 
