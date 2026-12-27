@@ -6,6 +6,14 @@ All notable changes to Open Ontologies are documented here.
 
 ### Changed
 
+- **`align` reads properties and individuals.** `align` now aligns object
+  properties, datatype properties and individuals as well as classes, and
+  compares each with its own kind. On the six pairs of DISO-OAEI 2026 Task 1,
+  scored with the track's own scorer against the repaired references, the
+  micro F1 score increased from 0.358 to 0.833. The reason for this improvement
+  is that 298 of the 488 reference cells are individuals and 3 are properties,
+  which align could not propose before. The 1,152 class rows on OAEI Anatomy are
+  the same as before, plus one additional property row.
 - **`open-ontologies-lite` 0.6.0.** This is the first Python release of
   open-ontologies-lite since 0.5.0 in August. It includes all of the changes to
   the Python package that have been recorded in 2.0.1, 2.1.0, 2.2.0 and 3.0.0.
@@ -19,6 +27,11 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **Label normalisation split acronyms after an accented letter (#595).** Corrected
+  the label normalisation to compare the letters with the previous letter
+  instead of each letter with the byte at the same index. This corrected the
+  issue of splitting acronyms (e.g. ÉtéUSA) into individual letters (e.g. été u
+  s a).
 - **`apply` deletes a removed triple from the graph that holds it.** `plan`
   compares the proposal with every graph of the store, but `apply` wrote its
   deletions to the default graph alone. Over a store loaded from TriG or
