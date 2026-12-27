@@ -13,6 +13,18 @@ All notable changes to Open Ontologies are documented here.
   files the same way, with relative IRIs in both versions resolved against the
   old file.
 
+### Fixed
+
+- **`apply` deletes a removed triple from the graph that holds it.** `plan`
+  compares the proposal with every graph of the store, but `apply` wrote its
+  deletions to the default graph alone. Over a store loaded from TriG or
+  N-Quads it answered `ok: true` and `triples_deleted: 1` and deleted nothing,
+  and the next `plan` listed the same removal again. Conclusions kept in the
+  inference graph outlived their premises the same way. A triple the store had
+  only inferred also counted as present, so a proposal that stated it did not
+  insert it and a `save` to Turtle left it out. The delta now names the graph
+  of each deletion, and inserts what was only inferred.
+
 ## [3.0.0] - 2026-12-27
 
 ### Added

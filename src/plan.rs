@@ -5,7 +5,7 @@ use crate::graph::GraphStore;
 use crate::monitor::Monitor;
 use crate::state::StateDb;
 use rusqlite::OptionalExtension;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Minimum name/label similarity before `migrate` will assert that one term
@@ -116,7 +116,10 @@ type Triple = (String, String, String);
 /// is what lets the plan state what the apply is about to do (#91).
 struct TripleDelta {
     insertions: Vec<Triple>,
-    deletions: Vec<Triple>,
+    /// Each triple to delete with the graphs that hold it, `""` for the
+    /// default graph. The store is read across every graph, and `DELETE DATA`
+    /// without a `GRAPH` reaches the default graph alone.
+    deletions: Vec<(Triple, Vec<String>)>,
     /// Blank nodes are present somewhere in the two graphs, so `insertions` and
     /// `deletions` are empty and unusable: bnode labels are store-local, which
     /// makes a set difference over them meaningless, and neither `DELETE DATA`
@@ -834,17 +837,35 @@ impl Planner {
     }
 
     /// Triples that differ between the live store and `new_turtle`.
+    ///
+    /// The proposed Turtle has no graph names, so a triple the store holds in
+    /// any graph is there already and stays where it is. The inference graph
+    /// is the exception: a triple held only there was derived and not stated,
+    /// and a triple format leaves it out on save, so a proposal that states it
+    /// inserts it.
     fn triple_delta(&self, new_turtle: &str) -> anyhow::Result<TripleDelta> {
         let proposed_store = GraphStore::new();
         proposed_store.load_turtle(new_turtle, None)?;
 
-        let current: HashSet<Triple> = self.graph.all_triples()?.into_iter().collect();
+        let sources = format!("<{}>", crate::graph::SOURCES_GRAPH);
+        let inferred = format!("<{}>", crate::reason::INFERRED_GRAPH);
+        let mut current: HashMap<Triple, Vec<String>> = HashMap::new();
+        for (s, p, o, g) in self.graph.all_quads()? {
+            if g != sources {
+                current.entry((s, p, o)).or_default().push(g);
+            }
+        }
         let proposed: HashSet<Triple> = proposed_store.all_triples()?.into_iter().collect();
         let current_total = current.len();
         let proposed_total = proposed.len();
 
         let is_bnode = |t: &Triple| t.0.starts_with("_:") || t.2.starts_with("_:");
-        if current.iter().any(is_bnode) || proposed.iter().any(is_bnode) {
+        let in_bnode_graph = |graphs: &[String]| graphs.iter().any(|g| g.starts_with("_:"));
+        if current
+            .iter()
+            .any(|(t, graphs)| is_bnode(t) || in_bnode_graph(graphs))
+            || proposed.iter().any(is_bnode)
+        {
             return Ok(TripleDelta {
                 insertions: Vec::new(),
                 deletions: Vec::new(),
@@ -854,9 +875,18 @@ impl Planner {
             });
         }
 
+        let stated = |t: &Triple| {
+            current
+                .get(t)
+                .is_some_and(|graphs| graphs.iter().any(|g| *g != inferred))
+        };
         Ok(TripleDelta {
-            insertions: proposed.difference(&current).cloned().collect(),
-            deletions: current.difference(&proposed).cloned().collect(),
+            insertions: proposed.iter().filter(|t| !stated(t)).cloned().collect(),
+            deletions: current
+                .iter()
+                .filter(|(t, _)| !proposed.contains(*t))
+                .map(|(t, graphs)| (t.clone(), graphs.clone()))
+                .collect(),
             reload: false,
             current_total,
             proposed_total,
@@ -866,14 +896,25 @@ impl Planner {
     fn write_delta(&self, delta: &TripleDelta) -> anyhow::Result<()> {
         // Deletions first: a triple that moves from one graph shape to another
         // must not be removed after it has been re-inserted.
-        for (verb, triples) in [("DELETE", &delta.deletions), ("INSERT", &delta.insertions)] {
-            for batch in triples.chunks(DELTA_BATCH) {
-                let body: String = batch
-                    .iter()
-                    .map(|(s, p, o)| format!("{s} {p} {o} .\n"))
-                    .collect();
-                self.graph.sparql_update(&format!("{verb} DATA {{ {body} }}"))?;
-            }
+        for batch in delta.deletions.chunks(DELTA_BATCH) {
+            let body: String = batch
+                .iter()
+                .flat_map(|(t, graphs)| graphs.iter().map(move |g| (t, g)))
+                .map(|((s, p, o), g)| match g.as_str() {
+                    "" => format!("{s} {p} {o} .\n"),
+                    g => format!("GRAPH {g} {{ {s} {p} {o} }}\n"),
+                })
+                .collect();
+            self.graph
+                .sparql_update(&format!("DELETE DATA {{ {body} }}"))?;
+        }
+        for batch in delta.insertions.chunks(DELTA_BATCH) {
+            let body: String = batch
+                .iter()
+                .map(|(s, p, o)| format!("{s} {p} {o} .\n"))
+                .collect();
+            self.graph
+                .sparql_update(&format!("INSERT DATA {{ {body} }}"))?;
         }
         Ok(())
     }
