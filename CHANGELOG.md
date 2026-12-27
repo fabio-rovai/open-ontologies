@@ -6,6 +6,17 @@ All notable changes to Open Ontologies are documented here.
 
 ### Changed
 
+- **`align` holds back rows that would make the merge incoherent.** Two rows
+  can each look right and still, when written together, put an entity under
+  two classes the ontologies declare disjoint. `align` now holds the weakest
+  such row back for review and names the conflict in `coherence_conflict`. On
+  the six pairs of the DISO track, the repair holds back 6 rows. Three of the
+  above rows (Location to Location, Room to Room and a Space to Space) are
+  also left out of the track's own repaired reference. Micro F1 against that
+  reference stays at 0.843, with precision from 0.973 to 0.976 and recall from
+  0.744 to 0.742. On the Anatomy track, it holds back 3 rows, and the
+  published figure and set hash, which count every candidate row, do not
+  change.
 - **`align` keeps a row for each declared copy.** `align` no longer treats a
   tie between two entities that the ontology declares to be one concept as
   ambiguous, and keeps a row for each. It improved the micro F1 score from 0.833
