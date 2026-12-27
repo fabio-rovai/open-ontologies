@@ -329,8 +329,8 @@ All notable changes to Open Ontologies are documented here.
   axioms, without waiting for the subsumption sweep. In the past, a run that was
   stopped by its budget did not report the remaining pairs of classes, which
   would have been reported if the sweep had been continued. On one ORE 2015
-  file, where 59 superclasses are declared below owl:Thing, this left 7,771
-  classes times 59 pairs not reported.
+  file, where 59 superclasses are declared below owl:Thing, this left 458,431
+  of its 683,182 pairs not reported.
 - **`onto_extract_scaffold` marks required properties (#584).** Before this
   change, `onto_extract_scaffold` marked every property as optional, which
   resulted in `onto_extract_validate` not reporting any missing required
