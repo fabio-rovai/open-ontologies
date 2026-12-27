@@ -3831,6 +3831,21 @@ fn first_calls(advertised: impl Fn(&str) -> bool) -> String {
     out
 }
 
+/// Tools that run without first restoring an evicted store. The two cache
+/// readers report whether the store was evicted and how long it has been
+/// idle, so a restore would erase what they are asked about. The other four
+/// drop the active ontology or rebuild it from its source, so a restore would
+/// be thrown away, and a restore that fails would block the one call that
+/// gets the server out of it.
+const RUNS_WITHOUT_RESTORE: &[&str] = &[
+    "onto_cache_status",
+    "onto_cache_list",
+    "onto_clear",
+    "onto_unload",
+    "onto_recompile",
+    "onto_cache_remove",
+];
+
 // ─── ServerHandler ──────────────────────────────────────────────────────────
 
 #[tool_handler(router = self.tool_router)]
@@ -3867,6 +3882,21 @@ impl ServerHandler for OpenOntologiesServer {
         request: CallToolRequestParams,
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
     ) -> Result<CallToolResponse, rmcp::ErrorData> {
+        // Restore an evicted store before any tool runs, so tools that read or
+        // write the graph never see the empty store left by the idle evictor.
+        // A restore that fails is the tool's failure, reported as its result.
+        if !RUNS_WITHOUT_RESTORE.contains(&request.name.as_ref())
+            && let Err(e) = self.registry.ensure_loaded()
+        {
+            let text = Self::err_json(format!(
+                "the ontology was evicted after idle_ttl_secs and could not be restored: {e}. \
+                 onto_clear or onto_unload drops it, onto_recompile reloads it from its source, \
+                 onto_cache_remove deletes its cache"
+            ));
+            return Ok(CallToolResponse::Complete(rmcp::model::CallToolResult::error(vec![
+                rmcp::model::ContentBlock::text(text),
+            ])));
+        }
         let call = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
         let mut response = self.tool_router.call(call).await?;
         if let CallToolResponse::Complete(result) = &mut response
