@@ -1025,8 +1025,8 @@ fn test_dl_description_logic_field() {
     let result = Reasoner::run(&store, "owl-dl", false).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
     assert_eq!(
-        parsed["description_logic"], "SHOIQ",
-        "Output must report description_logic as SHOIQ"
+        parsed["description_logic"], "SROIQ(D)",
+        "Output must report description_logic as SROIQ(D)"
     );
     assert_eq!(parsed["algorithm"], "tableaux");
     assert_eq!(parsed["profile_used"], "owl-dl");

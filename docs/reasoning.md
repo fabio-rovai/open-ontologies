@@ -1,9 +1,11 @@
-# SHOIQ Reasoning
+# OWL 2 DL Reasoning
 
-Native Rust SHOIQ tableaux reasoner. No JVM is required.
+Native Rust tableaux reasoner for OWL 2 DL. No JVM is required.
 
-The logic is SHOIQ: ALC with transitive roles, role hierarchies, inverse roles,
-nominals and qualified number restrictions. A `owl:oneOf` over individuals and
+The logic is SROIQ(D), the description logic of OWL 2 DL: ALC with transitive
+roles, role hierarchies, inverse roles, nominals and qualified number
+restrictions, with property chains, reflexive, irreflexive and asymmetric
+roles, disjoint roles and self restrictions, and datatypes. A `owl:oneOf` over individuals and
 an object `owl:hasValue` are read as nominals, and so are `owl:sameAs`,
 `owl:differentFrom` and `owl:AllDifferent` on named individuals. The tableau
 reads `owl:hasSelf`, reflexive, irreflexive, and asymmetric
@@ -84,7 +86,7 @@ settle its kind, nothing is inferred and the answer is withheld as before.
 
 | Reasoner | Language | JVM | Parallel | Logic |
 | -------- | -------- | --- | -------- | ----- |
-| **Open Ontologies** | Rust | No | Yes (rayon) | SHOIQ |
+| **Open Ontologies** | Rust | No | Yes (rayon) | SROIQ(D) |
 | HermiT | Java | Yes | No | SROIQ(D) |
 | Pellet | Java | Yes | No | SROIQ(D) |
 
@@ -95,7 +97,7 @@ settle its kind, nothing is inferred and the answer is withheld as before.
 | `rdfs` | Subclass closure, domain/range inference. 6 of the 37 rules |
 | `owl-rl` | + transitive/symmetric/inverse, property chains, sameAs, functional properties, keys, equivalentClass. 24 of the 37 |
 | `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf, a qualified maximum cardinality of one. All 37 |
-| `owl-dl` | SHOIQ tableaux: satisfiability, classification, ABox reasoning, nominals, self restrictions, reflexive, irreflexive and asymmetric properties, disjoint properties, negative assertions, property chains, data properties and datatypes, keys. The graph is checked against OWL 2 DL first. |
+| `owl-dl` | SROIQ(D) tableaux: satisfiability, classification, ABox reasoning, nominals, self restrictions, reflexive, irreflexive and asymmetric properties, disjoint properties, negative assertions, property chains, data properties and datatypes, keys. The graph is checked against OWL 2 DL first. |
 
 ## Durable derivation tracking
 

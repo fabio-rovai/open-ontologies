@@ -8906,7 +8906,7 @@ impl DlReasoner {
         let mut output = serde_json::json!({
             "profile_used": "owl-dl",
             "algorithm": "tableaux",
-            "description_logic": "SHOIQ",
+            "description_logic": "SROIQ(D)",
             "consistent": consistent,
             "tbox_consistent": tbox_consistent,
             "named_classes": reasoner.named_classes.len(),
