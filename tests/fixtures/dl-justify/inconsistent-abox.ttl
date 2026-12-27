@@ -1,0 +1,14 @@
+# An ABox with no model, for two reasons. alice is typed Person and Robot,
+# which are disjoint. bob has two mothers, hasMother is functional, and the
+# two are asserted different.
+@prefix : <http://example.org/abox#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+:Person a owl:Class . :Robot a owl:Class .
+:hasMother a owl:ObjectProperty , owl:FunctionalProperty .
+:Person owl:disjointWith :Robot .
+:alice a owl:NamedIndividual , :Person , :Robot .
+:bob a owl:NamedIndividual ; :hasMother :m1 , :m2 .
+:m1 a owl:NamedIndividual ; owl:differentFrom :m2 .
+:m2 a owl:NamedIndividual .

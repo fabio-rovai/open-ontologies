@@ -1,0 +1,9 @@
+# A label that is markup, for the report's escaping test.
+@prefix : <http://example.org/xss#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+:A a owl:Class ; rdfs:label "<script>alert(1)</script>" .
+:B a owl:Class . :C a owl:Class .
+:A rdfs:subClassOf :B , :C .
+:B owl:disjointWith :C ; rdfs:comment "\"quoted\" & <b>bold</b>" .

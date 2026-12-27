@@ -1,0 +1,15 @@
+# A defined class and an individual. Car is exactly a Vehicle with some
+# Engine part. Sedan is a Vehicle with some Engine part, so Sedan ⊑ Car only
+# through the reverse half of the definition, and s is a Car because it is a
+# Sedan.
+@prefix : <http://example.org/sub#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+:Car a owl:Class . :Vehicle a owl:Class . :Engine a owl:Class . :Sedan a owl:Class .
+:hasPart a owl:ObjectProperty .
+:Car owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( :Vehicle
+    [ a owl:Restriction ; owl:onProperty :hasPart ; owl:someValuesFrom :Engine ] ) ] .
+:Sedan rdfs:subClassOf :Vehicle .
+:Sedan rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :hasPart ; owl:someValuesFrom :Engine ] .
+:s a owl:NamedIndividual , :Sedan .

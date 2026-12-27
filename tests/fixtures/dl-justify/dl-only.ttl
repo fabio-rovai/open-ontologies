@@ -1,0 +1,21 @@
+# Unsatisfiable classes an OWL 2 RL rule table does not find: no RL rule
+# reads a minimum cardinality, or an existential on the right of an
+# inclusion. A Bicycle has at least two wheels and at most one
+# thing on hasWheel. A Frame has some part that is a Broken thing, and
+# Broken is a kind of Part that is not a Part, so Broken is a root and Frame
+# is derived from it through the existential.
+@prefix : <http://example.org/dl#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+:Bicycle a owl:Class . :Wheel a owl:Class . :Frame a owl:Class .
+:Part a owl:Class . :Broken a owl:Class .
+:hasWheel a owl:ObjectProperty . :hasPart a owl:ObjectProperty .
+:Bicycle rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :hasWheel ;
+    owl:minQualifiedCardinality "2"^^xsd:nonNegativeInteger ; owl:onClass :Wheel ] .
+:Bicycle rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :hasWheel ;
+    owl:maxCardinality "1"^^xsd:nonNegativeInteger ] .
+:Frame rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :hasPart ; owl:someValuesFrom :Broken ] .
+:Broken rdfs:subClassOf :Part .
+:Broken rdfs:subClassOf [ a owl:Class ; owl:complementOf :Part ] .

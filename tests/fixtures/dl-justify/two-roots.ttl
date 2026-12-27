@@ -1,0 +1,12 @@
+# Two independent roots. A is a B and a C, which are disjoint. P is a Q and
+# an R, which are disjoint. Nothing ties the two together.
+@prefix : <http://example.org/tr#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+:A a owl:Class . :B a owl:Class . :C a owl:Class .
+:P a owl:Class . :Q a owl:Class . :R a owl:Class .
+:A rdfs:subClassOf :B , :C .
+:B owl:disjointWith :C .
+:P rdfs:subClassOf :Q , :R .
+:Q owl:disjointWith :R .

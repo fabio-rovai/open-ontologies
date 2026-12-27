@@ -470,15 +470,47 @@ fn pinpointing_terminates_on_a_cyclic_derivation() {
 // Refusals
 // ───────────────────────────────────────────────────────────────────────────
 
+/// owl-dl used to be refused here. It is answered by the tableau now
+/// (`open_ontologies::justify_dl`), over the same chain: `a : E` rests on
+/// `a : C`, `C ⊑ D` and `D ⊑ E` and on nothing about `b`. What owl-dl still
+/// refuses is a certificate, because nothing checks a closed tableau.
 #[test]
-fn owl_dl_is_refused_rather_than_answered_emptily() {
+fn owl_dl_answers_through_the_tableau_and_refuses_a_certificate() {
     let g = chain_fixture();
     let target = format!("{} {TYPE} {}", t("a"), t("E"));
-    let err = justify(&g, Some(&target), false, None, &opts("owl-dl")).unwrap_err();
-    assert!(
-        err.to_string().contains("no rule applications"),
-        "got: {err}"
-    );
+    let out = justify(&g, Some(&target), false, None, &opts("owl-dl")).unwrap();
+    assert_eq!(out["profile_used"], "owl-dl", "{out:#}");
+    assert_eq!(out["status"], "entailed", "{out:#}");
+    assert_eq!(out["justification_count"], 1, "{out:#}");
+    assert_eq!(out["complete"], true, "{out:#}");
+    let got: BTreeSet<String> = out["justifications"][0]["axioms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|a| a["triples"].as_array().unwrap().clone())
+        .map(|t| format!("{} {} {}", t[0].as_str().unwrap(), t[1].as_str().unwrap(), t[2].as_str().unwrap()))
+        .collect();
+    let want: BTreeSet<String> = [
+        format!("{} {TYPE} {}", t("a"), t("C")),
+        format!("{} {SUBCLASS} {}", t("C"), t("D")),
+        format!("{} {SUBCLASS} {}", t("D"), t("E")),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(got, want, "{out:#}");
+
+    let err = justify(
+        &g,
+        Some(&target),
+        false,
+        None,
+        &JustifyOptions {
+            certificate_dir: Some(std::env::temp_dir().join("oo-dl-cert-refused")),
+            ..opts("owl-dl")
+        },
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("no Lean certificate"), "got: {err}");
 }
 
 #[test]
