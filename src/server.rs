@@ -2514,8 +2514,8 @@ impl OpenOntologiesServer {
         .unwrap_or_else(Self::err_json)
     }
 
-    #[tool(name = "onto_justify", description = "AXIOM PINPOINTING: which ASSERTED triples are responsible for a conclusion, or for a contradiction. Returns the MINIMAL sets (justifications, MinAs), not a support set: a set that is not minimal blames axioms that had nothing to do with the conclusion, and an engineer who deletes one and watches the conclusion survive learns to distrust the tool. Pass `triple` for a conclusion or `inconsistency: true` for the clash, never both. Pass `candidate` to CHECK a set someone else produced instead of searching: it comes back `minimal_justification`, `not_a_justification_not_minimal` with the removable triples named, or `not_a_justification_target_not_reached`. THREE DIFFERENT THINGS ARE CLAIMED HERE AND THEY CARRY THREE DIFFERENT WORDS. Sufficiency is re-run and CAN be machine-checked: every justification was produced by running the engine over exactly that subset, and with `certificate_dir` the run is repeated with a certificate so `lake exe oo-cert` verifies under OOCert.certificate_sound that the subset really does entail the conclusion. Minimality is re-run and is NOT machine-checked: for every element of every justification the engine is run again without it and the conclusion must be gone, which is a property of this engine verified by execution and no theorem. Completeness of the LIST is an algorithm's claim: all justifications are enumerated by Reiter's hitting-set tree over the same oracle, bounded by max_justifications (default 16) and max_oracle_calls (default 400), and `truncated` says when a bound fired and which one. Reiter's construction is complete for a MONOTONE oracle and this engine has one non-monotone corner: a restriction node or list node carrying two values for a functional position contributes one, chosen by the engine's term numbering rather than by the ontology, so where that occurs a justification can be MISSED. No justification returned can be wrong, because each was re-run. The first justification costs no re-run at all, because the derivation DAG already carries it; everything after that is one full fixpoint per node, which is the entire cost of this tool on a large ontology. For `inconsistency` the verdict explained is `clash_found_by_this_engine` and NEVER the Lean checker's `unsatisfiable_under_disjointness`: fourteen of the seventeen OWL 2 RL rules that conclude false are looked for, so no clash found is not a consistency result. A justification is a statement about THIS engine's rule table, 37 of OWL 2 RL's 78 rules. `owl-dl` is refused rather than answered emptily.")]
-    async fn onto_justify(&self, Parameters(input): Parameters<OntoJustifyInput>) -> String {
+    #[tool(name = "onto_justify", description = "AXIOM PINPOINTING: which ASSERTED triples are responsible for a conclusion, or for a contradiction. Returns the MINIMAL sets (justifications, MinAs), not a support set: a set that is not minimal blames axioms that had nothing to do with the conclusion, and an engineer who deletes one and watches the conclusion survive learns to distrust the tool. Pass `triple` for a conclusion or `inconsistency: true` for the clash, never both. Pass `candidate` to CHECK a set someone else produced instead of searching: it comes back `minimal_justification`, `not_a_justification_not_minimal` with the removable triples named, or `not_a_justification_target_not_reached`. THREE DIFFERENT THINGS ARE CLAIMED HERE AND THEY CARRY THREE DIFFERENT WORDS. Sufficiency is re-run and CAN be machine-checked: every justification was produced by running the engine over exactly that subset, and with `certificate_dir` the run is repeated with a certificate so `lake exe oo-cert` verifies under OOCert.certificate_sound that the subset really does entail the conclusion. Minimality is re-run and is NOT machine-checked: for every element of every justification the engine is run again without it and the conclusion must be gone, which is a property of this engine verified by execution and no theorem. Completeness of the LIST is an algorithm's claim: all justifications are enumerated by Reiter's hitting-set tree over the same oracle, bounded by max_justifications (default 16) and max_oracle_calls (default 400), and `truncated` says when a bound fired and which one. Reiter's construction is complete for a MONOTONE oracle and this engine has one non-monotone corner: a restriction node or list node carrying two values for a functional position contributes one, chosen by the engine's term numbering rather than by the ontology, so where that occurs a justification can be MISSED. No justification returned can be wrong, because each was re-run. The first justification costs no re-run at all, because the derivation DAG already carries it; everything after that is one full fixpoint per node, which is the entire cost of this tool on a large ontology. For `inconsistency` the verdict explained is `clash_found_by_this_engine` and NEVER the Lean checker's `unsatisfiable_under_disjointness`: fourteen of the seventeen OWL 2 RL rules that conclude false are looked for, so no clash found is not a consistency result. A justification is a statement about THIS engine's rule table, 37 of OWL 2 RL's 78 rules. WITH `profile: \"owl-dl\"` THE ORACLE IS THE TABLEAU and the answer has its own shape. The target must be `<A> rdfs:subClassOf owl:Nothing` (A unsatisfiable), `<A> rdfs:subClassOf <B>` between named classes (A and not B unsatisfiable), `<x> rdf:type <A>` (the ontology plus x in not A inconsistent) or `inconsistency: true`; anything else is refused with the four shapes named. The whole graph is decided first, and `not_entailed`, or `undecided` with `undecided_by` naming the budget that stopped it, comes back with no search; a class, subsumption or instance target on an inconsistent ontology comes back `ontology_inconsistent`. Candidates are the logical axioms, each with the blank nodes of its restrictions and lists; declarations, annotations and the ontology header are in every run and never blamed. The search runs over the top-bottom-star locality module of the target's signature (`module.module_axioms` of `total_axioms`), which must entail the target on its own or the search falls back to every axiom and says so. The first justification is found by QuickXplain and the rest by Reiter's hitting-set tree, bounded by max_justifications, max_oracle_calls and max_seconds (default 60). A tableau run that ran out of a budget is UNKNOWN and is never read as either answer: a set whose sufficiency re-run is Unknown is withheld and counted under `withheld_sufficiency_undecided`, a set whose minimality re-run is Unknown comes back with `minimality: \"undecided\"`, an Unknown node of the tree is neither expanded nor closed, `undecided_calls` counts every Unknown run, and `complete` is true only when no bound fired and no run was Unknown. Sufficiency is `re_run_and_entailed` and minimality `verified_by_re_running_the_tableau_without_each_element`: both are RE-RUN and NEITHER is machine-checked. `certificate_dir` and `candidate` are refused under owl-dl, because there is no Lean certificate for the tableau. Each axiom comes back in OWL functional syntax, with IRIs shortened by the document's prefixes where known, and as triples. `laconic: true` (owl-dl only) cuts each axiom first into finer axioms that together say exactly what it said, and this is the whole list: SubClassOf(A, ObjectIntersectionOf(B, C, ...)) becomes one SubClassOf per conjunct; EquivalentClasses(A, B) becomes two SubClassOf, so EquivalentClasses(A, ObjectIntersectionOf(B, C)) becomes A SubClassOf B, A SubClassOf C and ObjectIntersectionOf(B, C) SubClassOf A; n-ary DisjointClasses (owl:AllDisjointClasses) becomes one pair at a time; EquivalentObjectProperties becomes two SubObjectPropertyOf. Each piece names its source axiom under `from_axiom`. That is the structural part of laconic justifications in the sense of Horridge, Parsia and Sattler (2008), and it does NOT weaken anything inside a restriction or a filler. An owl-dl justification is a statement about this tableau's reading: an axiom using a construct listed under `constructs_not_modelled` was read without it.")]
+    pub async fn onto_justify(&self, Parameters(input): Parameters<OntoJustifyInput>) -> String {
         let mut opts = crate::justify::JustifyOptions {
             profile: input.profile.unwrap_or_else(|| "owl-rl".to_string()),
             ..Default::default()
@@ -2526,6 +2526,8 @@ impl OpenOntologiesServer {
         if let Some(n) = input.max_oracle_calls {
             opts.max_oracle_calls = n.max(1);
         }
+        opts.max_seconds = input.max_seconds;
+        opts.laconic = input.laconic.unwrap_or(false);
         opts.certificate_dir = input
             .certificate_dir
             .as_deref()
@@ -2732,6 +2734,43 @@ impl OpenOntologiesServer {
         use crate::tableaux::DlReasoner;
         DlReasoner::check_subsumption(&self.graph, &input.sub_class, &input.super_class)
             .unwrap_or_else(Self::err_json)
+    }
+
+    #[tool(name = "onto_dl_diagnose", description = "WHICH UNSATISFIABLE CLASSES TO FIX FIRST, under the owl-dl tableau. Decides the loaded ontology's consistency first: if it has no model every class is unsatisfiable and sorting them says nothing, so the answer is `status: inconsistent` with the justifications of the inconsistency, as onto_justify gives them with `inconsistency: true`, and nothing else; if consistency is not decided the answer is `consistency_undecided` with the budget that stopped it. Otherwise each named class is decided (owl:Thing and owl:Nothing aside), each unsatisfiable one gets its justifications from the same search onto_justify runs under owl-dl, and each is sorted. A class C is DERIVED when there is another unsatisfiable class D such that C has at least one justification found and EVERY justification found for C is a STRICT superset of some justification found for D; `depends_on` lists every such D. A ROOT is an unsatisfiable class that is not derived. The relation cannot form a cycle, so at least one root exists whenever an unsatisfiable class has a justification. The split is from Kalyanpur's 2006 thesis (Definitions 10 and 11) and is not exactly his: his derived needs only SOME justification to contain another's, with non-strict containment, under which two classes with the same justification are each derived from the other and neither is a root; this is his purely derived with strict containment. `basis` is `complete` when the decision rests on complete lists (for a derived class its own list, complete and verified minimal; for a root every other unsatisfiable class's list, with no class left undecided and every class searched) and `partial` otherwise. Classes the tableau could not decide are under `undetermined` with the budget; classes not reached before `max_seconds` are under `not_searched`. Per class the bounds are max_justifications (8), max_oracle_calls (400) and max_seconds_per_class (60); the whole run has max_seconds (120). Sufficiency and minimality are RE-RUN on the tableau and NEITHER is machine-checked. Every answer is about this tableau's reading of the axioms: `constructs_not_modelled` lists what it read without. Reads the loaded store and does NOT change it.")]
+    pub async fn onto_dl_diagnose(&self, Parameters(input): Parameters<OntoDlDiagnoseInput>) -> String {
+        if let Err(e) = self.registry.ensure_loaded() {
+            return Self::err_json(format!("ensure_loaded: {e}"));
+        }
+        let opts = diagnose_options(
+            input.max_justifications,
+            input.max_oracle_calls,
+            input.max_seconds_per_class,
+            input.max_seconds,
+            input.laconic,
+        );
+        crate::dl_diagnose::diagnose(&self.graph, &opts)
+            .map(|v| v.to_string())
+            .unwrap_or_else(Self::err_json)
+    }
+
+    #[tool(name = "onto_dl_report", description = "Write onto_dl_diagnose's answer as ONE self-contained HTML file a person can open: the consistency verdict and the counts, each root class with its justifications in OWL functional syntax (long ones folded into <details>), each derived class with the classes it depends on, the classes the tableau could not decide, what the tableau does not model, the definitions, and the engine version and date. The CSS is inline, there is no script and nothing is fetched, so the file opens the same offline. Every string from the ontology, labels included, is HTML-escaped. `path` is where the file goes, and a file already there is REPLACED. Returns the path written with the counts. Takes onto_dl_diagnose's bounds. Reads the loaded store and does NOT change it.")]
+    pub async fn onto_dl_report(&self, Parameters(input): Parameters<OntoDlReportInput>) -> String {
+        if let Err(e) = self.registry.ensure_loaded() {
+            return Self::err_json(format!("ensure_loaded: {e}"));
+        }
+        let opts = diagnose_options(
+            input.max_justifications,
+            input.max_oracle_calls,
+            input.max_seconds_per_class,
+            input.max_seconds,
+            input.laconic,
+        );
+        let path = std::path::PathBuf::from(expand_tilde(&input.path));
+        let title = input.title.unwrap_or_else(|| "loaded store".to_string());
+        match crate::dl_report::write(&self.graph, &opts, &title, &path) {
+            Ok(v) => crate::dl_report::summary(&v, &path.display().to_string()).to_string(),
+            Err(e) => Self::err_json(e),
+        }
     }
 
     // ── v2: Lifecycle tools ─────────────────────────────────────────────────
@@ -3891,6 +3930,25 @@ impl ServerHandler for OpenOntologiesServer {
                 "open-ontologies",
                 env!("CARGO_PKG_VERSION"),
             ))
+    }
+}
+
+/// The diagnosis bounds `onto_dl_diagnose` and `onto_dl_report` share.
+fn diagnose_options(
+    max_justifications: Option<usize>,
+    max_oracle_calls: Option<usize>,
+    max_seconds_per_class: Option<u64>,
+    max_seconds: Option<u64>,
+    laconic: Option<bool>,
+) -> crate::dl_diagnose::DiagnoseOptions {
+    let d = crate::dl_diagnose::DiagnoseOptions::default();
+    crate::dl_diagnose::DiagnoseOptions {
+        max_justifications: max_justifications.unwrap_or(d.max_justifications).max(1),
+        max_oracle_calls: max_oracle_calls.unwrap_or(d.max_oracle_calls).max(1),
+        max_seconds_per_class: max_seconds_per_class.or(d.max_seconds_per_class),
+        max_seconds: max_seconds.or(d.max_seconds),
+        laconic: laconic.unwrap_or(false),
+        prefixes: Vec::new(),
     }
 }
 

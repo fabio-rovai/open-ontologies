@@ -406,8 +406,10 @@ pub struct OntoJustifyInput {
     /// removable triples named) or `not_a_justification_target_not_reached`.
     pub candidate: Option<Vec<String>>,
     /// `rdfs`, `owl-rl` (the default here, because a clash needs the OWL
-    /// rules) or `owl-rl-ext`. `owl-dl` is refused: the tableaux path records
-    /// no rule applications, so there is no derivation to walk. It must match
+    /// rules), `owl-rl-ext` or `owl-dl`. Under `owl-dl` the oracle is the
+    /// tableau and the target must be one of four shapes: `<A>
+    /// rdfs:subClassOf owl:Nothing`, `<A> rdfs:subClassOf <B>` between named
+    /// classes, `<x> rdf:type <A>`, or `inconsistency: true`. It must match
     /// the profile whose conclusion you are asking about.
     pub profile: Option<String>,
     /// Stop after this many justifications. Default 16. A run that stops here
@@ -417,6 +419,15 @@ pub struct OntoJustifyInput {
     /// hitting-set tree and every minimality check is one re-run, so this is
     /// the real cost control.
     pub max_oracle_calls: Option<usize>,
+    /// `owl-dl` only: stop the search after this many seconds. Default 60;
+    /// 0 removes the bound. Each tableau run also has its own phase budget.
+    pub max_seconds: Option<u64>,
+    /// `owl-dl` only: cut each axiom into the finer axioms that together say
+    /// exactly what it said (one subclass axiom per conjunct of an
+    /// intersection, two per equivalence, one disjointness per pair, two
+    /// subproperty axioms per property equivalence) and search over the
+    /// pieces. Each piece names the axiom it came from.
+    pub laconic: Option<bool>,
     /// Write one derivation certificate per justification, over exactly that
     /// justification's triples, so `lake exe oo-cert` can verify SUFFICIENCY
     /// under `OOCert.certificate_sound`. Minimality is not covered by any
@@ -602,6 +613,45 @@ pub struct OntoDlCheckInput {
     pub sub_class: String,
     /// IRI of the super-class (the more general class)
     pub super_class: String,
+}
+
+#[derive(Deserialize, JsonSchema, Default)]
+pub struct OntoDlDiagnoseInput {
+    /// Per unsatisfiable class: stop after this many justifications.
+    /// Default 8.
+    pub max_justifications: Option<usize>,
+    /// Per unsatisfiable class: stop after this many tableau runs. Default 400.
+    pub max_oracle_calls: Option<usize>,
+    /// Per unsatisfiable class: stop its search after this many seconds.
+    /// Default 60; 0 removes the bound.
+    pub max_seconds_per_class: Option<u64>,
+    /// The whole run, in seconds. Default 120; 0 removes the bound. A class
+    /// not reached in time is listed under `not_searched`.
+    pub max_seconds: Option<u64>,
+    /// Search over the laconic split of each axiom, as `onto_justify` does
+    /// with `laconic: true`.
+    pub laconic: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema, Default)]
+pub struct OntoDlReportInput {
+    /// Where to write the HTML file. An existing file there is replaced.
+    pub path: String,
+    /// What the page names as its source, such as the file name. Default
+    /// `loaded store`.
+    pub title: Option<String>,
+    /// Per unsatisfiable class: stop after this many justifications.
+    /// Default 8.
+    pub max_justifications: Option<usize>,
+    /// Per unsatisfiable class: stop after this many tableau runs. Default 400.
+    pub max_oracle_calls: Option<usize>,
+    /// Per unsatisfiable class: stop its search after this many seconds.
+    /// Default 60; 0 removes the bound.
+    pub max_seconds_per_class: Option<u64>,
+    /// The whole run, in seconds. Default 120; 0 removes the bound.
+    pub max_seconds: Option<u64>,
+    /// Search over the laconic split of each axiom.
+    pub laconic: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]

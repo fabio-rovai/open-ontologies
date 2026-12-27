@@ -318,6 +318,8 @@ struct Axiom {
     signature: BTreeSet<String>,
     /// The root triple, rendered, for the unclassified report.
     root: String,
+    /// The root triple itself.
+    root_triple: Spelled,
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -472,7 +474,11 @@ struct Index {
 
 impl Index {
     fn build(store: &Arc<GraphStore>) -> anyhow::Result<Index> {
-        let triples = store.all_triples()?;
+        Ok(Self::from_triples(store.all_triples()?))
+    }
+
+    /// `build` over triples already in the store's spelling.
+    fn from_triples(triples: Vec<Spelled>) -> Index {
         let mut by_subject: HashMap<String, Vec<usize>> = HashMap::new();
         let mut object_terms: HashSet<String> = HashSet::new();
         for (i, (s, _, o)) in triples.iter().enumerate() {
@@ -494,13 +500,13 @@ impl Index {
             }
         }
         let reserved_classes_used_as_classes = reserved_classes_used_as_classes(&triples);
-        Ok(Index {
+        Index {
             triples,
             by_subject,
             object_terms,
             loaded_annotation_predicates,
             reserved_classes_used_as_classes,
-        })
+        }
     }
 
     /// Triple indices with this subject. Elision ties the borrow to `&self`,
@@ -739,7 +745,13 @@ fn axioms_of(ix: &Index) -> Vec<Axiom> {
         let Some(form) = form else { continue };
         let triples = ix.axiom_triples(i);
         let signature = signature_of(&triples);
-        out.push(Axiom { triples, form, signature, root: render(&ix.triples[i]) });
+        out.push(Axiom {
+            triples,
+            form,
+            signature,
+            root: render(&ix.triples[i]),
+            root_triple: ix.triples[i].clone(),
+        });
     }
     out
 }
@@ -1000,6 +1012,137 @@ fn extract_once(axioms: &[Axiom], over: &[usize], sigma: &Sig, side: Side) -> Ve
     let mut out: Vec<usize> = taken.into_iter().collect();
     out.sort_unstable();
     out
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// The axiom reading, for the justification search
+// ───────────────────────────────────────────────────────────────────────────
+
+/// A triple set read as axioms, the reading `extract_module` uses, for a
+/// caller that needs the axioms themselves: `crate::justify_dl` takes its
+/// candidates from here, so the axioms a justification is made of and the
+/// axioms a module is made of are cut from the triples the same way.
+pub(crate) struct AxiomReading {
+    axioms: Vec<Axiom>,
+    reserved: BTreeSet<String>,
+    /// For a reading made by `of_groups`, the group each axiom was read
+    /// from. Empty for a reading made by `of`, where each axiom is its own.
+    group_of: Vec<usize>,
+}
+
+impl AxiomReading {
+    pub(crate) fn of(triples: Vec<Spelled>) -> AxiomReading {
+        let ix = Index::from_triples(triples);
+        let axioms = axioms_of(&ix);
+        AxiomReading { axioms, reserved: ix.reserved_classes_used_as_classes, group_of: Vec::new() }
+    }
+
+    /// Each group of triples read on its own, as a graph of its own, and the
+    /// axioms of every group put side by side. `whole` is the graph the
+    /// groups were cut from, for the one reading that depends on the graph
+    /// as a whole (`reserved_classes_used_as_classes`).
+    ///
+    /// A group that yields no axiom at all is kept as one unclassified
+    /// axiom, which no signature makes local, so a module can never lose it
+    /// by reading it as nothing.
+    pub(crate) fn of_groups(groups: &[Vec<Spelled>], whole: &[Spelled]) -> AxiomReading {
+        let mut axioms = Vec::new();
+        let mut group_of = Vec::new();
+        for (g, triples) in groups.iter().enumerate() {
+            let ix = Index::from_triples(triples.clone());
+            let read = axioms_of(&ix);
+            if read.is_empty() {
+                let root_triple = triples.first().cloned().unwrap_or_default();
+                axioms.push(Axiom {
+                    triples: triples.clone(),
+                    form: Form::Unclassified("a group no axiom was read from".into()),
+                    signature: signature_of(triples),
+                    root: render(&root_triple),
+                    root_triple,
+                });
+                group_of.push(g);
+                continue;
+            }
+            for a in read {
+                axioms.push(a);
+                group_of.push(g);
+            }
+        }
+        AxiomReading { axioms, reserved: reserved_classes_used_as_classes(whole), group_of }
+    }
+
+    /// The groups (`of_groups`) at least one of whose axioms is in the
+    /// module of every group for `signature`. Taking the whole group when
+    /// any part of it is in is the conservative direction: a superset of a
+    /// module keeps everything the module keeps.
+    pub(crate) fn module_groups(&self, signature: &BTreeSet<String>, locality: Locality) -> BTreeSet<usize> {
+        let all: Vec<usize> = (0..self.axioms.len()).collect();
+        self.module(&all, signature, locality)
+            .into_iter()
+            .map(|i| self.group_of.get(i).copied().unwrap_or(i))
+            .collect()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.axioms.len()
+    }
+
+    /// Every triple the axiom spells: its root and the blank-node structure
+    /// the root reaches.
+    pub(crate) fn triples(&self, i: usize) -> &[Spelled] {
+        &self.axioms[i].triples
+    }
+
+    /// The triple the axiom was read from.
+    pub(crate) fn root(&self, i: usize) -> &Spelled {
+        &self.axioms[i].root_triple
+    }
+
+    /// The kind name the module report counts it under.
+    pub(crate) fn kind(&self, i: usize) -> &'static str {
+        self.axioms[i].form.kind()
+    }
+
+    /// A declaration or an annotation: logically vacuous in the OWL 2 direct
+    /// semantics, which is why the justification search never removes one.
+    ///
+    /// A declaration counts only when it is the one triple `<x> rdf:type T`.
+    /// A blank node typed `owl:Class` is read as a declaration of the empty
+    /// name, and its axiom then carries every triple of that node, a GCI's
+    /// `rdfs:subClassOf` included, so it is not vacuous at all.
+    pub(crate) fn is_vacuous(&self, i: usize) -> bool {
+        let a = &self.axioms[i];
+        match &a.form {
+            Form::Declaration(name) => !name.is_empty() && a.triples.len() == 1,
+            Form::Annotation => true,
+            _ => false,
+        }
+    }
+
+    /// The locality module of the axioms in `over` for `signature`, as
+    /// indices into this reading. Unlike `extract_module` this accepts the
+    /// empty signature, which is the right one for inconsistency: `⊤ ⊑ ⊥`
+    /// mentions no name.
+    pub(crate) fn module(&self, over: &[usize], signature: &BTreeSet<String>, locality: Locality) -> Vec<usize> {
+        let mut sigma: Sig = signature.clone();
+        sigma.extend(self.reserved.iter().cloned());
+        match locality {
+            Locality::Bottom => extract_once(&self.axioms, over, &sigma, Side::Bottom),
+            Locality::Top => extract_once(&self.axioms, over, &sigma, Side::Top),
+            Locality::Star => {
+                let mut current = over.to_vec();
+                loop {
+                    let b = extract_once(&self.axioms, &current, &sigma, Side::Bottom);
+                    let t = extract_once(&self.axioms, &b, &sigma, Side::Top);
+                    let done = t.len() == current.len();
+                    current = t;
+                    if done {
+                        break current;
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ───────────────────────────────────────────────────────────────────────────

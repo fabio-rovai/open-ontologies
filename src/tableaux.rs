@@ -7224,7 +7224,16 @@ struct AxiomSource {
 
 impl DlReasoner {
     pub fn from_graph(graph: &Arc<GraphStore>) -> anyhow::Result<Self> {
-        let triples = graph.all_triples()?;
+        Self::from_triples(graph.all_triples()?)
+    }
+
+    /// `from_graph` over triples already in the store's N-Triples spelling.
+    ///
+    /// `from_graph` is this function applied to `graph.all_triples()`, so the
+    /// two read one triple set identically. The justification search
+    /// (`crate::justify_dl`) builds one reasoner per candidate subset, and
+    /// going through a store for each would only respell what it already has.
+    pub(crate) fn from_triples(triples: Vec<(String, String, String)>) -> anyhow::Result<Self> {
         let parser = OwlParser::new(triples);
         let mut result = parser.parse();
 
@@ -9303,6 +9312,14 @@ where
 
 // ── Agent Result Types ──────────────────────────────────────────────────
 
+/// A classification by IRI. See `DlReasoner::classification_by_name`.
+#[cfg(test)]
+pub(crate) struct NamedClassification {
+    pub(crate) unsatisfiable: BTreeSet<String>,
+    pub(crate) subsumptions: BTreeSet<(String, String)>,
+    pub(crate) complete: bool,
+}
+
 pub struct AgentClassificationResult {
     pub hierarchy: HashMap<u32, HashSet<u32>>,
     /// Classes PROVEN to have no instances.
@@ -10462,6 +10479,132 @@ impl DlReasoner {
         let mut axioms = self.tbox_axioms();
         axioms.push(DlAxiom::NonEmpty(concept));
         self.emit(&tableau, &HashMap::new(), axioms, dir)
+    }
+
+    /// The concept a class IRI names, in angle brackets as the store spells
+    /// it, or `None` when this reasoner has no named class by that name.
+    ///
+    /// `owl:Thing` and `owl:Nothing` are `⊤` and `⊥`. A class the axioms never
+    /// mention is `None`, and a caller has to treat it as a FRESH name: free
+    /// to be interpreted as anything, so `A` alone is as satisfiable as `⊤`
+    /// and `¬A` alone as satisfiable as `⊤`. Reading it as `⊤` on both sides
+    /// would make `¬A` unsatisfiable, which is false.
+    pub(crate) fn class_concept(&self, iri: &str) -> Option<Concept> {
+        if iri == OWL_THING {
+            return Some(Concept::Top);
+        }
+        if iri == OWL_NOTHING {
+            return Some(Concept::Bottom);
+        }
+        let id = *self.interner.to_id.get(iri)?;
+        self.named_classes.contains(&id).then_some(Concept::Atom(id))
+    }
+
+    /// Why a tableau that returned `Unknown` stopped: the step budget, a wall
+    /// clock (the phase budget or the caller's ceiling, told apart as
+    /// `expired_clock` tells them), the datatype checker, or else the node or
+    /// depth cap, which bound one branch and record no name of their own.
+    fn stop_reason(budget: &Budget, global: Option<Instant>) -> &'static str {
+        match budget.stopped_by {
+            Some("steps") => "step_budget",
+            Some("time") => match expired_clock(budget.deadline, global) {
+                Some("global") => "caller_deadline",
+                _ => "phase_time_budget",
+            },
+            Some("datatype checker") => "datatype_checker",
+            Some(_) => "other_budget",
+            None => "node_or_depth_cap",
+        }
+    }
+
+    /// Three-valued satisfiability of `concept` under a phase budget opened
+    /// now and capped by `global`, with the budget that stopped it when the
+    /// answer is `Unknown`. The individuals are in the test exactly when
+    /// `decide_satisfiable` puts them there.
+    pub(crate) fn decide_concept_why(
+        &self,
+        concept: &Concept,
+        global: Option<Instant>,
+    ) -> (Verdict, Option<&'static str>) {
+        let mut tableau = self.with_individuals(Tableau::with_deadline(
+            Arc::clone(&self.tbox),
+            self.phase_deadline_within(global),
+        ));
+        let verdict = tableau.decide(concept);
+        let why = verdict.is_unknown().then(|| Self::stop_reason(&tableau.budget, global));
+        (verdict, why)
+    }
+
+    /// Whether the WHOLE ontology, individuals included, has a model, in three
+    /// values: `Unsatisfiable` means it has none.
+    ///
+    /// The same reading `run` gives its headline flag. A proof of a clash in
+    /// either the `⊤` test or the ABox expansion is inconsistency. With
+    /// individuals, a finished clash-free ABox expansion is a model of the
+    /// TBox too; with none, the `⊤` test decides. Anything that ran out is
+    /// `Unknown`, with the budget that stopped it.
+    pub(crate) fn decide_ontology_consistency_why(
+        &self,
+        global: Option<Instant>,
+    ) -> (Verdict, Option<&'static str>) {
+        let (tbox, tbox_why) = self.decide_concept_why(&Concept::Top, global);
+        if tbox.is_unsat() {
+            return (Verdict::Unsatisfiable, None);
+        }
+        let has_abox = !(self.individual_types.is_empty()
+            && self.individual_anon_types.is_empty()
+            && self.role_assertions.is_empty()
+            && self.data_values.is_empty());
+        if !has_abox {
+            return (tbox, tbox_why);
+        }
+        let (mut tableau, _, _) = self.build_abox_tableau(global);
+        if tableau.expand(0) {
+            return (Verdict::Satisfiable, None);
+        }
+        if tableau.budget.exhausted {
+            return (Verdict::Unknown, Some(Self::stop_reason(&tableau.budget, global)));
+        }
+        (Verdict::Unsatisfiable, None)
+    }
+
+    /// The named classes this run proves unsatisfiable and every named
+    /// subsumption it proves, by IRI, from one classification under
+    /// `global`. `owl:Thing`, `owl:Nothing` and every name that is not an IRI
+    /// (the absorption atoms and the nominals) are left out. `complete` is
+    /// false when any test ran out. The laconic split's tests compare two
+    /// of these.
+    #[cfg(test)]
+    pub(crate) fn classification_by_name(&self, global: Option<Instant>) -> NamedClassification {
+        let result = self.classify_parallel_within(global);
+        let named = |id: u32| {
+            let n = self.interner.resolve(id);
+            (id != self.thing_id && id != self.nothing_id && n.starts_with('<')).then(|| n.to_string())
+        };
+        let unsatisfiable: BTreeSet<String> = result.unsatisfiable.iter().filter_map(|&c| named(c)).collect();
+        let mut subsumptions: BTreeSet<(String, String)> = BTreeSet::new();
+        for (&sub, sups) in &result.hierarchy {
+            for &sup in sups {
+                if let (Some(a), Some(b)) = (named(sub), named(sup))
+                    && a != b
+                {
+                    subsumptions.insert((a, b));
+                }
+            }
+        }
+        for &(a, b) in &result.equivalences {
+            if let (Some(a), Some(b)) = (named(a), named(b))
+                && a != b
+            {
+                subsumptions.insert((a.clone(), b.clone()));
+                subsumptions.insert((b, a));
+            }
+        }
+        NamedClassification {
+            complete: result.undetermined.is_empty() && !result.subsumption_cut_short,
+            unsatisfiable,
+            subsumptions,
+        }
     }
 
     /// The internal id of a named class, by IRI, for callers that hold a name

@@ -1,0 +1,16 @@
+# One axiom says three things: A is a B, a C and a D. Only the first two
+# matter to the clash, because B and C are disjoint. The plain justification
+# blames the whole intersection axiom; the laconic one blames A ⊑ B and A ⊑ C
+# and leaves A ⊑ D out. A second class G is defined by an equivalence whose
+# reverse half is a GCI with an intersection on the left.
+@prefix : <http://example.org/lac#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+:A a owl:Class . :B a owl:Class . :C a owl:Class . :D a owl:Class .
+:G a owl:Class . :H a owl:Class . :K a owl:Class .
+:A rdfs:subClassOf [ a owl:Class ; owl:intersectionOf ( :B :C :D ) ] .
+:B owl:disjointWith :C .
+:G owl:equivalentClass [ a owl:Class ; owl:intersectionOf ( :D :H ) ] .
+:K rdfs:subClassOf :D , :H .
+[] a owl:AllDisjointClasses ; owl:members ( :H :B :C ) .

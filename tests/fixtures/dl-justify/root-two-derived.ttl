@@ -1,0 +1,20 @@
+# One root unsatisfiable class and two classes derived from it.
+# A is a B and a C, and nothing is both. D and E are kinds of A, so they
+# are empty only because A is. F is satisfiable.
+@prefix : <http://example.org/rtd#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://example.org/rtd> a owl:Ontology .
+:A a owl:Class ; rdfs:label "A" .
+:B a owl:Class .
+:C a owl:Class .
+:D a owl:Class .
+:E a owl:Class .
+:F a owl:Class .
+
+:A rdfs:subClassOf :B , :C .
+:B owl:disjointWith :C .
+:D rdfs:subClassOf :A .
+:E rdfs:subClassOf :A .
+:F rdfs:subClassOf :B .

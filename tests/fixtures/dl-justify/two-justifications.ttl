@@ -1,0 +1,11 @@
+# A is unsatisfiable for two unrelated reasons: it is a B and a C, which are
+# disjoint, and it is an E and an F, which are disjoint too.
+@prefix : <http://example.org/tj#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+:A a owl:Class . :B a owl:Class . :C a owl:Class .
+:E a owl:Class . :F a owl:Class .
+:A rdfs:subClassOf :B , :C , :E , :F .
+:B owl:disjointWith :C .
+:E owl:disjointWith :F .

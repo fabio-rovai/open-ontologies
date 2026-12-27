@@ -124,6 +124,16 @@ pub struct JustifyOptions {
     /// `oo-cert` can verify the SUFFICIENCY half against a machine-checked
     /// soundness theorem.
     pub certificate_dir: Option<PathBuf>,
+    /// `owl-dl` only: split each axiom before searching
+    /// ([`crate::justify_dl::LACONIC_SPLITS`]).
+    pub laconic: bool,
+    /// `owl-dl` only: a wall-clock bound on the whole search, in seconds.
+    /// `None` takes [`crate::justify_dl::DEFAULT_MAX_SECONDS`]; zero is no
+    /// bound.
+    pub max_seconds: Option<u64>,
+    /// `owl-dl` only: the prefixes the functional-syntax rendering shortens
+    /// IRIs with, such as a document's own. Empty: derived from the graph.
+    pub prefixes: Vec<(String, String)>,
 }
 
 impl Default for JustifyOptions {
@@ -133,6 +143,9 @@ impl Default for JustifyOptions {
             max_justifications: DEFAULT_MAX_JUSTIFICATIONS,
             max_oracle_calls: DEFAULT_MAX_ORACLE_CALLS,
             certificate_dir: None,
+            laconic: false,
+            max_seconds: None,
+            prefixes: Vec::new(),
         }
     }
 }
@@ -413,9 +426,33 @@ pub fn justify(
         );
     }
     if opts.profile == "owl-dl" {
+        if opts.certificate_dir.is_some() {
+            anyhow::bail!(
+                "certificate_dir is refused under owl-dl: there is no Lean certificate for the \
+                 tableau, so nothing could check what would be written. The owl-dl justifications \
+                 are re-run, and the answer says that neither half is machine-checked"
+            );
+        }
+        if candidate.is_some() {
+            anyhow::bail!(
+                "candidate is not read under owl-dl: checking a set someone else produced is the \
+                 rule-table route. Search instead, or run the candidate under owl-rl"
+            );
+        }
+        let dl = crate::justify_dl::DlJustifyOptions {
+            max_justifications: opts.max_justifications,
+            max_oracle_calls: opts.max_oracle_calls,
+            max_seconds: Some(opts.max_seconds.unwrap_or(crate::justify_dl::DEFAULT_MAX_SECONDS)),
+            laconic: opts.laconic,
+            prefixes: opts.prefixes.clone(),
+            ..Default::default()
+        };
+        return crate::justify_dl::justify(graph, target_text, inconsistency, &dl);
+    }
+    if opts.laconic {
         anyhow::bail!(
-            "owl-dl records no rule applications, so there is no derivation to walk and no \
-             justification to extract. Run rdfs, owl-rl or owl-rl-ext"
+            "laconic is an owl-dl option: it splits axioms for the tableau's search. The rule-table \
+             route explains triples, which have nothing finer to split into"
         );
     }
 
