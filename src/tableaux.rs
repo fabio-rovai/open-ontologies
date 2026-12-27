@@ -7728,12 +7728,36 @@ impl DlReasoner {
     }
 
     /// Compute told-subsumer transitive closure (for pruning).
+    ///
+    /// A told subsumer of `A` is a class the axioms name directly above it: an
+    /// atom among `A`'s definitions (the absorber stores `A ⊑ B ⊓ C` as the two
+    /// definitions `B` and `C`), and a class every individual belongs to.
+    /// `owl:Thing ⊑ X` is absorbed as a GCI and is a definition of no class, so
+    /// it tells `A ⊑ X` for every named `A`. The hierarchy keeps every told
+    /// pair when the subsumption sweep is cut short, so a told pair this misses
+    /// is a pair a budgeted run loses.
     fn compute_told_subsumers(&self) -> HashMap<u32, HashSet<u32>> {
         let mut told: HashMap<u32, HashSet<u32>> = HashMap::new();
         for (&cls, defs) in &self.tbox.concept_defs {
             for def in defs {
                 if let Concept::Atom(sup) = def {
                     told.entry(cls).or_default().insert(*sup);
+                }
+            }
+        }
+        let universal: Vec<u32> = self
+            .tbox
+            .gcis
+            .iter()
+            .filter_map(|gci| match gci {
+                Concept::Atom(x) if self.named_classes.contains(x) && *x != self.thing_id => Some(*x),
+                _ => None,
+            })
+            .collect();
+        if !universal.is_empty() {
+            for &cls in &self.named_classes {
+                if cls != self.nothing_id {
+                    told.entry(cls).or_default().extend(universal.iter().copied());
                 }
             }
         }
@@ -7758,6 +7782,11 @@ impl DlReasoner {
                     }
                 }
             }
+        }
+        // `A ⊑ A` says nothing, and a told cycle, or `owl:Thing ⊑ X` reaching
+        // X itself, would otherwise list X among its own superclasses.
+        for (cls, sups) in told.iter_mut() {
+            sups.remove(cls);
         }
         told
     }
@@ -12088,5 +12117,94 @@ mod value_relation_tests {
         k.t.add_value_inequality(a, c, dep(&[2]));
         let d = k.t.clash().expect("a has no value left");
         assert!(dep(&[1, 2]).is_subset(&d), "{d:?}");
+    }
+}
+
+#[cfg(test)]
+mod told_subsumer_tests {
+    use super::*;
+
+    const PREFIXES: &str = "@prefix : <http://example.org/t#> .\n\
+         @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n";
+
+    /// The named told subsumers of each named class, by local name.
+    fn told_of(ttl: &str) -> std::collections::BTreeMap<String, std::collections::BTreeSet<String>> {
+        let store = Arc::new(GraphStore::new());
+        store.load_turtle(&format!("{PREFIXES}{ttl}"), None).unwrap();
+        let reasoner = DlReasoner::from_graph(&store).unwrap();
+        let local = |id: u32| {
+            let iri = reasoner.interner.resolve(id).trim_start_matches('<').trim_end_matches('>');
+            iri.rsplit('#').next().unwrap().to_string()
+        };
+        let mut out = std::collections::BTreeMap::new();
+        for (cls, sups) in reasoner.compute_told_subsumers() {
+            if !reasoner.named_classes.contains(&cls) {
+                continue;
+            }
+            let named: std::collections::BTreeSet<String> = sups
+                .into_iter()
+                .filter(|s| reasoner.named_classes.contains(s))
+                .map(local)
+                .collect();
+            if !named.is_empty() {
+                out.insert(local(cls), named);
+            }
+        }
+        out
+    }
+
+    fn set(names: &[&str]) -> std::collections::BTreeSet<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    /// `owl:Thing ⊑ X` puts X above every named class. It is absorbed as a GCI
+    /// and defines no class, so the closure used to miss it, and a run whose
+    /// sweep was cut short lost every `A ⊑ X`. `owl:Thing ⊑ X ⊓ Y` is two GCIs
+    /// and tells both.
+    #[test]
+    fn a_superclass_of_owl_thing_is_told_above_every_class() {
+        let told = told_of(
+            ":A a owl:Class ; rdfs:subClassOf :B .\n\
+             :B a owl:Class .\n:C a owl:Class .\n:Top a owl:Class ; rdfs:subClassOf :Root .\n\
+             :Root a owl:Class .\n\
+             :Also a owl:Class .\n:Too a owl:Class .\n\
+             owl:Thing rdfs:subClassOf :Top , [ a owl:Class ; owl:intersectionOf ( :Also :Too ) ] .\n",
+        );
+        for cls in ["A", "B", "C"] {
+            assert!(
+                told.get(cls).is_some_and(|s| ["Top", "Root", "Also", "Too"].iter().all(|x| s.contains(*x))),
+                "{cls} must be told below Top, Also and Too and, through Top, Root: {told:?}"
+            );
+        }
+        assert_eq!(told.get("Top"), Some(&set(&["Root", "Also", "Too"])), "{told:?}");
+        assert!(told.iter().all(|(c, s)| !s.contains(c)), "no class is its own told subsumer: {told:?}");
+    }
+
+    /// `A ⊑ B ⊓ C` tells `A ⊑ B` and `A ⊑ C`, and the closure carries `C ⊑ D`
+    /// up to `A`.
+    #[test]
+    fn each_named_conjunct_of_an_intersection_is_told() {
+        let told = told_of(
+            ":A a owl:Class ; rdfs:subClassOf [ a owl:Class ; owl:intersectionOf ( :B :C ) ] .\n\
+             :B a owl:Class .\n:C a owl:Class ; rdfs:subClassOf :D .\n:D a owl:Class .\n",
+        );
+        assert_eq!(told.get("A"), Some(&set(&["B", "C", "D"])), "{told:?}");
+    }
+
+    /// A union or a restriction tells nothing, above one class or above
+    /// `owl:Thing`: `A ⊑ B ⊔ C` says neither `A ⊑ B` nor `A ⊑ C`, and
+    /// `owl:Thing ⊑ ∃r.B` does not put anything below B.
+    #[test]
+    fn a_union_or_a_restriction_tells_no_named_subsumer() {
+        let told = told_of(
+            ":r a owl:ObjectProperty .\n\
+             :A a owl:Class ; rdfs:subClassOf [ a owl:Class ; owl:unionOf ( :B :C ) ] ,\n\
+               [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :B ] .\n\
+             :B a owl:Class .\n:C a owl:Class .\n\
+             owl:Thing rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :r ; owl:someValuesFrom :C ] ,\n\
+               [ a owl:Class ; owl:unionOf ( :B :C ) ] .\n",
+        );
+        assert_eq!(told.get("A"), None, "{told:?}");
     }
 }
