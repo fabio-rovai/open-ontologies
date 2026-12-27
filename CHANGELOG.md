@@ -6,6 +6,57 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **`onto_justify` now accepts profile `owl-dl` and uses the tableau as its
+  oracle.** It explains four kinds of target: (1) a class that is unsatisfiable,
+  (2) a subclass relation between two named classes, (3) an individual's type
+  and (4) the inconsistency of the whole ontology. It searches the locality
+  module of the target, and finds the first justification with QuickXplain and
+  the rest with Reiter's hitting-set tree. The number of justifications, oracle
+  calls and time is limited by `max_justifications`, `max_oracle_calls` and
+  `max_seconds` respectively. It never reads a run that ran out of budget as a
+  yes or a no, and the list is considered complete only when no bound fired, no
+  run was undecided and every justification passed its re-check.
+  `certificate_dir` is not accepted under owl-dl because there is no Lean
+  certificate for the tableau.
+- **`laconic: true` splits the axioms it can into smaller axioms that together
+  say the same thing before the owl-dl search.** An intersection on the right of
+  a subclass axiom gives one subclass axiom per part, an equivalence gives two
+  subclass axioms, owl:AllDisjointClasses gives one disjointness per pair, and a
+  property equivalence gives two subproperty axioms. Each piece names the axiom
+  it came from. This is the structural part of laconic justifications, as
+  described by Horridge, Parsia and Sattler (2008). Nothing inside a restriction
+  is weakened.
+- **The new `onto_dl_diagnose` tool and the `diagnose` command will identify
+  which unsatisfiable classes need to be fixed first.** The tool will first
+  check for consistency. If an ontology is not consistent, it will provide
+  justifications for the inconsistency and nothing else. A class is derived when
+  every justification found for the class strictly contains a justification for
+  another unsatisfiable class. An unsatisfiable class is a root if it is not
+  derived. The split follows Kalyanpur's 2006 thesis with one change: his
+  containment is not strict, and here it is strict. Under his, two classes with
+  the same justification would be both derived, and neither would be a root. A
+  decision that rests on a cut-short list is marked partial.
+- **The new `onto_dl_report` tool and the `report` command write the diagnosis
+  in one HTML file that can be opened offline.** The HTML file will contain the
+  verdict, the counts, each root class with justifications, each derived class
+  with classes it depends on, and what the tableau does not model. There is no
+  script and the page loads nothing, and every label from the ontology is
+  escaped.
+- **The `justify` command is now available as a command-line command and can be
+  run over one file with the same search as `onto_justify`.** This command can
+  be run with the following options: `--triple`, `--class`, or
+  `--inconsistency`, and will print text on a terminal and JSON when piped.
+  `--profile owl-dl` selects the tableau.
+- **The owl-dl justifications have been checked against HermiT.** In 300 random
+  SHIQ ontologies and 8 test fixtures, with and without the laconic split, the
+  two reasoners agreed on consistency in all 303 cases where the tableau decided
+  and on unsatisfiable classes in all 279 consistent ones. HermiT confirmed
+  every justification returned, 132 plain and 138 laconic. Each justification
+  entails its target and none still does with any single axiom removed. In 5 of
+  the 300 ontologies, the owl-dl reasoner ran out of time on consistency. In one
+  of the 300 ontologies, the owl-dl reasoner left two classes undecided. The
+  existing owl-dl classification runs out of time on the same 6 in the same
+  debug build.
 - **`read` compares facts the documents word differently.** The extraction
   prompts now list the terms in use. When every chunk has been read, the model
   is asked if there are any new words that mean the same as another word. The
