@@ -3,6 +3,15 @@
 All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
+### Changed
+
+- **`drift`, and `diff` in a `batch`, read RDF/XML and relative-IRI Turtle.**
+  CLI `drift` and the `batch` forms of `diff` and `drift` gave the raw file to
+  the Turtle parser, so an RDF/XML `.owl` file failed with "Invalid IRI code
+  point" and `<#Dog> a owl:Class .` with "No scheme found in an absolute IRI",
+  while CLI `diff` and `onto_diff` read both since #317. They now read the
+  files the same way, with relative IRIs in both versions resolved against the
+  old file.
 
 ## [3.0.0] - 2026-12-27
 
