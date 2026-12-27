@@ -3,8 +3,12 @@
 All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
+
 ### Changed
 
+- **`open-ontologies-lite` 0.6.0.** This is the first Python release of
+  open-ontologies-lite since 0.5.0 in August. It includes all of the changes to
+  the Python package that have been recorded in 2.0.1, 2.1.0, 2.2.0 and 3.0.0.
 - **`drift`, and `diff` in a `batch`, read RDF/XML and relative-IRI Turtle.**
   CLI `drift` and the `batch` forms of `diff` and `drift` gave the raw file to
   the Turtle parser, so an RDF/XML `.owl` file failed with "Invalid IRI code
