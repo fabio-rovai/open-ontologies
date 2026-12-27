@@ -1177,6 +1177,10 @@ enum Commands {
         /// source list finer than its target
         #[arg(long, default_value = "one-to-one")]
         cardinality: String,
+        /// Write every row above the threshold, including rows that together
+        /// make an entity fall under two classes declared disjoint
+        #[arg(long)]
+        no_coherence_repair: bool,
     },
     /// Carry a crosswalk's claims into the target and report any clash
     ///
@@ -4916,6 +4920,7 @@ async fn async_main() -> anyhow::Result<()> {
             dry_run,
             scoring,
             cardinality,
+            no_coherence_repair,
         } => {
             use open_ontologies::align::{AlignOptions, Cardinality, Scoring};
             let (db, graph) = setup(&cli.data_dir)?;
@@ -4941,6 +4946,7 @@ async fn async_main() -> anyhow::Result<()> {
                             dry_run,
                             scoring,
                             cardinality,
+                            coherence_repair: !no_coherence_repair,
                             ..AlignOptions::default()
                         },
                     )

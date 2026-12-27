@@ -7,6 +7,8 @@ use crate::drift::jaro_winkler;
 use crate::graph::GraphStore;
 use crate::state::StateDb;
 
+mod coherence;
+
 const SKOS_NS: &str = "http://www.w3.org/2004/02/skos/core#";
 
 /// How the weighted-sum fusion turns per-signal scores into one confidence.
@@ -138,6 +140,9 @@ pub struct AlignOptions {
     pub fusion: String,
     pub scoring: Scoring,
     pub cardinality: Cardinality,
+    /// Hold back for review each row that, with the other rows to be
+    /// written, makes an entity fall under two classes declared disjoint.
+    pub coherence_repair: bool,
 }
 
 impl Default for AlignOptions {
@@ -149,6 +154,7 @@ impl Default for AlignOptions {
             fusion: "weighted_sum".to_string(),
             scoring: Scoring::default(),
             cardinality: Cardinality::default(),
+            coherence_repair: true,
         }
     }
 }
@@ -1364,6 +1370,15 @@ impl AlignmentEngine {
         }
         let ambiguous_count = candidates.iter().filter(|c| c["ambiguous"] == true).count();
 
+        // Rows that would be written and, together, make an entity of either
+        // ontology fall under two classes declared disjoint: the weakest is
+        // held for review until none does (see `coherence`).
+        let incoherent_count = if opts.coherence_repair {
+            coherence::repair(&mut candidates, &source_store, target_ref)?
+        } else {
+            0
+        };
+
         // Auto-apply above high_threshold.
         let mut applied_count = 0;
         if !dry_run {
@@ -1484,6 +1499,8 @@ impl AlignmentEngine {
             "cardinality": opts.cardinality.as_str(),
             "ambiguous_count": ambiguous_count,
             "tie_epsilon": 0.001,
+            "coherence_repair": opts.coherence_repair,
+            "incoherent_count": incoherent_count,
         }).to_string())
     }
 

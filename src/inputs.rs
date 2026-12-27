@@ -951,6 +951,12 @@ pub struct OntoAlignInput {
     /// is right when the source is finer than the target.
     #[serde(default)]
     pub cardinality: Option<String>,
+    /// Hold back for review each row that, with the other rows to be written,
+    /// makes an entity of either ontology fall under two classes declared
+    /// disjoint (default true). A held row names the conflict in
+    /// `coherence_conflict`.
+    #[serde(default)]
+    pub coherence_repair: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
