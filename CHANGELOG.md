@@ -31,6 +31,9 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **`plan` counts each affected triple once.** The blast radius added up the
+  references to each removed term, so a triple between two removed terms counted
+  twice and `triples_affected` could exceed the number of triples in the store.
 - **Label normalisation split acronyms after an accented letter (#595).** Corrected
   the label normalisation to compare the letters with the previous letter
   instead of each letter with the byte at the same index. This corrected the
