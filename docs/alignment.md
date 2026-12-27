@@ -100,6 +100,16 @@ An ambiguous row goes to the borderline bucket and is never written into the gra
 
 A tie is not ambiguous when the ontology itself states that the tied entities are one concept, through `owl:equivalentClass`, `owl:equivalentProperty`, `owl:sameAs` or a property whose name ends in `isReplacedBy`, directly or through other entities. For example, Brick states that `brick:Office` is replaced by `rec:Office`, so a source class that matches both keeps both rows. Two entities that only share a name are still rivals, because the same word can name a destination and a material. The kept copy has a `copy_of`, which names the row it copies.
 
+## Rows that would make the merge incoherent
+
+Two rows can each look right and still make the merged ontology contradict itself. For example, one ontology puts Room under Location and another puts Room under Space and Location under Zone, and says that nothing can be both a Space and a Zone. If you put Room to Room and Location to Location, then Room would be both.
+
+Before align writes any rows, it reads the class hierarchy, the types of individuals and the disjointness statements of both ontologies. It finds each entity that would fall under two classes declared disjoint only because of the rows it is about to write. It holds back the row with the least confidence per conflict on its way there, and repeats until no such entity is left.
+
+A held row is sent to the borderline bucket with `coherence_conflict`, which names the entity, the two classes and the other rows involved. A conflict an ontology has without any row is left alone. This is because holding a row back cannot fix the conflict.
+
+The check is very similar to LogMap's repair. It only looks at named classes and the statements that are listed, so every conflict it finds is real, but it may not find conflicts that are only visible if you have a full reasoner. Pass `coherence_repair: false`, or `--no-coherence-repair` on the command line, to write every row above the threshold.
+
 ## CLI Usage
 
 ```bash
@@ -116,7 +126,7 @@ open-ontologies align mouse.owl human.owl --scoring legacy --min-confidence 0.80
 open-ontologies align-feedback --source http://ex.org/Dog --target http://other.org/Canine --accept
 ```
 
-Over MCP, `onto_align` takes the same choices as `scoring` and `cardinality`.
+Over MCP, `onto_align` takes the same choices as `scoring`, `cardinality` and `coherence_repair`.
 
 ## Checking a crosswalk after it is written
 
