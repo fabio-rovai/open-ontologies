@@ -6,6 +6,10 @@ All notable changes to Open Ontologies are documented here.
 
 ### Changed
 
+- **`align` keeps a row for each declared copy.** `align` no longer treats a
+  tie between two entities that the ontology declares to be one concept as
+  ambiguous, and keeps a row for each. It improved the micro F1 score from 0.833
+  to 0.843 on the six pairs of DISO-OAEI 2026 Task 1.
 - **`align` reads properties and individuals.** `align` now aligns object
   properties, datatype properties and individuals as well as classes, and
   compares each with its own kind. On the six pairs of DISO-OAEI 2026 Task 1,

@@ -1278,6 +1278,13 @@ impl AlignmentEngine {
         // so it must not write it.
         {
             let one_to_one = opts.cardinality == Cardinality::OneToOne;
+            // Which entities each side itself states to be one concept (see
+            // `declared_copies`), for telling a copy from a rival below.
+            let source_copies = declared_copies(&source_store);
+            let target_copies = declared_copies(target_ref);
+            let same = |m: &std::collections::HashMap<String, usize>, a: &str, b: &str| {
+                matches!((m.get(a), m.get(b)), (Some(x), Some(y)) if x == y)
+            };
             let mut kept: Vec<serde_json::Value> = Vec::with_capacity(candidates.len());
             let mut by_source: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
             let mut by_target: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
@@ -1295,6 +1302,37 @@ impl AlignmentEngine {
                     continue;
                 }
                 let conf = c["confidence"].as_f64().unwrap_or(0.0);
+                // A copy is not a rival. When an ontology itself states that two
+                // of its entities are one concept (`brick:Office isReplacedBy
+                // rec:Office`, two Country classes declared equivalent), a pair
+                // that ties with a kept row and differs from it only by such a
+                // copy carries the same evidence for the same concept, so it is
+                // kept as well instead of making the kept row ambiguous. Two
+                // entities that merely share a name are still rivals: the same
+                // word can name a destination and a material.
+                let is_copy_of = |k: usize| {
+                    let kr = &kept[k];
+                    if (kr["confidence"].as_f64().unwrap_or(0.0) - conf).abs() > TIE_EPSILON
+                        || kr["entity_kind"] != c["entity_kind"]
+                    {
+                        return false;
+                    }
+                    let (ks, kt) = (kr["source_iri"].as_str().unwrap_or(""), kr["target_iri"].as_str().unwrap_or(""));
+                    (ks == src && same(&target_copies, kt, &tgt)) || (kt == tgt && same(&source_copies, ks, &src))
+                };
+                let copy_blockers: Vec<usize> = [blocked_by_source, blocked_by_target].into_iter().flatten().collect();
+                if copy_blockers.iter().all(|&k| is_copy_of(k)) {
+                    let mut c = c;
+                    c["copy_of"] = serde_json::json!(copy_blockers
+                        .iter()
+                        .map(|&k| serde_json::json!({
+                            "source_iri": kept[k]["source_iri"],
+                            "target_iri": kept[k]["target_iri"],
+                        }))
+                        .collect::<Vec<_>>());
+                    kept.push(c);
+                    continue;
+                }
                 let mut blockers = vec![blocked_by_source, blocked_by_target];
                 blockers.dedup();
                 for k in blockers.into_iter().flatten() {
@@ -1723,6 +1761,62 @@ fn jaccard_similarity(a: &[String], b: &[String]) -> f64 {
     let intersection = set_a.intersection(&set_b).count() as f64;
     let union = set_a.union(&set_b).count() as f64;
     if union == 0.0 { 0.0 } else { intersection / union }
+}
+
+/// The entities one ontology states to be a single concept, as a map from IRI
+/// to a group number. Two entities are in one group when the ontology links
+/// them, directly or through others, by `owl:equivalentClass`,
+/// `owl:equivalentProperty`, `owl:sameAs`, or a property whose IRI ends in
+/// `isReplacedBy` (Dublin Core's, Brick's). An IRI no such link touches is
+/// absent from the map.
+fn declared_copies(store: &GraphStore) -> std::collections::HashMap<String, usize> {
+    let query = r#"SELECT ?a ?b WHERE {
+        { ?a <http://www.w3.org/2002/07/owl#equivalentClass> ?b }
+        UNION { ?a <http://www.w3.org/2002/07/owl#equivalentProperty> ?b }
+        UNION { ?a <http://www.w3.org/2002/07/owl#sameAs> ?b }
+        UNION { ?a ?p ?b . FILTER(STRENDS(STR(?p), "isReplacedBy")) }
+        FILTER(isIRI(?a) && isIRI(?b))
+    }"#;
+    let rows = store
+        .sparql_select_union(query)
+        .ok()
+        .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok())
+        .and_then(|v| v["results"].as_array().cloned())
+        .unwrap_or_default();
+    let mut edges: Vec<(String, String)> = rows
+        .iter()
+        .filter_map(|row| {
+            let a = row["a"].as_str()?.trim_matches(|c| c == '<' || c == '>').to_string();
+            let b = row["b"].as_str()?.trim_matches(|c| c == '<' || c == '>').to_string();
+            (a != b).then_some((a, b))
+        })
+        .collect();
+    edges.sort();
+    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut parent: Vec<usize> = Vec::new();
+    fn find(parent: &mut [usize], mut x: usize) -> usize {
+        while parent[x] != x {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        x
+    }
+    for (a, b) in &edges {
+        let ia = *index.entry(a.clone()).or_insert_with(|| {
+            parent.push(parent.len());
+            parent.len() - 1
+        });
+        let ib = *index.entry(b.clone()).or_insert_with(|| {
+            parent.push(parent.len());
+            parent.len() - 1
+        });
+        let (ra, rb) = (find(&mut parent, ia), find(&mut parent, ib));
+        if ra != rb {
+            parent[ra.max(rb)] = ra.min(rb);
+        }
+    }
+    let keys: Vec<(String, usize)> = index.iter().map(|(k, v)| (k.clone(), *v)).collect();
+    keys.into_iter().map(|(k, i)| (k, find(&mut parent, i))).collect()
 }
 
 /// Which target entities share a name, or a word of a name, with a source

@@ -98,6 +98,8 @@ When a row is dropped because a kept row scored the same, within 0.001 (one unit
 
 An ambiguous row goes to the borderline bucket and is never written into the graph, because the engine did not choose it. The top level carries `ambiguous_count`. Sharing a target under many-to-one is not a tie.
 
+A tie is not ambiguous when the ontology itself states that the tied entities are one concept, through `owl:equivalentClass`, `owl:equivalentProperty`, `owl:sameAs` or a property whose name ends in `isReplacedBy`, directly or through other entities. For example, Brick states that `brick:Office` is replaced by `rec:Office`, so a source class that matches both keeps both rows. Two entities that only share a name are still rivals, because the same word can name a destination and a material. The kept copy has a `copy_of`, which names the row it copies.
+
 ## CLI Usage
 
 ```bash

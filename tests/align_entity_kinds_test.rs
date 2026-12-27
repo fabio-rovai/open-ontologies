@@ -213,3 +213,78 @@ fn an_individual_can_match_a_punned_target() {
     .expect("row");
     assert_eq!(c["entity_kind"], "individual");
 }
+
+/// Brick states `brick:Office isReplacedBy rec:Office`: one concept under two
+/// IRIs. A source class that ties on both keeps both rows, and neither is
+/// ambiguous.
+#[test]
+fn a_declared_copy_keeps_both_rows() {
+    let r = run(
+        &src(r#"s:Office a owl:Class ; rdfs:label "Office" ."#),
+        &format!(
+            "{PREFIXES}{}",
+            r#"@prefix brick: <https://brickschema.org/schema/Brick#> .
+               @prefix rec: <https://w3id.org/rec#> .
+               brick:Office a owl:Class ; rdfs:label "Office" ; owl:deprecated true ; brick:isReplacedBy rec:Office .
+               rec:Office a owl:Class ; rdfs:label "Office" ."#
+        ),
+    );
+    for t in [
+        "https://brickschema.org/schema/Brick#Office",
+        "https://w3id.org/rec#Office",
+    ] {
+        let c = row(&r, "http://kinds-src.example/Office", t)
+            .unwrap_or_else(|| panic!("row to {t}: {r}"));
+        assert_eq!(c["ambiguous"], false, "{c}");
+        assert_eq!(c["requires_review"], false, "{c}");
+    }
+}
+
+/// Two classes in one source ontology declared equivalent both map to the
+/// one target class.
+#[test]
+fn a_declared_equivalence_on_the_source_side_keeps_both_rows() {
+    let r = run(
+        &src(
+            r#"s:Country a owl:Class ; rdfs:label "Country" ; owl:equivalentClass s:LocCountry .
+                s:LocCountry a owl:Class ; rdfs:label "Country" ."#,
+        ),
+        &src(r#"t:Country a owl:Class ; rdfs:label "Country" ."#),
+    );
+    assert!(
+        row(
+            &r,
+            "http://kinds-src.example/Country",
+            "http://kinds-tgt.example/Country"
+        )
+        .is_some(),
+        "{r}"
+    );
+    assert!(
+        row(
+            &r,
+            "http://kinds-src.example/LocCountry",
+            "http://kinds-tgt.example/Country"
+        )
+        .is_some(),
+        "{r}"
+    );
+}
+
+/// Two classes that share a name and nothing else stay rivals.
+#[test]
+fn a_shared_name_alone_is_still_a_tie() {
+    let r = run(
+        &src(r#"s:Door a owl:Class ; rdfs:label "Door" ."#),
+        &src(r#"t:BuildingDoor a owl:Class ; rdfs:label "Door" .
+                t:EnergyDoor a owl:Class ; rdfs:label "Door" ."#),
+    );
+    let rows: Vec<&Value> = r["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["source_iri"] == "http://kinds-src.example/Door")
+        .collect();
+    assert_eq!(rows.len(), 1, "{r}");
+    assert_eq!(rows[0]["ambiguous"], true);
+}
