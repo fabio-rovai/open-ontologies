@@ -57,6 +57,16 @@ All notable changes to Open Ontologies are documented here.
   of the 300 ontologies, the owl-dl reasoner left two classes undecided. The
   existing owl-dl classification runs out of time on the same 6 in the same
   debug build.
+- **The owl-dl tableau was checked against HermiT on the ORE 2015 benchmark.**
+  We ran the owl-dl tableau against HermiT 1.4.3.456 on the 919 files of the ORE
+  2015 dl, pure_dl and el tracks, four files at a time. In 808 of the files,
+  both reasoners completed, and the tableau reported no subsumption and no
+  unsatisfiable class that HermiT contradicts. In 16 of the files, HermiT
+  reported that the files were inconsistent, and the owl-dl tableau never
+  reported them as consistent. It reported itself incomplete on every file where
+  it missed pairs. HermiT failed or timed out in 78 of the files, while the
+  tableau timed out in 14 of the files. In 3 of the files, the IRIs contained
+  characters that are not allowed by RFC 3987, so they did not load.
 - **`read` compares facts the documents word differently.** The extraction
   prompts now list the terms in use. When every chunk has been read, the model
   is asked if there are any new words that mean the same as another word. The
@@ -262,6 +272,15 @@ All notable changes to Open Ontologies are documented here.
 
 ### Changed
 
+- **The owl-dl profile names its logic SROIQ(D).** The owl-dl profile now
+  reports description_logic as SROIQ(D), the logic of OWL 2 DL. The reasoning
+  page, the quickstart and the tool descriptions all say the same.
+- **The ORE driver runs files in parallel and isolates each engine run.** The
+  ORE driver (run_ore.py) can now run multiple files at once (with the --jobs
+  option) and will refuse to run a file if it has the same name as another file.
+  It will also stop unless every file has been run with exactly one row of data.
+  The driver also now runs the engine in isolation for each file, with
+  --no-connect and an empty data directory for each engine run.
 - **Document sources live in their own named graph,
   `https://open-ontologies.org/graph/sources`.** The reasoner and SHACL
   validation do not include the sources graph. The Turtle or N-Triples save
@@ -302,6 +321,14 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **Superclasses of owl:Thing are reported when a run stops early.** When a file
+  is loaded into the owl-dl tableau and says owl:Thing rdfs:subClassOf X, the
+  owl-dl tableau will report X as a superclass of every class straight from the
+  axioms, without waiting for the subsumption sweep. In the past, a run that was
+  stopped by its budget did not report the remaining pairs of classes, which
+  would have been reported if the sweep had been continued. On one ORE 2015
+  file, where 59 superclasses are declared below owl:Thing, this left 7,771
+  classes times 59 pairs not reported.
 - **`onto_extract_scaffold` marks required properties (#584).** Before this
   change, `onto_extract_scaffold` marked every property as optional, which
   resulted in `onto_extract_validate` not reporting any missing required
