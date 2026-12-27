@@ -123,9 +123,22 @@ python3 benchmark/reasoner/run_ore.py --selftest
 ```
 
 `--selftest` needs neither the corpus nor Java: it feeds synthetic engines to the
-scoring code and checks 17 cases, including the negative controls (an engine that
-lies, a timeout, a failed load). It passes on a machine with no corpus at all, so
-a green selftest says the driver is honest and says nothing about the corpus.
+scoring code and checks 28 cases, including the negative controls (an engine that
+lies, a timeout, a failed load, a file dropped or run twice by the parallel path).
+It passes on a machine with no corpus at all, so a green selftest says the driver
+is honest and says nothing about the corpus.
+
+The `--jobs` option will run that many files at the same time. The conversion,
+HermiT run and engine run will still happen in order. Each engine run will get the
+`--no-connect` option and an empty data directory of its own, so a running daemon
+will not be able to answer for it and nothing will be written to your own data
+directory.
+
+The phase budgets of the owl-dl tableau are wall-clock budgets, so if you have more
+than one job running, the number of pairs a run misses can depend on how busy the
+machine is, not just how long the run takes. Publish numbers from a run with
+`--jobs 1`, and use `--jobs` greater than 1 to find the files that are worth taking
+a closer look at.
 
 #### Known gap: `Convert.java` needs more jars than `setup_jars.sh` fetches
 

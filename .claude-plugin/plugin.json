@@ -1,7 +1,7 @@
 {
   "name": "open-ontologies",
   "description": "Build, validate, query, diff, lint and reason over RDF and OWL ontologies, with SHACL and SPARQL",
-  "version": "2.2.0",
+  "version": "3.0.0",
   "author": {
     "name": "fabio-rovai"
   },

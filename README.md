@@ -163,6 +163,8 @@ When the tool responds that something is unsatisfiable, there is no guarantee th
 | --- | --- |
 | Read documents | Facts from PDF, Word, HTML, Markdown and text, each with the sentence it came from, and the contradictions between documents |
 | Reason over OWL and RDFS | Materialised inferences and a derivation certificate that a verified checker accepts |
+| Reason in full OWL 2 DL | Classification, consistency and satisfiability in Rust, with no JVM. On the 808 ORE 2015 files that it and HermiT both finished, no subsumption or unsatisfiable class that HermiT contradicts |
+| Find out why a class is unsatisfiable | The smallest sets of axioms that cause it, which classes are the root cause and which follow from them, and a one-file HTML report |
 | Use your own rules | Your SWRL, RIF Core or Horn-table rules are evaluated, and the verdict records that they were yours |
 | Validate against SHACL | A report from an evaluator measured against the W3C test suite |
 | Ask if something is satisfiable | A finite model that has been replayed and checked |

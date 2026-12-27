@@ -552,7 +552,7 @@ trusted base by a wide margin, and the omission is recorded here rather than qui
 7. **The reasoner's completeness.** The checker proves each recorded step is a sound instance of a
    rule it knows. It says nothing about whether the engine found every inference, so a certificate
    is evidence about what was derived and not about what follows.
-8. **The SHOIQ tableaux reasoner.** `reason --profile owl-dl` certifies a yes answer only. No
+8. **The OWL 2 DL tableaux reasoner.** `reason --profile owl-dl` certifies a yes answer only. No
    model certificate is written when an axiom uses a nominal, a self restriction, disjoint
    properties, a property chain, a data range or a data value, because the Lean model has none
    of them, and no model of the individuals is written when the ontology has an `owl:hasKey`
@@ -654,7 +654,7 @@ would be the same defect this project exists to attack.
 6. **Everything that is not the certificate boundary at all.** The reasoner's COMPLETENESS: the
    checker proves each recorded step is a sound instance of a rule it knows and says nothing about
    whether the engine found every inference, so a certificate is evidence about what was derived and
-   not about what follows. The SHOIQ tableaux reasoner: model certificates from `reason --profile
+   not about what follows. The OWL 2 DL tableaux reasoner: model certificates from `reason --profile
    owl-dl` cover a yes answer only, and none is written when an axiom uses a nominal, a self
    restriction, disjoint properties, a property chain, a data range or a data value, nor for
    the individuals of an ontology with an `owl:hasKey` axiom. The library

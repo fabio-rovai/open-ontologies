@@ -20,6 +20,13 @@ exits non-zero, or when the driver's wall-clock cap kills it. --selftest feeds
 deliberately broken engine outputs through the same code and asserts that each
 gate fires.
 
+Every engine run is given --no-connect and an empty --data-dir of its own, so
+no daemon answers for it and no two runs share a file. --jobs N runs N files
+at a time: each file's conversion, HermiT run and engine runs still happen in
+order, the rows come back in the order the files were selected, and the run
+stops unless every selected file has exactly one row. Timings taken under
+--jobs > 1 are indicative only.
+
 Python 3 standard library only.
 """
 import argparse
@@ -101,12 +108,22 @@ def engine_view(result):
     unsat.discard(None)
     unsat -= {OWL_NOTHING}
     undetermined = [c for c in result.get("undetermined_classes") or []]
+    unmodelled = []
+    for c in result.get("constructs_not_modelled") or []:
+        if isinstance(c, dict):
+            unmodelled.append("{} x{}".format(c.get("construct"), c.get("occurrences")))
+        else:
+            unmodelled.append(str(c))
     return {
         "pairs": pairs,
         "pairs_dropped_out_of_contract": dropped,
         "unsat": unsat,
         "undetermined": undetermined,
         "budget_exhausted_in": list(result.get("budget_exhausted_in") or []),
+        "constructs_not_modelled": unmodelled,
+        "in_owl2_dl": (result.get("owl2_dl") or {}).get("in_owl2_dl"),
+        "search_finished": result.get("search_finished"),
+        "subsumption_sweep_cut_short": result.get("subsumption_sweep_cut_short"),
         "complete": result.get("complete"),
         "consistent": result.get("consistent"),
         "named_classes": result.get("named_classes"),
@@ -125,6 +142,7 @@ def compare(engine, hermit):
     on_unsat = len(engine["pairs"]) - len(e_pairs)
     found = e_pairs & gold
     wrong = e_pairs - gold
+    missed = gold - e_pairs
     return {
         "gold": len(gold),
         "told": len(told),
@@ -138,6 +156,11 @@ def compare(engine, hermit):
         "recall_inferred": (len(e_pairs & inferred) / len(inferred)) if inferred else None,
         "told_only": not inferred,
         "wrong": sorted("{} -> {}".format(a, b) for a, b in wrong),
+        # Gold pairs the engine did not report, told ones included: a missed
+        # told pair is a lost asserted edge, a missed inferred one a lost
+        # inference. Listed in full in the JSON.
+        "missed": sorted("{} -> {}".format(a, b) for a, b in missed),
+        "missed_inferred": len(missed & inferred),
         "hermit_unsat": len(h_unsat),
         "engine_unsat": len(engine["unsat"]),
         "wrong_unsat": sorted(engine["unsat"] - h_unsat),
@@ -187,13 +210,19 @@ def gate_engine_run(load, reason, returncode, timed_out):
     return "ok", ""
 
 
-def run_engine(binary, path, cap_s):
+def run_engine(binary, path, cap_s, data_root=None):
     if any(c.isspace() for c in path):
         raise SystemExit("ERROR: batch input paths may not contain whitespace: " + path)
     script = "load {}\nreason --profile owl-dl\n".format(path)
+    # Every run gets an empty data directory of its own and --no-connect, so a
+    # daemon on the default data directory cannot answer in the engine's place,
+    # the user's state database is never written, and parallel runs share no
+    # file. An empty directory has no config.toml, so every run uses the
+    # engine's default reasoner budgets.
+    data_dir = tempfile.mkdtemp(prefix="engine_", dir=data_root)
     start = time.monotonic()
-    proc = subprocess.Popen([binary, "batch", "-"], stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    proc = subprocess.Popen([binary, "batch", "--no-connect", "--data-dir", data_dir, "-"],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, start_new_session=True)
     timed_out = False
     try:
@@ -206,6 +235,7 @@ def run_engine(binary, path, cap_s):
             pass
         out, err = proc.communicate()
     wall_ms = int((time.monotonic() - start) * 1000)
+    shutil.rmtree(data_dir, ignore_errors=True)
     load, reason = parse_engine_output(out or "")
     status, detail = gate_engine_run(load, reason, proc.returncode, timed_out)
     run = {
@@ -340,6 +370,10 @@ def evaluate_file(name, runs, hermit, hermit_error=None, hermit_wall_ms=None):
     row.update(compare(v, hermit))
     row["undetermined"] = len(v["undetermined"])
     row["budget_exhausted_in"] = v["budget_exhausted_in"]
+    row["constructs_not_modelled"] = v["constructs_not_modelled"]
+    row["engine_in_owl2_dl"] = v["in_owl2_dl"]
+    row["engine_search_finished"] = v["search_finished"]
+    row["engine_subsumption_sweep_cut_short"] = v["subsumption_sweep_cut_short"]
     row["engine_complete"] = v["complete"]
     row["engine_pairs_dropped_out_of_contract"] = v["pairs_dropped_out_of_contract"]
     if len(ok_runs) > 1:
@@ -372,6 +406,10 @@ def headline(rows):
         "micro_recall_inferred": (sum(r["found_inferred"] for r in scored) / inferred) if inferred else None,
         "macro_recall_inferred": (statistics.mean(macro) if macro else None),
         "wrong_pairs_total": sum(len(r.get("wrong") or []) for r in rows),
+        "files_with_wrong_pairs": [r["file"] for r in rows if r.get("wrong")],
+        "missed_pairs_total": sum(len(r.get("missed") or []) for r in rows),
+        "missed_inferred_pairs_total": sum(r.get("missed_inferred") or 0 for r in rows),
+        "files_with_missed_pairs": [r["file"] for r in rows if r.get("missed")],
         "wrong_unsat_total": sum(len(r.get("wrong_unsat") or []) for r in rows),
         "wrong_consistency_files": [r["file"] for r in rows if r.get("wrong_consistency")],
         "missed_unsat_total": sum(len(r.get("missed_unsat") or []) for r in rows),
@@ -399,10 +437,11 @@ def markdown(meta, rows, head):
     L.append("# ORE 2015 classification, track `{}`".format(meta["track"]))
     L.append("")
     L.append("Generated {} by `run_ore.py`. Engine `{}`. Input: {}. Engine wall-clock cap {} s, "
-             "repeats {}.".format(meta["generated"], meta["engine"],
-                                  "original OWL Functional Syntax (--native)" if meta["native"]
-                                  else "RDF/XML converted once by the OWL API, same file to both",
-                                  meta["engine_timeout_s"], meta["repeat"]))
+             "HermiT cap {} s, repeats {}, jobs {}.".format(
+                 meta["generated"], meta["engine"],
+                 "original OWL Functional Syntax (--native)" if meta["native"]
+                 else "RDF/XML converted once by the OWL API, same file to both",
+                 meta["engine_timeout_s"], meta.get("hermit_timeout_s"), meta["repeat"], meta.get("jobs", 1)))
     L.append("")
     L.append("Engine ms is the median wall clock of the whole `batch -` process (load plus reason). "
              "Reason ms is the engine's own `agents.total_time_ms`. HermiT create and classify are "
@@ -410,20 +449,24 @@ def markdown(meta, rows, head):
              "Gold is HermiT's full entailed named hierarchy; told is the asserted closure; inferred is "
              "gold minus told. A dash in the timing columns means the run failed a gate and its time "
              "is withheld.")
+    if meta.get("jobs", 1) > 1:
+        L.append("")
+        L.append(timing_note(meta["jobs"]))
     L.append("")
     L.append("| file | triples | engine ms | reason ms | HermiT create / classify ms | gold | told | inferred "
-             "| engine pairs | recall all | recall inferred | wrong | unsat H/E | undetermined "
+             "| engine pairs | recall all | recall inferred | wrong | missed | unsat H/E | undetermined "
              "| budget exhausted in | identical | status |")
-    L.append("|" + "---|" * 17)
+    L.append("|" + "---|" * 18)
     for r in rows:
         hc = "{} / {}".format(cell(r.get("hermit_reasoner_create_ms")), cell(r.get("hermit_classify_ms")))
-        L.append("| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |".format(
+        L.append("| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |".format(
             r["file"], cell(r.get("triples_loaded")),
             r["engine_wall_ms"] if r.get("engine_wall_ms") is not None else "-",
             r["engine_reason_ms"] if r.get("engine_reason_ms") is not None else "-",
             hc, cell(r.get("gold")), cell(r.get("told")), cell(r.get("inferred_only")),
             cell(r.get("engine_pairs")), pct(r.get("recall_all")), pct(r.get("recall_inferred")),
             len(r["wrong"]) + len(r["wrong_unsat"]) if "wrong" in r else "n/a",
+            len(r["missed"]) if "missed" in r else "n/a",
             "{}/{}".format(r["hermit_unsat"], r["engine_unsat"]) if "hermit_unsat" in r else "n/a",
             cell(r.get("undetermined")),
             ",".join(r.get("budget_exhausted_in") or []) or "none" if "budget_exhausted_in" in r else "n/a",
@@ -438,6 +481,8 @@ def markdown(meta, rows, head):
     L.append("- micro recall, inferred-only pairs: {}".format(pct(head["micro_recall_inferred"])))
     L.append("- micro recall, all pairs: {}".format(pct(head["micro_recall_all"])))
     L.append("- wrong subsumption pairs, all files: {}".format(head["wrong_pairs_total"]))
+    L.append("- missed subsumption pairs, all files: {} ({} of them inferred-only), in {} files".format(
+        head["missed_pairs_total"], head["missed_inferred_pairs_total"], len(head["files_with_missed_pairs"])))
     L.append("- wrong unsatisfiability claims, all files: {}".format(head["wrong_unsat_total"]))
     L.append("- unsatisfiable classes HermiT finds and the engine does not, all files: {}".format(
         head["missed_unsat_total"]))
@@ -546,6 +591,18 @@ def selftest():
                                "sys.stdout.write({!r} if n % 2 == 0 else {!r})".format(
                                    counter, lines(load_ok, reason_line(reason(correct))),
                                    lines(load_ok, reason_line(reason(structural))))),
+        "slow_correct": fake("slow_correct", "time.sleep(2)\n" + emit(lines(load_ok, reason_line(reason(correct))))),
+        # Answers only when it was given --no-connect and an empty --data-dir
+        # that nothing else writes to while it runs; otherwise prints nothing.
+        "isolated": fake("isolated", "a=sys.argv\n"
+                                     "ok='--no-connect' in a and '--data-dir' in a\n"
+                                     "d=a[a.index('--data-dir')+1] if ok else ''\n"
+                                     "ok=ok and os.path.isdir(d) and not os.listdir(d)\n"
+                                     "open(os.path.join(d,'mine'),'w').close() if ok else None\n"
+                                     "time.sleep(0.3)\n"
+                                     "ok=ok and os.listdir(d)==['mine']\n"
+                                     "sys.stdout.write({!r} if ok else '')".format(
+                                         lines(load_ok, reason_line(reason(correct))))),
     }
     dummy = os.path.join(tmp, "input.owl")
     open(dummy, "w").close()
@@ -615,6 +672,87 @@ def selftest():
           h["files_scored"] == 1 and h["files_told_only_excluded"] == ["structural"]
           and h["files_failed"] == [("empty_load", "load_failed")] and h["micro_recall_inferred"] == 0.0,
           h)
+    r = go("structural")
+    check("structural walk: the inferred pair D -> C is listed as MISSED, the told ones are not",
+          r["missed"] == ["{} -> {}".format(D, C)] and r["missed_inferred"] == 1, (r["missed"], r["missed_inferred"]))
+    r = go("isolated")
+    check("each engine run gets --no-connect and an empty data directory of its own",
+          r["status"] == "ok" and r["recall_inferred"] == 1.0, (r["status"], r.get("detail")))
+
+    # --jobs. The slow file goes first so that files finish out of order, and
+    # the gate engines run alongside the good ones.
+    mix = ["slow_correct", "correct", "structural", "fabricated_pair", "wrong_unsat", "empty_load",
+           "load_error", "missing_triples", "reason_error", "crash", "timeout", "isolated",
+           "empty_classification", "isolated", "correct"]
+    pnames = ["{:02d}_{}".format(k, e) for k, e in enumerate(mix)]
+
+    def pwork(n):
+        engine = n.split("_", 1)[1]
+        return evaluate_file(n, [run_engine(engines[engine], dummy, 1 if engine == "timeout" else 10)], hermit)
+
+    def verdicts(rows):
+        return [(r.get("file"), r.get("status"), r.get("wrong"), r.get("wrong_unsat"), r.get("missed"),
+                 r.get("recall_inferred"), r.get("engine_wall_ms") is None) if isinstance(r, dict)
+                else ("no row",) for r in rows]
+
+    finished = []
+    serial = run_files(pnames, pwork, 1)
+    try:
+        parallel, perr = run_files(pnames, pwork, 4, on_done=lambda i, n, row: finished.append(n)), None
+    except SystemExit as e:
+        parallel, perr = None, str(e)
+    check("--jobs 4: every file once, in the order selected, with the verdicts of --jobs 1, gates included",
+          perr is None and [v[0] for v in verdicts(parallel)] == pnames and verdicts(parallel) == verdicts(serial),
+          perr or [v[:2] for v in verdicts(parallel)])
+    check("--jobs 4: files finished out of order, so the reordering was exercised",
+          sorted(finished) == pnames and finished != pnames, finished)
+
+    def dies(n):
+        if n == pnames[6]:
+            raise RuntimeError("worker died")
+        return pwork(n)
+    try:
+        run_files(pnames, dies, 4)
+        died = False
+    except RuntimeError:
+        died = True
+    check("--jobs 4: a worker that dies stops the run instead of losing its file", died, died)
+    for label, bad in (("drops a file", pnames[:-1]), ("runs a file twice", pnames + [pnames[3]]),
+                       ("runs one twice and drops one", pnames[:-1] + [pnames[0]]),
+                       ("returns them out of order", pnames[1:] + pnames[:1])):
+        try:
+            check_rows_cover(pnames, [{"file": n} for n in bad])
+            fired = False
+        except SystemExit:
+            fired = True
+        check("coverage gate fires when the scheduler {}".format(label), fired, fired)
+
+    corpus = os.path.join(tmp, "corpus")
+    os.makedirs(os.path.join(corpus, "dl", "classification"))
+    os.makedirs(os.path.join(corpus, "files"))
+    with open(os.path.join(corpus, "dl", "classification", "fileorder.txt"), "w") as f:
+        f.write("a.owl\nb.owl\n")
+    for n in ("a.owl", "b.owl"):
+        with open(os.path.join(corpus, "files", n), "w") as f:
+            f.write("x")
+    sel = argparse.Namespace(corpus=corpus, track="dl", files=["a.owl", "b.owl", "a.owl"], file_list=None,
+                             max_bytes=None, sort_by_size=False, limit=None)
+    try:
+        select_files(sel)
+        refused = False
+    except SystemExit:
+        refused = True
+    sel.files = ["b.owl", "a.owl"]
+    check("a file named twice is refused before anything runs; distinct names pass",
+          refused and select_files(sel) == ["b.owl", "a.owl"], refused)
+
+    meta = {"generated": "selftest", "track": "dl", "engine": "fake", "native": False, "repeat": 1,
+            "engine_timeout_s": 10, "hermit_timeout_s": 10}
+    md1 = markdown(dict(meta, jobs=1), serial, headline(serial))
+    shown = [r for r in (parallel or serial) if isinstance(r, dict)]
+    md4 = markdown(dict(meta, jobs=4), shown, headline(shown))
+    check("--jobs 4 says its timings are indicative only and --jobs 1 does not",
+          "indicative only" in md4 and "indicative only" not in md1, ("indicative only" in md4, "indicative only" in md1))
 
     shutil.rmtree(tmp, ignore_errors=True)
     failed = 0
@@ -625,6 +763,99 @@ def selftest():
             print("      got: {}".format(got))
     print("{} of {} self-test checks passed".format(len(checks) - failed, len(checks)))
     return 1 if failed else 0
+
+
+# ---------------------------------------------------------------------------
+# Running files, one at a time or several at once
+# ---------------------------------------------------------------------------
+
+def timing_note(jobs):
+    return ("Timings are indicative only: this run used --jobs {}, so up to {} files ran at the same "
+            "time and their reasoners competed for cores, memory and disk.".format(jobs, jobs))
+
+
+def process_file(name, args, cp, scratch):
+    """Convert one file, run HermiT on it, then the engine, and return its row.
+
+    Touches nothing another file uses: the converted file and the HermiT
+    output are named after the input, and every engine run has a data
+    directory of its own.
+    """
+    src = os.path.abspath(os.path.join(args.corpus, "files", name))
+    if args.native:
+        path = src
+    else:
+        path = os.path.abspath(os.path.join(args.work_dir, name.rsplit(".", 1)[0] + ".rdf"))
+        err = convert(args.java, cp, src, path, args.hermit_timeout)
+        if err:
+            return {"file": name, "status": "conversion_failed", "detail": err,
+                    "identical_across_repeats": False, "engine_wall_ms": None}
+    hermit, herr, hwall = run_hermit(args.java, cp, path, args.hermit_timeout,
+                                     os.path.join(scratch, name + ".hermit.json"))
+    runs = [run_engine(args.engine, path, args.engine_timeout, scratch) for _ in range(args.repeat)]
+    row = evaluate_file(name, runs, hermit, herr, hwall)
+    row["input"] = path
+    row["input_bytes"] = os.path.getsize(path)
+    return row
+
+
+def progress_line(i, n, row):
+    if row.get("status") == "conversion_failed":
+        return "[{}/{}] {}: {}".format(i, n, row["file"], row.get("detail"))
+    return "[{}/{}] {}: {} engine={} ms gold={} inferred={} recall_inferred={} wrong={} missed={}".format(
+        i, n, row["file"], row["status"], cell(row.get("engine_wall_ms")), cell(row.get("gold")),
+        cell(row.get("inferred_only")), pct(row.get("recall_inferred")),
+        len(row.get("wrong") or []), len(row.get("missed") or []))
+
+
+def check_rows_cover(names, rows):
+    """Gate: exactly one row per selected file, in the order selected.
+
+    A scheduler that loses a file would shrink the headline without saying so,
+    and one that runs a file twice would count it twice. Either stops the run.
+    """
+    got = [r.get("file") if isinstance(r, dict) else None for r in rows]
+    if got == list(names):
+        return
+    missing = [n for n in names if n not in got]
+    twice = sorted({n for n in got if n is not None and got.count(n) > 1})
+    extra = sorted({n for n in got if n not in names})
+    raise SystemExit("ERROR: {} files selected but {} rows returned; missing: {}; more than once: {}; "
+                     "not selected: {}; order differs: {}".format(
+                         len(names), len(rows), ", ".join(missing) or "none", ", ".join(twice) or "none",
+                         ", ".join(str(x) for x in extra) or "none",
+                         "yes" if not (missing or twice or extra) else "n/a"))
+
+
+def run_files(names, work, jobs, on_done=None):
+    """Return [work(n) for n in names], running up to `jobs` files at a time.
+
+    Each file's own steps run in order inside `work`; only whole files run in
+    parallel. Rows come back in the order of `names` whatever order they
+    finish in, and check_rows_cover stops the run unless every file is there
+    exactly once.
+    """
+    on_done = on_done or (lambda i, name, row: None)
+    if jobs <= 1:
+        rows = []
+        for i, name in enumerate(names, 1):
+            rows.append(work(name))
+            on_done(i, name, rows[-1])
+    else:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        slots = [None] * len(names)
+        ex = ThreadPoolExecutor(max_workers=jobs)
+        try:
+            futures = {ex.submit(work, name): k for k, name in enumerate(names)}
+            for i, fut in enumerate(as_completed(futures), 1):
+                k = futures[fut]
+                slots[k] = fut.result()
+                on_done(i, names[k], slots[k])
+        finally:
+            ex.shutdown(wait=True, cancel_futures=True)
+        rows = slots
+    check_rows_cover(names, rows)
+    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -645,6 +876,15 @@ def select_files(args):
     unknown = [n for n in names if n not in order]
     if unknown:
         raise SystemExit("ERROR: not in {} fileorder.txt: {}".format(args.track, ", ".join(unknown)))
+    # A file named twice would be converted twice into the same path, at the
+    # same time under --jobs, and counted twice in the headline.
+    stems = {}
+    for n in names:
+        stems.setdefault(n.rsplit(".", 1)[0], []).append(n)
+    twice = sorted(n for group in stems.values() if len(group) > 1 for n in set(group))
+    if twice:
+        raise SystemExit("ERROR: named more than once, or converting to the same file: {}".format(
+            ", ".join(twice)))
     files_dir = os.path.join(args.corpus, "files")
     if args.max_bytes:
         names = [n for n in names if os.path.getsize(os.path.join(files_dir, n)) <= args.max_bytes]
@@ -673,6 +913,9 @@ def main():
     ap.add_argument("--engine-timeout", type=float, default=120.0, help="seconds per engine run")
     ap.add_argument("--hermit-timeout", type=float, default=300.0, help="seconds per HermiT run")
     ap.add_argument("--repeat", type=int, default=3)
+    ap.add_argument("--jobs", type=int, default=1,
+                    help="files run at the same time (default 1). Each file's conversion, HermiT run and "
+                         "engine runs stay in order; timings under --jobs > 1 are indicative only")
     ap.add_argument("--native", action="store_true",
                     help="feed the original OWL Functional Syntax file to both reasoners")
     ap.add_argument("--tag", default="", help="label appended to output file names")
@@ -685,6 +928,8 @@ def main():
         ap.error("--track is required unless --selftest")
     if args.repeat < 1:
         ap.error("--repeat must be at least 1")
+    if args.jobs < 1:
+        ap.error("--jobs must be at least 1")
 
     names = select_files(args)
     if not names:
@@ -694,30 +939,18 @@ def main():
     os.makedirs(args.out_dir, exist_ok=True)
     scratch = tempfile.mkdtemp(prefix="run_ore_")
 
-    rows = []
-    for i, name in enumerate(names, 1):
-        src = os.path.abspath(os.path.join(args.corpus, "files", name))
-        if args.native:
-            path = src
-        else:
-            path = os.path.abspath(os.path.join(args.work_dir, name.rsplit(".", 1)[0] + ".rdf"))
-            err = convert(args.java, cp, src, path, args.hermit_timeout)
-            if err:
-                rows.append({"file": name, "status": "conversion_failed", "detail": err,
-                             "identical_across_repeats": False, "engine_wall_ms": None})
-                print("[{}/{}] {}: {}".format(i, len(names), name, err), file=sys.stderr)
-                continue
-        hermit, herr, hwall = run_hermit(args.java, cp, path, args.hermit_timeout,
-                                         os.path.join(scratch, name + ".hermit.json"))
-        runs = [run_engine(args.engine, path, args.engine_timeout) for _ in range(args.repeat)]
-        row = evaluate_file(name, runs, hermit, herr, hwall)
-        row["input"] = path
-        row["input_bytes"] = os.path.getsize(path)
-        rows.append(row)
-        print("[{}/{}] {}: {} engine={} ms gold={} inferred={} recall_inferred={} wrong={}".format(
-            i, len(names), name, row["status"], cell(row.get("engine_wall_ms")), cell(row.get("gold")),
-            cell(row.get("inferred_only")), pct(row.get("recall_inferred")),
-            len(row.get("wrong") or [])), file=sys.stderr)
+    if args.jobs > 1:
+        print(timing_note(args.jobs), file=sys.stderr)
+
+    def work(name):
+        return process_file(name, args, cp, scratch)
+
+    def done(i, name, row):
+        print(progress_line(i, len(names), row), file=sys.stderr)
+
+    t_run = time.monotonic()
+    rows = run_files(names, work, args.jobs, on_done=done)
+    run_wall_ms = int((time.monotonic() - t_run) * 1000)
 
     shutil.rmtree(scratch, ignore_errors=True)
     head = headline(rows)
@@ -726,6 +959,8 @@ def main():
         "track": args.track, "engine": os.path.abspath(args.engine) if os.path.exists(args.engine) else args.engine,
         "native": args.native, "repeat": args.repeat, "engine_timeout_s": args.engine_timeout,
         "hermit_timeout_s": args.hermit_timeout, "corpus": os.path.abspath(args.corpus),
+        "jobs": args.jobs, "run_wall_ms": run_wall_ms,
+        "timing_note": timing_note(args.jobs) if args.jobs > 1 else None,
         "pair_contract": "named classes only; all entailed superclasses plus equivalents; "
                          "owl:Thing and owl:Nothing excluded; HermiT-unsatisfiable subclasses excluded",
     }
