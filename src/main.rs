@@ -199,9 +199,9 @@ struct Cli {
     command: Commands,
 
     /// Output results as JSON. This is the default for every command except
-    /// read and conflicts, which print text on a terminal and JSON when piped;
-    /// the flag is accepted so that scripts can state the format they depend
-    /// on rather than assume it.
+    /// read, conflicts, diagnose, report and justify, which print text on a
+    /// terminal and JSON when piped; the flag is accepted so that scripts can
+    /// state the format they depend on rather than assume it.
     #[arg(long, global = true)]
     json: bool,
 
@@ -735,6 +735,44 @@ enum Commands {
         #[arg(long)]
         all_versions: bool,
     },
+    /// Diagnose a FILE under the owl-dl tableau: root and derived unsatisfiable classes
+    ///
+    /// Reads the file alone. Decides consistency first: an inconsistent
+    /// ontology gets the justifications of the inconsistency and nothing
+    /// else. Otherwise each unsatisfiable named class gets its justifications
+    /// and is sorted: DERIVED when every justification of it strictly
+    /// contains one of another unsatisfiable class's, ROOT otherwise. Text on
+    /// a terminal, JSON when piped or with --json.
+    Diagnose {
+        /// The ontology file
+        file: String,
+        #[command(flatten)]
+        bounds: DiagnoseBounds,
+    },
+    /// Write `diagnose` as one self-contained HTML page
+    ///
+    /// Inline CSS, no script, nothing fetched. Every string from the ontology
+    /// is HTML-escaped. A file already at --out is replaced.
+    Report {
+        /// The ontology file
+        file: String,
+        /// Where to write the HTML
+        #[arg(short = 'o', long)]
+        out: String,
+        #[command(flatten)]
+        bounds: DiagnoseBounds,
+    },
+    /// Justifications in a FILE: the minimal sets of axioms behind a conclusion
+    ///
+    /// The same search as the onto_justify tool, over the file alone. Give
+    /// --triple, --class (short for `<C> rdfs:subClassOf owl:Nothing`) or
+    /// --inconsistency. Text on a terminal, JSON when piped or with --json.
+    Justify {
+        /// The ontology file
+        file: String,
+        #[command(flatten)]
+        args: JustifyArgs,
+    },
     /// Export the loaded ontology as first-order logic, for a prover or a model finder
     ///
     /// The translation is the one owl-lean's machine-checked adequacy theorem
@@ -1254,6 +1292,60 @@ enum Commands {
     },
 }
 
+/// The bounds `diagnose` and `report` share. Flattened into both, which also
+/// keeps the generated parser's stack frame small: `Commands` is large enough
+/// that inlining these fields overflowed a test thread's 2 MiB.
+#[derive(clap::Args, Debug, Clone, Default)]
+struct DiagnoseBounds {
+    /// Per class: stop after this many justifications (default 8)
+    #[arg(long)]
+    max_justifications: Option<usize>,
+    /// Per class: stop after this many tableau runs (default 400)
+    #[arg(long)]
+    max_oracle_calls: Option<usize>,
+    /// Per class: stop its search after this many seconds (default 60, 0 for none)
+    #[arg(long)]
+    max_seconds_per_class: Option<u64>,
+    /// The whole run, in seconds (default 120, 0 for none)
+    #[arg(long)]
+    max_seconds: Option<u64>,
+    /// Split each axiom into the finer axioms that together say what it said
+    #[arg(long)]
+    laconic: bool,
+}
+
+/// What `justify` takes besides the file.
+#[derive(clap::Args, Debug, Clone, Default)]
+struct JustifyArgs {
+    /// The conclusion, as one N-Triples triple with full IRIs
+    #[arg(long)]
+    triple: Option<String>,
+    /// Explain why this class is unsatisfiable
+    #[arg(long)]
+    class: Option<String>,
+    /// Explain the inconsistency instead
+    #[arg(long)]
+    inconsistency: bool,
+    /// rdfs, owl-rl (default), owl-rl-ext or owl-dl
+    #[arg(long)]
+    profile: Option<String>,
+    /// owl-dl only: search over the laconic split of each axiom
+    #[arg(long)]
+    laconic: bool,
+    /// Stop after this many justifications (default 16)
+    #[arg(long)]
+    max_justifications: Option<usize>,
+    /// Stop after this many oracle runs (default 400)
+    #[arg(long)]
+    max_oracle_calls: Option<usize>,
+    /// owl-dl only: the whole search, in seconds (default 60, 0 for none)
+    #[arg(long)]
+    max_seconds: Option<u64>,
+    /// Rule-table profiles only: write one certificate per justification here
+    #[arg(long)]
+    certificate_dir: Option<String>,
+}
+
 impl Commands {
     /// Serialize a proxy-able command into the structured form of `/api/batch`:
     /// `{"command": name, "args": [..]}`, where every argument is its own array
@@ -1349,6 +1441,41 @@ impl Commands {
                     a.push("--all-versions".into());
                 }
                 cmd("certificate-check", a)
+            }
+            Commands::Diagnose { file, bounds } => {
+                let mut a = vec![absolutize(file)];
+                bounds.push_onto(&mut a);
+                cmd("diagnose", a)
+            }
+            Commands::Report { file, out, bounds } => {
+                let mut a = vec![absolutize(file), "--out".into(), absolutize(out)];
+                bounds.push_onto(&mut a);
+                cmd("report", a)
+            }
+            Commands::Justify { file, args } => {
+                let mut a = vec![absolutize(file)];
+                for (flag, v) in [("--triple", &args.triple), ("--class", &args.class), ("--profile", &args.profile)] {
+                    if let Some(v) = v {
+                        a.push(flag.into());
+                        a.push(v.clone());
+                    }
+                }
+                if let Some(d) = &args.certificate_dir {
+                    a.push("--certificate-dir".into());
+                    a.push(absolutize(d));
+                }
+                if args.inconsistency {
+                    a.push("--inconsistency".into());
+                }
+                let bounds = DiagnoseBounds {
+                    max_justifications: args.max_justifications,
+                    max_oracle_calls: args.max_oracle_calls,
+                    max_seconds_per_class: None,
+                    max_seconds: args.max_seconds,
+                    laconic: args.laconic,
+                };
+                bounds.push_onto(&mut a);
+                cmd("justify", a)
             }
         Commands::Fol { out, format, smt_domain, clif_dialect, clif_comments, goals, goals_skip_columns } => {
                 let mut a = vec![
@@ -1764,6 +1891,27 @@ struct ProxyCtx {
     no_connect: bool,
     data_dir: String,
     pretty: bool,
+}
+
+impl DiagnoseBounds {
+    /// The flags as `batch` reads them, for those that were given.
+    fn push_onto(&self, a: &mut Vec<String>) {
+        let numbers = [
+            ("--max-justifications", self.max_justifications.map(|n| n as u64)),
+            ("--max-oracle-calls", self.max_oracle_calls.map(|n| n as u64)),
+            ("--max-seconds-per-class", self.max_seconds_per_class),
+            ("--max-seconds", self.max_seconds),
+        ];
+        for (flag, v) in numbers {
+            if let Some(v) = v {
+                a.push(flag.into());
+                a.push(v.to_string());
+            }
+        }
+        if self.laconic {
+            a.push("--laconic".into());
+        }
+    }
 }
 
 fn absolutize(path: &str) -> String {
@@ -2309,7 +2457,19 @@ async fn async_main() -> anyhow::Result<()> {
     COMMAND.set(command_path(&matches)).ok();
 
     // Activate JSON mode when --json or --pretty is passed.
-    JSON_MODE.set(cli.json || cli.pretty || !cli.human).ok();
+    // `diagnose`, `report` and `justify` print text on a terminal and JSON
+    // when piped, as `read` does, on the local path and through a daemon.
+    let text_on_a_terminal = matches!(
+        cli.command,
+        Commands::Diagnose { .. } | Commands::Report { .. } | Commands::Justify { .. }
+    );
+    JSON_MODE
+        .set(if text_on_a_terminal {
+            !documents_print_text(cli.json, cli.pretty, cli.human)
+        } else {
+            cli.json || cli.pretty || !cli.human
+        })
+        .ok();
 
     let proxy_ctx = ProxyCtx {
         no_connect: cli.no_connect,
@@ -4057,6 +4217,24 @@ async fn async_main() -> anyhow::Result<()> {
                 ),
             }
         }
+        Commands::Diagnose { .. } | Commands::Report { .. } | Commands::Justify { .. } => {
+            // The file alone, in a store of its own, through the same entry
+            // point the batch runner uses, so the local and the daemon answers
+            // are the same answer.
+            let batch = cli.command.to_batch_command().expect("these commands are proxy-able");
+            let name = batch["command"].as_str().unwrap_or_default().to_string();
+            let args: Vec<String> = batch["args"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|a| a.as_str().map(str::to_string))
+                .collect();
+            let result = open_ontologies::dl_diagnose::run_command(&name, &args);
+            output_json(&result, cli.pretty);
+            if result.get("error").is_some() {
+                std::process::exit(1);
+            }
+        }
         Commands::CertificateCheck { dir, valid_at, as_of, all_versions } => {
             let (_db, graph) = setup(&cli.data_dir)?;
             let request = match open_ontologies::temporal::ScopeRequest::from_args(
@@ -4974,6 +5152,9 @@ mod proxy_serialization_tests {
             Commands::Clear,
             Commands::Stats,
             Commands::CertificateCheck { dir: "/tmp/cert".into(), valid_at: None, as_of: None, all_versions: false },
+            Commands::Diagnose { file: "x.ttl".into(), bounds: DiagnoseBounds { max_justifications: Some(2), max_seconds: Some(5), laconic: true, ..Default::default() } },
+            Commands::Report { file: "x.ttl".into(), out: "/tmp/r.html".into(), bounds: DiagnoseBounds { max_oracle_calls: Some(9), max_seconds_per_class: Some(1), ..Default::default() } },
+            Commands::Justify { file: "x.ttl".into(), args: JustifyArgs { class: Some("http://example.org/A".into()), profile: Some("owl-dl".into()), laconic: true, max_seconds: Some(3), ..Default::default() } },
             Commands::Query { query: "SELECT ?s WHERE { ?s ?p ?o }".into() },
             Commands::Lint { input: "x.ttl".into() },
             Commands::Reason { track_derivations: false, profile: "rdfs".into(), certificate: None, rules: None, valid_at: None, as_of: None, all_versions: false, phase_timeout_ms: None, classify_timeout_ms: None },
@@ -5082,6 +5263,23 @@ mod human_render_registry_tests {
     use super::*;
     use clap::CommandFactory;
 
+    /// `Cli::command()` on a thread with the stack `main` gives itself.
+    ///
+    /// The parser clap derives for `Commands` builds every subcommand in one
+    /// function, and in a debug build that frame alone needs about 2 MB, the
+    /// whole of a test thread's default stack. The binary never runs it on
+    /// less than 8 MiB (see `main`), so a test that ran it on 2 MiB tested a
+    /// limit the program does not have, and failed with a stack overflow as
+    /// soon as one more subcommand was added.
+    fn cli_command() -> clap::Command {
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(Cli::command)
+            .expect("a thread for the parser")
+            .join()
+            .expect("building the parser panicked")
+    }
+
     /// The path of every runnable subcommand, nested ones included, spelled as
     /// `command_path` spells the one a process is running.
     fn leaf_paths(cmd: &clap::Command, prefix: &str, out: &mut Vec<String>) {
@@ -5111,7 +5309,7 @@ mod human_render_registry_tests {
     #[test]
     fn every_subcommand_has_a_human_renderer() {
         let mut paths = Vec::new();
-        leaf_paths(&Cli::command(), "", &mut paths);
+        leaf_paths(&cli_command(), "", &mut paths);
         assert!(paths.len() > 50, "the walk found too few subcommands: {paths:?}");
         let missing: Vec<&String> = paths
             .iter()
@@ -5141,11 +5339,11 @@ mod human_render_registry_tests {
 
     #[test]
     fn the_running_command_is_named_by_its_full_path() {
-        let m = Cli::command()
+        let m = cli_command()
             .try_get_matches_from(["open-ontologies", "--human", "daemon", "status"])
             .unwrap();
         assert_eq!(command_path(&m), "daemon status");
-        let m = Cli::command()
+        let m = cli_command()
             .try_get_matches_from(["open-ontologies", "vocab-check", "d.ttl", "--human"])
             .unwrap();
         assert_eq!(command_path(&m), "vocab-check");

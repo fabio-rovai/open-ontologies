@@ -123,6 +123,8 @@ pub mod provenance;
 /// conclusion, or for a clash. Built over `provenance`'s DAG index.
 pub mod justify;
 pub mod justify_dl;
+pub mod dl_diagnose;
+pub mod dl_report;
 /// Weighted repair: the cheapest set of asserted axioms whose removal makes
 /// every class coherent in the atomic named-class fragment, by implicit
 /// hitting sets, with optimality optionally refuted by `oo-lrat`.

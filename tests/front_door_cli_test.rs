@@ -62,8 +62,9 @@ fn help_is_plain_and_names_certificate_check() {
     );
 }
 
-/// `read` and `conflicts` print text on a terminal, so the `--json` help must
-/// not say JSON is the default without naming them.
+/// `read`, `conflicts`, `diagnose`, `report` and `justify` print text on a
+/// terminal, so the `--json` help must not say JSON is the default without
+/// naming them.
 #[test]
 fn json_help_names_the_commands_that_print_text_on_a_terminal() {
     let d = tempfile::tempdir().unwrap();
@@ -83,7 +84,7 @@ fn json_help_names_the_commands_that_print_text_on_a_terminal() {
         .collect::<Vec<_>>()
         .join(" ");
     assert!(
-        json_help.contains("except read and conflicts"),
+        json_help.contains("except read, conflicts, diagnose, report and justify"),
         "the --json help says JSON is the default for read: {json_help}"
     );
 }

@@ -615,6 +615,45 @@ pub struct OntoDlCheckInput {
     pub super_class: String,
 }
 
+#[derive(Deserialize, JsonSchema, Default)]
+pub struct OntoDlDiagnoseInput {
+    /// Per unsatisfiable class: stop after this many justifications.
+    /// Default 8.
+    pub max_justifications: Option<usize>,
+    /// Per unsatisfiable class: stop after this many tableau runs. Default 400.
+    pub max_oracle_calls: Option<usize>,
+    /// Per unsatisfiable class: stop its search after this many seconds.
+    /// Default 60; 0 removes the bound.
+    pub max_seconds_per_class: Option<u64>,
+    /// The whole run, in seconds. Default 120; 0 removes the bound. A class
+    /// not reached in time is listed under `not_searched`.
+    pub max_seconds: Option<u64>,
+    /// Search over the laconic split of each axiom, as `onto_justify` does
+    /// with `laconic: true`.
+    pub laconic: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema, Default)]
+pub struct OntoDlReportInput {
+    /// Where to write the HTML file. An existing file there is replaced.
+    pub path: String,
+    /// What the page names as its source, such as the file name. Default
+    /// `loaded store`.
+    pub title: Option<String>,
+    /// Per unsatisfiable class: stop after this many justifications.
+    /// Default 8.
+    pub max_justifications: Option<usize>,
+    /// Per unsatisfiable class: stop after this many tableau runs. Default 400.
+    pub max_oracle_calls: Option<usize>,
+    /// Per unsatisfiable class: stop its search after this many seconds.
+    /// Default 60; 0 removes the bound.
+    pub max_seconds_per_class: Option<u64>,
+    /// The whole run, in seconds. Default 120; 0 removes the bound.
+    pub max_seconds: Option<u64>,
+    /// Search over the laconic split of each axiom.
+    pub laconic: Option<bool>,
+}
+
 #[derive(Deserialize, JsonSchema)]
 pub struct OntoExtendInput {
     /// Path to the data file

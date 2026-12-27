@@ -9313,9 +9313,9 @@ where
 // ── Agent Result Types ──────────────────────────────────────────────────
 
 /// A classification by IRI. See `DlReasoner::classification_by_name`.
+#[cfg(test)]
 pub(crate) struct NamedClassification {
     pub(crate) unsatisfiable: BTreeSet<String>,
-    pub(crate) undetermined: BTreeSet<String>,
     pub(crate) subsumptions: BTreeSet<(String, String)>,
     pub(crate) complete: bool,
 }
@@ -10568,11 +10568,13 @@ impl DlReasoner {
         (Verdict::Unsatisfiable, None)
     }
 
-    /// The named classes this run proves unsatisfiable, the ones it could
-    /// not decide, and every named subsumption it proves, all by IRI, from
-    /// one classification under `global`. `owl:Thing`, `owl:Nothing` and
-    /// every name that is not an IRI (the absorption atoms and the nominals)
-    /// are left out. `complete` is false when any test ran out.
+    /// The named classes this run proves unsatisfiable and every named
+    /// subsumption it proves, by IRI, from one classification under
+    /// `global`. `owl:Thing`, `owl:Nothing` and every name that is not an IRI
+    /// (the absorption atoms and the nominals) are left out. `complete` is
+    /// false when any test ran out. The laconic split's tests compare two
+    /// of these.
+    #[cfg(test)]
     pub(crate) fn classification_by_name(&self, global: Option<Instant>) -> NamedClassification {
         let result = self.classify_parallel_within(global);
         let named = |id: u32| {
@@ -10580,7 +10582,6 @@ impl DlReasoner {
             (id != self.thing_id && id != self.nothing_id && n.starts_with('<')).then(|| n.to_string())
         };
         let unsatisfiable: BTreeSet<String> = result.unsatisfiable.iter().filter_map(|&c| named(c)).collect();
-        let undetermined: BTreeSet<String> = result.undetermined.iter().filter_map(|&c| named(c)).collect();
         let mut subsumptions: BTreeSet<(String, String)> = BTreeSet::new();
         for (&sub, sups) in &result.hierarchy {
             for &sup in sups {
@@ -10602,7 +10603,6 @@ impl DlReasoner {
         NamedClassification {
             complete: result.undetermined.is_empty() && !result.subsumption_cut_short,
             unsatisfiable,
-            undetermined,
             subsumptions,
         }
     }

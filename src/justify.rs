@@ -131,6 +131,9 @@ pub struct JustifyOptions {
     /// `None` takes [`crate::justify_dl::DEFAULT_MAX_SECONDS`]; zero is no
     /// bound.
     pub max_seconds: Option<u64>,
+    /// `owl-dl` only: the prefixes the functional-syntax rendering shortens
+    /// IRIs with, such as a document's own. Empty: derived from the graph.
+    pub prefixes: Vec<(String, String)>,
 }
 
 impl Default for JustifyOptions {
@@ -142,6 +145,7 @@ impl Default for JustifyOptions {
             certificate_dir: None,
             laconic: false,
             max_seconds: None,
+            prefixes: Vec::new(),
         }
     }
 }
@@ -440,6 +444,7 @@ pub fn justify(
             max_oracle_calls: opts.max_oracle_calls,
             max_seconds: Some(opts.max_seconds.unwrap_or(crate::justify_dl::DEFAULT_MAX_SECONDS)),
             laconic: opts.laconic,
+            prefixes: opts.prefixes.clone(),
             ..Default::default()
         };
         return crate::justify_dl::justify(graph, target_text, inconsistency, &dl);

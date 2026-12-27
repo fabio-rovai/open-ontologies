@@ -98,7 +98,7 @@ and `tests/tool_annotations_test.rs` fails if a registered tool has none.
 ## Every tool
 
 
-127 tools.
+129 tools.
 
 | Tool | What it does |
 | --- | --- |
@@ -138,7 +138,9 @@ and `tests/tool_annotations_test.rs` fails if a registered tool has none.
 | `onto_defects` | Check the ONTOLOGY itself, before any data is judged against it. |
 | `onto_diff` | Compare two ontology files and show added/removed triples |
 | `onto_dl_check` | Check if one class is subsumed by another using DL tableaux reasoning. |
+| `onto_dl_diagnose` | WHICH UNSATISFIABLE CLASSES TO FIX FIRST, under the owl-dl tableau. |
 | `onto_dl_explain` | Explain why a class is unsatisfiable using DL tableaux reasoning. |
+| `onto_dl_report` | Write onto_dl_diagnose's answer as ONE self-contained HTML file a person can open. |
 | `onto_dlp_boundary` | Ask which of YOUR axioms the rule engine can actually SEE, before trusting a reasoning result. |
 | `onto_documents_add` | Check the facts read from chunks and store those that pass, each with its quote. |
 | `onto_documents_read` | Read documents into chunks to extract facts from, with the terms already in use. |

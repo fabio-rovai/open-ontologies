@@ -297,8 +297,8 @@ pub(crate) struct Prepared {
     pub(crate) laconic: bool,
     /// The candidates read as axioms, for the module.
     reading: AxiomReading,
-    /// Kept axioms by kind, for the report.
-    kept_axioms: usize,
+    /// How many axioms were kept, for the report.
+    pub(crate) kept_axioms: usize,
     /// The declarations, for rendering one axiom with its terms' kinds.
     declarations: Vec<Spelled>,
     pub(crate) prefixes: Vec<(String, String)>,
@@ -402,7 +402,7 @@ impl Prepared {
         all.into_iter().collect()
     }
 
-    fn graph_of(&self, subset: &BTreeSet<usize>, extra: &[Spelled]) -> Vec<Spelled> {
+    pub(crate) fn graph_of(&self, subset: &BTreeSet<usize>, extra: &[Spelled]) -> Vec<Spelled> {
         let mut seen: HashSet<&Spelled> = HashSet::new();
         let mut out: Vec<Spelled> = Vec::new();
         for t in self.kept.iter().chain(extra) {
@@ -1123,16 +1123,6 @@ pub(crate) fn search_with(
     })
 }
 
-/// The whole ontology's consistency, as the search reads it.
-pub(crate) fn consistency(prep: &Prepared, max_seconds: Option<u64>) -> anyhow::Result<Answer> {
-    let deadline = max_seconds
-        .filter(|s| *s > 0)
-        .map(|s| Instant::now() + std::time::Duration::from_secs(s));
-    let mut o = Oracle::new(prep, &DlTarget::Inconsistency, deadline);
-    let all: BTreeSet<usize> = (0..prep.candidates.len()).collect();
-    o.ask(&all)
-}
-
 // ───────────────────────────────────────────────────────────────────────────
 // Writing it out
 // ───────────────────────────────────────────────────────────────────────────
@@ -1467,6 +1457,106 @@ pub fn justify(
     let unmodelled = DlReasoner::from_graph(graph)?.constructs_not_modelled(graph);
     let out = search(&prep, &target, opts, None)?;
     Ok(report(&prep, &target, &out, opts, &unmodelled))
+}
+
+/// For a laconic piece cut from a larger axiom, `   (from <that axiom>)`.
+pub(crate) fn piece_of(a: &Value) -> String {
+    let from = &a["from_axiom"];
+    if from.is_null() || from["split"] == "whole" {
+        return String::new();
+    }
+    match from["ofn"].as_str() {
+        Some(o) => format!("   (from {o})"),
+        None => format!("   (from axiom {})", from["index"]),
+    }
+}
+
+/// The human rendering of an `onto_justify` answer, either route, for the
+/// CLI on a terminal.
+pub fn render_human(v: &Value) -> String {
+    let mut s = String::new();
+    let profile = v["profile_used"].as_str().unwrap_or("?");
+    let target = match &v["target"] {
+        Value::String(t) => t.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
+        Value::Null => "the inconsistency".to_string(),
+        other => other.to_string(),
+    };
+    let status = v["status"]
+        .as_str()
+        .map(str::to_string)
+        .or_else(|| {
+            v["reached"].as_bool().map(|r| {
+                if r {
+                    "reached".into()
+                } else {
+                    "not reached".into()
+                }
+            })
+        })
+        .unwrap_or_else(|| "?".into());
+    s.push_str(&format!("justify ({profile}): {target}\n{status}"));
+    if let Some(n) = v["justification_count"].as_u64() {
+        s.push_str(&format!(
+            ", {n} justification(s){}",
+            if v["complete"] == true {
+                ", list complete"
+            } else {
+                ", list NOT complete"
+            }
+        ));
+    }
+    s.push('\n');
+    if let Some(why) = v["undecided_by"].as_str() {
+        s.push_str(&format!("stopped by: {why}\n"));
+    }
+    for (n, j) in v["justifications"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let minimal = j["minimality"].as_str().unwrap_or("");
+        s.push_str(&format!(
+            "  {}.{}\n",
+            n + 1,
+            if minimal == MINIMALITY_UNDECIDED {
+                " (minimality undecided)"
+            } else {
+                ""
+            }
+        ));
+        match j["axioms"].as_array() {
+            Some(axioms) => {
+                for a in axioms {
+                    let line = a["ofn"]
+                        .as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| a["triples"].to_string());
+                    s.push_str(&format!("     {line}{}\n", piece_of(a)));
+                }
+            }
+            None => {
+                for t in j["triples"].as_array().into_iter().flatten() {
+                    let parts: Vec<&str> = t
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .collect();
+                    s.push_str(&format!("     {} .\n", parts.join(" ")));
+                }
+            }
+        }
+    }
+    if let Some(note) = v["note"].as_str() {
+        s.push_str(&format!("{note}\n"));
+    }
+    s
 }
 
 #[cfg(test)]

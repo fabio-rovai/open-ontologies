@@ -144,6 +144,9 @@ impl BatchRunner {
             "repair" => self.exec_repair(&cmd.args),
             "reason" => self.exec_reason(&cmd.args),
             "certificate-check" | "certificate_check" => self.exec_certificate_check(&cmd.args),
+            // The file is read alone, in a store of its own, as `defects` reads
+            // one; the local CLI runs the same function.
+            "diagnose" | "report" | "justify" => crate::dl_diagnose::run_command(&cmd.name, &cmd.args),
             "fol" => self.exec_fol(&cmd.args),
             "rules-import" | "rules_import" => self.exec_rules_import(&cmd.args),
             "fol-model" | "fol_model" => self.exec_fol_model(&cmd.args),
