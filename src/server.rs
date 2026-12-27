@@ -3869,7 +3869,10 @@ impl ServerHandler for OpenOntologiesServer {
         // Restore an evicted store before any tool runs, so tools that read or
         // write the graph never see the empty store left by the idle evictor.
         if let Err(e) = self.registry.ensure_loaded() {
-            return Err(rmcp::ErrorData::internal_error(format!("ensure_loaded: {e}"), None));
+            return Err(rmcp::ErrorData::internal_error(
+                format!("ensure_loaded: {e}"),
+                None,
+            ));
         }
         let call = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
         let mut response = self.tool_router.call(call).await?;
