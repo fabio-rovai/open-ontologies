@@ -1104,7 +1104,14 @@ pub(crate) fn search_with(
     Ok(Outcome {
         status: "entailed",
         undecided_by: None,
-        complete: search.truncated_by.is_none() && o.undecided == 0 && not_sufficient.is_empty(),
+        // A set that failed its minimality re-run means the tableau answered
+        // one question two ways, and Reiter's argument needs a monotone oracle.
+        complete: search.truncated_by.is_none()
+            && o.undecided == 0
+            && not_sufficient.is_empty()
+            && justifications
+                .iter()
+                .all(|j| j.minimality != MINIMALITY_FAILED),
         justifications,
         withheld,
         not_sufficient,
@@ -1439,8 +1446,9 @@ pub(crate) fn report(
          fired and every tableau run decided, and Reiter's construction is complete for a monotone \
          oracle. The tableau is monotone apart from its budgets, and none of them fired"
     } else {
-        "the list is NOT claimed complete: a bound fired, or at least one tableau run came back Unknown \
-         (undecided_calls), and an Unknown node of the hitting-set tree is neither expanded nor closed"
+        "the list is NOT claimed complete: a bound fired, at least one tableau run came back Unknown \
+         (undecided_calls), and an Unknown node of the hitting-set tree is neither expanded nor closed, \
+         or a set failed a re-run, which means the tableau answered one question two ways"
     });
     v
 }
@@ -2200,6 +2208,42 @@ mod tests {
                 .get("step_budget")
                 .is_some_and(|n| *n >= 1)
         );
+    }
+
+    #[test]
+    fn a_set_that_survives_removing_an_element_on_re_run_is_marked_failed() {
+        let p = n_candidates(3);
+        let m = vec![BTreeSet::from([0, 1])];
+        let less = BTreeSet::from([0]);
+        let seen: RefCell<HashMap<BTreeSet<usize>, usize>> = RefCell::new(HashMap::new());
+        // {0} alone is not entailed when the search asks and is entailed when
+        // the re-check asks: an oracle that answers one question two ways.
+        let oracle = |s: &BTreeSet<usize>| {
+            let mut seen = seen.borrow_mut();
+            let n = seen.entry(s.clone()).or_default();
+            *n += 1;
+            if *s == less {
+                if *n == 1 {
+                    Answer::NotEntailed
+                } else {
+                    Answer::Entailed
+                }
+            } else {
+                entails(&m, s)
+            }
+        };
+        let out = search_with(
+            &p,
+            &DlTarget::Inconsistency,
+            &fake_opts(),
+            None,
+            Some(&oracle),
+        )
+        .unwrap();
+        assert_eq!(out.justifications.len(), 1, "{:?}", out.justifications);
+        assert_eq!(out.justifications[0].set, m[0]);
+        assert_eq!(out.justifications[0].minimality, MINIMALITY_FAILED);
+        assert!(!out.complete);
     }
 
     #[test]
