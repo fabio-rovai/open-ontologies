@@ -1883,7 +1883,7 @@ impl OpenOntologiesServer {
         crate::documents::tools::add(&self.graph, &self.document_chunks, &chunks, base).to_string()
     }
 
-    #[tool(name = "onto_documents_report", description = "Report on the documents read into the store: a summary, the contradictions between documents with both sources and the merges each rests on, the predicates in use with the number of facts for each, the names and wordings treated as the same, the facts dropped and why, and the chunks handed out with no facts added yet.")]
+    #[tool(name = "onto_documents_report", description = "Report on the documents read into the store: a summary, the facts kept and how many a later change such as onto_apply took out of the store, the contradictions between documents with both sources and the merges each rests on, the predicates in use with the number of facts for each, the names and wordings treated as the same, the facts dropped and why, and the chunks handed out with no facts added yet.")]
     fn onto_documents_report(&self) -> String {
         if let Err(e) = self.registry.ensure_loaded() {
             return Self::err_json(format!("ensure_loaded: {e}"));
