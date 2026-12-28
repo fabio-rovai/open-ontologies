@@ -670,7 +670,7 @@ impl Planner {
         let delta = self.triple_delta(&plan.new_turtle)?;
         let (inserted, deleted) = delta.counts();
         if delta.reload {
-            self.graph.replace_content(&plan.new_turtle, oxigraph::io::RdfFormat::Turtle)?;
+            self.graph.replace_ontology(&plan.new_turtle)?;
         } else {
             self.write_delta(&delta)?;
         }
@@ -1053,7 +1053,7 @@ impl Planner {
         let delta = self.triple_delta(&plan.new_turtle)?;
         let (inserted, deleted) = delta.counts();
         if delta.reload {
-            self.graph.replace_content(&plan.new_turtle, oxigraph::io::RdfFormat::Turtle)?;
+            self.graph.replace_ontology(&plan.new_turtle)?;
         } else {
             self.write_delta(&delta)?;
         }

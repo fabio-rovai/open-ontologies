@@ -70,6 +70,11 @@ All notable changes to Open Ontologies are documented here.
   first, so if a restore fails, it will not be able to stop the call that
   fixes it. When a restore fails, the tool now returns an error that names
   those four tools, instead of a protocol error.
+- **`apply` keeps the record of document sources when it reloads.** With a blank
+  node in the store or in the proposal, such as an OWL restriction, `apply`
+  replaces the whole store, and that also removed the graph that records which
+  document and quote each fact came from. A `delta` never touched it. A reload
+  now leaves it in place as well.
 
 ## [3.0.0] - 2026-12-27
 
