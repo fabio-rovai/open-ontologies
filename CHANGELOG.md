@@ -32,6 +32,12 @@ All notable changes to Open Ontologies are documented here.
 - **`open-ontologies-lite` 0.6.0.** This is the first Python release of
   open-ontologies-lite since 0.5.0 in August. It includes all of the changes to
   the Python package that have been recorded in 2.0.1, 2.1.0, 2.2.0 and 3.0.0.
+- **`plan` and `vocab-check` read RDF/XML, and with `align` relative-IRI Turtle.**
+  `plan` (CLI and `batch`) and `vocab-check` (CLI and MCP) gave a file as it is
+  to the Turtle parser, so an RDF/XML `.owl` file that `load` takes failed with
+  a parse error. Turtle with relative IRIs failed there too, and in `align`
+  (CLI and MCP). They now read a file like `load` does. On the command line, a
+  file that cannot be read is now a JSON `error`, still with exit code 1.
 - **`drift`, and `diff` in a `batch`, read RDF/XML and relative-IRI Turtle.**
   CLI `drift` and the `batch` forms of `diff` and `drift` gave the raw file to
   the Turtle parser, so an RDF/XML `.owl` file failed with "Invalid IRI code

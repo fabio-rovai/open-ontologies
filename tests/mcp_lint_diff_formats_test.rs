@@ -14,8 +14,10 @@ use open_ontologies::graph::GraphStore;
 use open_ontologies::inputs::{OntoDiffInput, OntoLintInput};
 use open_ontologies::server::OpenOntologiesServer;
 use open_ontologies::state::StateDb;
+use rmcp::ServiceExt;
 use rmcp::handler::server::wrapper::Parameters;
 use std::sync::Arc;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const TURTLE: &str = r#"
     @prefix owl: <http://www.w3.org/2002/07/owl#> .
@@ -257,4 +259,130 @@ fn drift_reads_rdf_xml_and_relative_iris() {
             "{grown}"
         );
     }
+}
+
+/// Calls one MCP tool the way a client does, on a server that has `loaded` in
+/// its store: the methods of these tools are private.
+async fn tool(loaded: &str, name: &str, arguments: serde_json::Value) -> serde_json::Value {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = StateDb::open(&tmp.path().join("state.db")).unwrap();
+    let graph = Arc::new(GraphStore::new());
+    graph.load_turtle(loaded, None).unwrap();
+    let server = OpenOntologiesServer::new_with_graph(db, graph);
+
+    let (mut client, pipe) = tokio::io::duplex(256 * 1024);
+    for message in [
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "formats", "version": "0"}}}),
+        serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments}}),
+    ] {
+        client
+            .write_all(format!("{message}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+    let service = server.serve(pipe).await.unwrap();
+    let mut lines = BufReader::new(client).lines();
+    loop {
+        let line = lines.next_line().await.unwrap().unwrap();
+        let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+        if reply["id"] == 2 {
+            drop(service);
+            let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+            return serde_json::from_str(text).unwrap();
+        }
+    }
+}
+
+/// Runs `lines` as one `batch` and returns each command's result.
+fn batch_lines(tmp: &tempfile::TempDir, lines: &[(&str, &[&str])]) -> Vec<serde_json::Value> {
+    let commands: Vec<_> = lines
+        .iter()
+        .map(|(command, args)| serde_json::json!({"command": command, "args": args}))
+        .collect();
+    let file = write(tmp, "lines.json", &serde_json::json!(commands).to_string());
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_open-ontologies"))
+        .arg("--data-dir")
+        .arg(tmp.path().join("data"))
+        .args(["batch", &file])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["result"].clone())
+        .collect()
+}
+
+/// `plan` proposes a file, and `load` reads the same file in any format.
+#[test]
+fn plan_reads_what_load_reads() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ttl = write(&tmp, "a.ttl", TURTLE);
+    let owl = write(&tmp, "a.owl", RDF_XML);
+    let rel = write(&tmp, "v1.ttl", REL_V1);
+
+    let quick = ["--no-conservativity", "--no-logic-check"];
+    let out = cli(&tmp, &["plan", &owl, quick[0], quick[1]]);
+    assert!(out.get("error").is_none(), "{out}");
+    assert_eq!(out["added_classes"].as_array().unwrap().len(), 2, "{out}");
+    let out = cli(&tmp, &["plan", &rel, quick[0], quick[1]]);
+    assert!(out.get("error").is_none(), "{out}");
+    assert_eq!(out["added_classes"].as_array().unwrap().len(), 2, "{out}");
+
+    // Planning what is loaded changes nothing, whatever format each came in,
+    // and a relative IRI is the IRI `load` made of it.
+    for (loaded, planned) in [(&ttl, &owl), (&owl, &ttl), (&rel, &rel)] {
+        let out = batch_lines(
+            &tmp,
+            &[("load", &[loaded]), ("plan", &[planned, quick[0], quick[1]])],
+        );
+        let plan = &out[1];
+        assert!(plan.get("error").is_none(), "{plan}");
+        for kind in ["added_classes", "removed_classes"] {
+            assert_eq!(plan[kind], serde_json::json!([]), "{kind}: {plan}");
+        }
+    }
+}
+
+/// `align` told RDF/XML from Turtle already, but had no base for relative IRIs.
+#[tokio::test]
+async fn align_resolves_relative_iris_against_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let relative = "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n<#Animal> a owl:Class ; rdfs:label \"Animal\" .\n";
+    let rel = write(&tmp, "rel.ttl", relative);
+    let other = write(&tmp, "b.owl", RDF_XML);
+
+    let args = |source: &str, target: &str| {
+        serde_json::json!({"source": source, "target": target, "dry_run": true})
+    };
+    for out in [
+        cli(&tmp, &["align", &rel, &other, "--dry-run"]),
+        cli(&tmp, &["align", &other, &rel, "--dry-run"]),
+        tool(TURTLE, "onto_align", args(&rel, &other)).await,
+        tool(TURTLE, "onto_align", args(&other, &rel)).await,
+    ] {
+        assert!(out.get("error").is_none(), "{out}");
+        assert!(!out["candidates"].as_array().unwrap().is_empty(), "{out}");
+        assert!(out["candidates"].to_string().contains("rel.ttl#Animal"), "{out}");
+    }
+}
+
+/// `batch` read the data file this way already.
+#[tokio::test]
+async fn vocab_check_reads_rdf_xml_like_turtle() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = write(
+        &tmp,
+        "data.owl",
+        &RDF_XML.replace("http://www.w3.org/2002/07/owl#Class", "http://ex.org/Dogg"),
+    );
+    let out = cli(&tmp, &["vocab-check", &data]);
+    assert!(out.get("error").is_none(), "{out}");
+
+    let out = tool(TURTLE, "onto_vocab_check", serde_json::json!({"data": data})).await;
+    assert!(out.get("error").is_none(), "{out}");
+    assert_eq!(out["conforms"], false, "{out}");
 }
