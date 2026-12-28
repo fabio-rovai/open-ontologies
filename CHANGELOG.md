@@ -42,6 +42,12 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **`benchmark/tool_choice` compares two runs on the cases they share.** The
+  accuracy in `compare` counted every case each run had scored, so a failing
+  case that the second run skipped raised it although no pick had changed. It
+  now counts the cases both runs scored. The request to empty the store also
+  says that the ontology came from a file, because `onto_unload` empties the
+  store only then.
 - **`onto_documents_report` leaves out facts that `apply` removed (#603).**
   When `apply` took a fact out of the store (for example, one of two chief
   executives that two documents named), the documents report still counted it

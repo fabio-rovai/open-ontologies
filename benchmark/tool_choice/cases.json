@@ -49,11 +49,12 @@
     },
     {
       "id": "start-over",
-      "task": "Empty the store. I'm starting on a different ontology.",
+      "task": "I'm done with /data/fleet.ttl, which I loaded earlier. Empty the store so I can start on a different ontology.",
       "accept": [
         "onto_clear",
         "onto_unload"
-      ]
+      ],
+      "why": "onto_unload empties the store only when the ontology was loaded from a file, so the request says it was."
     },
     {
       "id": "count-classes",
