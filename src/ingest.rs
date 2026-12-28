@@ -37,6 +37,12 @@ fn yaml_key_to_string(k: &serde_yaml::Value) -> String {
     }
 }
 
+fn yaml_mapping_to_row(map: &serde_yaml::Mapping) -> HashMap<String, String> {
+    map.iter()
+        .map(|(k, v)| (yaml_key_to_string(k), yaml_value_to_string(v)))
+        .collect()
+}
+
 /// The JSON value for a YAML one. Never fails: a key that is not a string is
 /// written as text, a number JSON lacks becomes a string, a tag is dropped.
 fn yaml_to_json(v: &serde_yaml::Value) -> serde_json::Value {
@@ -180,43 +186,44 @@ impl DataIngester {
     /// Parse newline-delimited JSON (NDJSON / JSON Lines).
     pub fn parse_ndjson(content: &str) -> Result<Vec<HashMap<String, String>>> {
         let mut rows = Vec::new();
-        for line in content.lines() {
+        for (index, line) in content.lines().enumerate() {
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
             }
             let value: serde_json::Value =
                 serde_json::from_str(trimmed).context("Failed to parse NDJSON line")?;
-            if let serde_json::Value::Object(map) = value {
-                let row: HashMap<String, String> = map
-                    .iter()
-                    .map(|(k, v)| (k.clone(), json_value_to_string(v)))
-                    .collect();
-                rows.push(row);
-            }
+            let serde_json::Value::Object(map) = value else {
+                anyhow::bail!("NDJSON line {} is not an object", index + 1);
+            };
+            let row: HashMap<String, String> = map
+                .iter()
+                .map(|(k, v)| (k.clone(), json_value_to_string(v)))
+                .collect();
+            rows.push(row);
         }
         Ok(rows)
     }
 
-    /// Parse a YAML string containing an array of objects.
+    /// Parse a YAML string. Accepts a sequence of mappings or a single mapping.
+    /// An empty document has no rows.
     pub fn parse_yaml(content: &str) -> Result<Vec<HashMap<String, String>>> {
         let value: serde_yaml::Value =
             serde_yaml::from_str(content).context("Failed to parse YAML")?;
         match value {
             serde_yaml::Value::Sequence(seq) => {
                 let mut rows = Vec::new();
-                for item in &seq {
-                    if let serde_yaml::Value::Mapping(map) = item {
-                        let mut row = HashMap::new();
-                        for (k, v) in map {
-                            row.insert(yaml_key_to_string(k), yaml_value_to_string(v));
-                        }
-                        rows.push(row);
-                    }
+                for (index, item) in seq.iter().enumerate() {
+                    let serde_yaml::Value::Mapping(map) = item else {
+                        anyhow::bail!("YAML sequence item at index {index} is not a mapping");
+                    };
+                    rows.push(yaml_mapping_to_row(map));
                 }
                 Ok(rows)
             }
-            _ => Ok(Vec::new()),
+            serde_yaml::Value::Mapping(map) => Ok(vec![yaml_mapping_to_row(&map)]),
+            serde_yaml::Value::Null => Ok(Vec::new()),
+            _ => anyhow::bail!("YAML data must be a mapping or a sequence of mappings"),
         }
     }
 

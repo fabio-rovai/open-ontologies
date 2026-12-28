@@ -88,11 +88,43 @@ fn test_parse_ndjson() {
 }
 
 #[test]
+fn parse_ndjson_rejects_a_line_that_is_not_an_object() {
+    let error = DataIngester::parse_ndjson("{\"id\":\"kept\"}\n\n42\n").unwrap_err();
+    assert!(error.to_string().contains("line 3"), "{error}");
+}
+
+#[test]
 fn test_parse_yaml() {
     let yaml = "- id: b1\n  name: Tower Bridge\n- id: b2\n  name: Big Ben\n";
     let rows = DataIngester::parse_yaml(yaml).unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["name"], "Tower Bridge");
+}
+
+#[test]
+fn parse_yaml_accepts_a_single_mapping() {
+    let rows = DataIngester::parse_yaml("id: b1\nname: Tower Bridge\n").unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["name"], "Tower Bridge");
+}
+
+#[test]
+fn parse_yaml_gives_no_rows_for_an_empty_document() {
+    for yaml in ["", "# no records yet\n", "[]"] {
+        assert!(DataIngester::parse_yaml(yaml).unwrap().is_empty(), "{yaml:?}");
+    }
+}
+
+#[test]
+fn parse_yaml_rejects_a_scalar_root() {
+    let error = DataIngester::parse_yaml("42").unwrap_err();
+    assert!(error.to_string().contains("mapping or a sequence of mappings"), "{error}");
+}
+
+#[test]
+fn parse_yaml_rejects_items_that_are_not_mappings_instead_of_dropping_them() {
+    let error = DataIngester::parse_yaml("- id: kept\n- oops\n").unwrap_err();
+    assert!(error.to_string().contains("index 1"), "{error}");
 }
 
 #[test]

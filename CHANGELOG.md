@@ -85,6 +85,10 @@ All notable changes to Open Ontologies are documented here.
   replaces the whole store, and that also removed the graph that records which
   document and quote each fact came from. A `delta` never touched it. A reload
   now leaves it in place as well.
+- **YAML and NDJSON ingestion reject shapes they cannot map.** A YAML file with
+  a single record gave zero rows, and YAML items or NDJSON lines that were not
+  records were dropped without a word. A single record is now one row, as in
+  JSON, and anything else is an error that names the item's index or the line.
 
 ## [3.0.0] - 2026-12-27
 
