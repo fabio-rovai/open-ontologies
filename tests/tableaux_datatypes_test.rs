@@ -2367,6 +2367,37 @@ fn a_datatype_range_makes_an_undeclared_property_a_data_property() {
     );
 }
 
+/// HermiT: consistent. The domain and range of an annotation property have no
+/// logical meaning (OWL 2 Direct Semantics, Section 2), so a datatype range
+/// makes a data property only of a property not declared an annotation one
+/// (#610).
+#[test]
+fn a_datatype_range_leaves_an_annotation_property_an_annotation_property() {
+    let v = owl_dl(
+        r#"
+        :A a owl:Class ; owl:disjointWith :B .
+        :B a owl:Class .
+        :n a owl:AnnotationProperty ; rdfs:domain :A ; rdfs:range xsd:string .
+        :a a owl:NamedIndividual , :B ; :n "x" , 4 .
+        "#,
+    );
+    complete(&v);
+    assert_eq!(v["consistent"], true, "{v}");
+}
+
+/// HermiT: inconsistent. The same ontology with `n` a data property.
+#[test]
+fn the_same_domain_on_a_data_property_still_clashes() {
+    inconsistent(
+        r#"
+        :A a owl:Class ; owl:disjointWith :B .
+        :B a owl:Class .
+        :n a owl:DatatypeProperty ; rdfs:domain :A ; rdfs:range xsd:string .
+        :a a owl:NamedIndividual , :B ; :n "x" .
+        "#,
+    );
+}
+
 /// HermiT: inconsistent. `p` has a datatype range, so `1` and `2` are its
 /// values.
 #[test]

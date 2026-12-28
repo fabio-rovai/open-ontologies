@@ -6,6 +6,16 @@ All notable changes to Open Ontologies are documented here.
 
 ### Changed
 
+- **`onto_ossie_import` reads the `concepts` layout.** Newer Ossie documents
+  list their components under `concepts`, each with a `name`, where earlier ones
+  used `ontology` and `concept`. The importer refused them with "missing field
+  `ontology`". It now reads both, and refuses a document that has both lists
+  (#609).
+- **`reason --profile owl-dl` gives an annotation property's domain and range
+  no logical effect.** An `owl:AnnotationProperty` with a datatype range was
+  read as a data property, so its domain typed every individual that carried
+  it. MITRE D3FEND was reported inconsistent for that reason, and HermiT finds
+  it consistent (#610).
 - **`align` holds back rows that would make the merge incoherent.** Two rows
   can each look right and still, when written together, put an entity under
   two classes the ontologies declare disjoint. `align` now holds the weakest
