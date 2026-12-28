@@ -42,6 +42,13 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **`onto_documents_report` leaves out facts that `apply` removed (#603).**
+  When `apply` took a fact out of the store (for example, one of two chief
+  executives that two documents named), the documents report still counted it
+  as kept and listed it in the contradiction. The report now counts only the
+  facts that are still in the store, and counts the facts taken out since the
+  documents were read. We keep the record of where the fact came from, so if a
+  later change puts the fact back in, the report will show the sentence again.
 - **`plan` counts each affected triple once.** The blast radius added up the
   references to each removed term, so a triple between two removed terms counted
   twice and `triples_affected` could exceed the number of triples in the store.
