@@ -156,6 +156,7 @@ const OWL_ASYMMETRIC: &str = "<http://www.w3.org/2002/07/owl#AsymmetricProperty>
 const OWL_PROPERTY_DISJOINT_WITH: &str = "<http://www.w3.org/2002/07/owl#propertyDisjointWith>";
 const OWL_ALL_DISJOINT_PROPERTIES: &str = "<http://www.w3.org/2002/07/owl#AllDisjointProperties>";
 const OWL_PROPERTY_CHAIN: &str = "<http://www.w3.org/2002/07/owl#propertyChainAxiom>";
+const OWL_ANNOTATION_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#AnnotationProperty>";
 const OWL_DATATYPE_PROPERTY: &str = "<http://www.w3.org/2002/07/owl#DatatypeProperty>";
 const OWL_NEGATIVE_PROPERTY_ASSERTION: &str =
     "<http://www.w3.org/2002/07/owl#NegativePropertyAssertion>";
@@ -678,6 +679,19 @@ impl OwlParser {
         self.index.by_subject.get(node).is_some_and(|ps| ps.iter().any(|(p, o)| p == RDF_TYPE && o == RDFS_DATATYPE))
     }
 
+    /// Whether `node` is declared an annotation property and neither an object
+    /// nor a data property. Its domain and range are then
+    /// `AnnotationPropertyDomain` and `AnnotationPropertyRange`, which the
+    /// Direct Semantics gives no meaning. MITRE D3FEND's `attack-id`, with a
+    /// class for its domain and `xsd:string` for its range, was read as a data
+    /// property, and the ontology as inconsistent (#610).
+    fn is_annotation_only(&self, node: &str) -> bool {
+        self.index.by_subject.get(node).is_some_and(|ps| {
+            let is = |t: &str| ps.iter().any(|(p, o)| p == RDF_TYPE && o == t);
+            is(OWL_ANNOTATION_PROPERTY) && !is(OWL_DATATYPE_PROPERTY) && !is(OWL_OBJECT_PROPERTY)
+        })
+    }
+
     /// Whether `node` is a data range by its form (Mapping to RDF Graphs,
     /// Table 12), which is how the OWL API tells a data restriction.
     fn is_data_range(&self, node: &str) -> bool {
@@ -813,7 +827,8 @@ impl OwlParser {
                 }
                 // A datatype range is what the OWL API reads a data property
                 // from (`a_datatype_range_makes_an_undeclared_property_a_data_property`).
-                if p == RDFS_RANGE && o != OWL_THING && self.is_data_range(o) {
+                // Not from an annotation property's, which is an annotation.
+                if p == RDFS_RANGE && o != OWL_THING && self.is_data_range(o) && !self.is_annotation_only(s) {
                     by_range.push(s.clone());
                 }
             }
@@ -1532,6 +1547,9 @@ impl OwlParser {
             })
             .collect();
         for (prop_str, cls_str, is_domain) in domain_range_raw {
+            if self.is_annotation_only(&prop_str) {
+                continue;
+            }
             let role = self.role_of(&prop_str);
             // `DataPropertyRange(p D)`: the range goes on the value's node,
             // where `add_role_edge` puts every range.
@@ -1576,7 +1594,7 @@ impl OwlParser {
             OWL_OBJECT_PROPERTY,
             OWL_TRANSITIVE,
             "<http://www.w3.org/2002/07/owl#DatatypeProperty>",
-            "<http://www.w3.org/2002/07/owl#AnnotationProperty>",
+            OWL_ANNOTATION_PROPERTY,
             "<http://www.w3.org/2002/07/owl#FunctionalProperty>",
             "<http://www.w3.org/2002/07/owl#InverseFunctionalProperty>",
             "<http://www.w3.org/2002/07/owl#SymmetricProperty>",

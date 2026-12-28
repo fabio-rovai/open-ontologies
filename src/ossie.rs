@@ -66,6 +66,10 @@ pub struct OssieDocument {
     pub ai_context: Option<serde_json::Value>,
     #[serde(default)]
     pub requires: Vec<String>,
+    /// The component list. Ossie writers put it under `ontology:` or, since the
+    /// layout changed within 0.3.0.dev0, under `concepts:`. The version string
+    /// does not tell the two apart, so both are read (#609).
+    #[serde(alias = "concepts")]
     pub ontology: Vec<Component>,
     #[serde(default)]
     pub ontology_mappings: Option<serde_json::Value>,
@@ -73,6 +77,8 @@ pub struct OssieDocument {
 
 #[derive(Debug, Deserialize)]
 pub struct Component {
+    /// The concept's name: `concept:`, or `name:` in the `concepts:` layout.
+    #[serde(alias = "name")]
     pub concept: String,
     #[serde(rename = "type")]
     pub concept_type: String,
