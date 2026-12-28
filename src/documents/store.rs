@@ -23,6 +23,12 @@
 //! document used in its source node, links to one `oop:Merge` node for each
 //! merge it rests on, and is marked `oop:inverse` when it is stored turned
 //! round. A merge node no fact links to any more is removed with the last one.
+//!
+//! A change made outside this module, such as `apply`, can take a fact's triple
+//! out of the store and leave its source node (#603). Every reader here that
+//! says what the store holds reads only the source nodes whose triple the
+//! store still holds; [`removed_by_document`] counts the others. The node is
+//! kept, so a change that puts the triple back finds its sentence again.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
@@ -759,7 +765,12 @@ pub struct StoredFact {
     pub inverse: bool,
 }
 
-/// Every stored fact's source.
+/// The source node `?n`'s fact as `?s ?p ?o`, for inside the sources graph.
+fn fact_of_node() -> String {
+    format!("?n <{RDF}subject> ?s ; <{RDF}predicate> ?p ; <{RDF}object> ?o .")
+}
+
+/// Every stored fact's source, for the facts the store still holds.
 pub fn stored_facts(graph: &Arc<GraphStore>) -> anyhow::Result<Vec<StoredFact>> {
     let q = format!(
         "SELECT ?n ?s ?p ?o ?quote ?path ?page ?sv ?st ?pt ?ot ?inv WHERE {{ GRAPH <{SOURCES_GRAPH}> {{
@@ -767,7 +778,8 @@ pub fn stored_facts(graph: &Arc<GraphStore>) -> anyhow::Result<Vec<StoredFact>> 
                <{OOP}quote> ?quote ; <{PROV}wasDerivedFrom> ?d ; <{OOP}singleValued> ?sv ;
                <{OOP}subjectText> ?st ; <{OOP}predicateText> ?pt ; <{OOP}objectText> ?ot .
             ?d <{OOP}path> ?path .
-            OPTIONAL {{ ?n <{OOP}page> ?page }} OPTIONAL {{ ?n <{OOP}inverse> ?inv }} }} }}"
+            OPTIONAL {{ ?n <{OOP}page> ?page }} OPTIONAL {{ ?n <{OOP}inverse> ?inv }} }}
+          FILTER EXISTS {{ ?s ?p ?o }} }}"
     );
     let mut out = Vec::new();
     for r in rows(graph, &q)? {
@@ -1072,7 +1084,9 @@ pub fn rejected(graph: &Arc<GraphStore>) -> anyhow::Result<Vec<RejectedView>> {
 /// How many accepted facts the store holds.
 pub fn kept(graph: &Arc<GraphStore>) -> anyhow::Result<usize> {
     let q = format!(
-        "SELECT (COUNT(?n) AS ?c) WHERE {{ GRAPH <{SOURCES_GRAPH}> {{ ?n a <{OOP}FactSource> }} }}"
+        "SELECT (COUNT(?n) AS ?c) WHERE {{ GRAPH <{SOURCES_GRAPH}> {{ ?n a <{OOP}FactSource> . {} }}
+          FILTER EXISTS {{ ?s ?p ?o }} }}",
+        fact_of_node()
     );
     Ok(rows(graph, &q)?
         .first()
@@ -1084,8 +1098,23 @@ pub fn kept(graph: &Arc<GraphStore>) -> anyhow::Result<usize> {
 /// How many accepted facts the store holds from each document, by the
 /// document's IRI.
 pub fn kept_by_document(graph: &Arc<GraphStore>) -> anyhow::Result<BTreeMap<String, usize>> {
+    facts_by_document(graph, "FILTER EXISTS")
+}
+
+/// How many accepted facts from each document a later change took out of the
+/// store, by the document's IRI. A document none were taken from is absent.
+pub fn removed_by_document(graph: &Arc<GraphStore>) -> anyhow::Result<BTreeMap<String, usize>> {
+    facts_by_document(graph, "FILTER NOT EXISTS")
+}
+
+fn facts_by_document(
+    graph: &Arc<GraphStore>,
+    filter: &str,
+) -> anyhow::Result<BTreeMap<String, usize>> {
     let q = format!(
-        "SELECT ?d (COUNT(?n) AS ?c) WHERE {{ GRAPH <{SOURCES_GRAPH}> {{ ?n a <{OOP}FactSource> ; <{PROV}wasDerivedFrom> ?d }} }} GROUP BY ?d"
+        "SELECT ?d (COUNT(?n) AS ?c) WHERE {{ GRAPH <{SOURCES_GRAPH}> {{ ?n a <{OOP}FactSource> ; <{PROV}wasDerivedFrom> ?d . {} }}
+          {filter} {{ ?s ?p ?o }} }} GROUP BY ?d",
+        fact_of_node()
     );
     Ok(rows(graph, &q)?
         .iter()
@@ -1098,14 +1127,17 @@ pub fn kept_by_document(graph: &Arc<GraphStore>) -> anyhow::Result<BTreeMap<Stri
         .collect())
 }
 
-/// The sources of the facts about `iri`, as subject or object, for a check
-/// that names it.
+/// The sources of the facts about `iri`, as subject or object, that the store
+/// still holds, for a check that names it.
 pub fn sources_naming(graph: &Arc<GraphStore>, iri: &str) -> anyhow::Result<Vec<ConflictValue>> {
     let q = format!(
         "SELECT DISTINCT ?ot ?path ?page ?quote WHERE {{ GRAPH <{SOURCES_GRAPH}> {{
             ?n a <{OOP}FactSource> ; <{OOP}quote> ?quote ; <{OOP}objectText> ?ot ; <{PROV}wasDerivedFrom> ?d .
+            {}
             {{ ?n <{RDF}subject> <{iri}> }} UNION {{ ?n <{RDF}object> <{iri}> }}
-            ?d <{OOP}path> ?path . OPTIONAL {{ ?n <{OOP}page> ?page }} }} }} ORDER BY ?path ?page ?quote"
+            ?d <{OOP}path> ?path . OPTIONAL {{ ?n <{OOP}page> ?page }} }}
+          FILTER EXISTS {{ ?s ?p ?o }} }} ORDER BY ?path ?page ?quote",
+        fact_of_node()
     );
     Ok(rows(graph, &q)?
         .iter()

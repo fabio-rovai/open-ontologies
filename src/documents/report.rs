@@ -18,6 +18,9 @@ pub struct Tally {
     pub chunks: usize,
     pub already_read: usize,
     pub kept: usize,
+    /// Facts read from the documents that a later change took out of the
+    /// store, such as `apply`.
+    pub removed: usize,
     pub rejected: Vec<RejectedView>,
     pub failed_chunks: usize,
     pub skipped: usize,
@@ -222,6 +225,13 @@ pub fn summary(t: &Tally) -> String {
         1 => "Kept 1 fact, with the sentence it came from.".to_string(),
         n => format!("Kept {n} facts, each with the sentence it came from."),
     });
+    if t.removed > 0 {
+        out.push(format!(
+            "{} read from them {} no longer in the store.",
+            plural(t.removed, "fact", "facts"),
+            if t.removed == 1 { "is" } else { "are" }
+        ));
+    }
     out.push(dropped_sentence(&t.rejected));
     if t.failed_chunks > 0 {
         out.push(format!(

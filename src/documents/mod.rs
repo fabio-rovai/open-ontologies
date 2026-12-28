@@ -63,6 +63,7 @@ pub struct Scope {
 }
 
 /// What the store holds: every document read, the facts kept and dropped,
+/// how many facts read from them a later change took out of the store,
 /// the chunks the extractor failed on, the chunks handed out with no facts
 /// added yet, and the contradictions, with a summary first.
 pub fn store_report(graph: &Arc<GraphStore>) -> anyhow::Result<Value> {
@@ -81,6 +82,7 @@ pub fn report_on(graph: &Arc<GraphStore>, scope: &Scope) -> anyhow::Result<Value
         .filter(|r| wanted(&r.document))
         .collect();
     let kept_by = store::kept_by_document(graph)?;
+    let removed_by = store::removed_by_document(graph)?;
     let conflicts = store::conflicts(graph)?;
     let settled: Vec<_> = store::settled(graph)?
         .into_iter()
@@ -107,6 +109,10 @@ pub fn report_on(graph: &Arc<GraphStore>, scope: &Scope) -> anyhow::Result<Value
             .iter()
             .map(|d| kept_by.get(&d.iri).copied().unwrap_or(0))
             .sum(),
+        removed: docs
+            .iter()
+            .map(|d| removed_by.get(&d.iri).copied().unwrap_or(0))
+            .sum(),
         rejected: rejected.clone(),
         failed_chunks: failed.len(),
         skipped: scope.skipped.len(),
@@ -130,13 +136,14 @@ pub fn report_on(graph: &Arc<GraphStore>, scope: &Scope) -> anyhow::Result<Value
                     "chunks pending"
                 },
             );
-            json!({"path": d.path, "sha256": d.sha256, "format": d.format, "chunks": d.chunks, "facts": kept_by.get(&d.iri).copied().unwrap_or(0), "read_at": d.read_at, "status": status})
+            json!({"path": d.path, "sha256": d.sha256, "format": d.format, "chunks": d.chunks, "facts": kept_by.get(&d.iri).copied().unwrap_or(0), "removed": removed_by.get(&d.iri).copied().unwrap_or(0), "read_at": d.read_at, "status": status})
         })
         .collect();
     let mut out = json!({
         "summary": report::summary(&tally),
         "documents": documents,
         "kept": tally.kept,
+        "removed": tally.removed,
         "dropped": rejected.len(),
         "conflicts": conflicts,
         "settled": settled,
