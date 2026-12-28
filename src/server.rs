@@ -1534,7 +1534,7 @@ impl OpenOntologiesServer {
         let shapes = if input.inline.unwrap_or(false) {
             input.shapes.clone()
         } else {
-            match std::fs::read_to_string(&input.shapes) {
+            match GraphStore::read_as_turtle(&input.shapes) {
                 Ok(c) => c,
                 Err(e) => return Self::err_json(format!("Cannot read shapes file: {}", e)),
             }
@@ -1644,7 +1644,7 @@ impl OpenOntologiesServer {
         let shapes = if input.inline.unwrap_or(false) {
             input.shapes.clone()
         } else {
-            match std::fs::read_to_string(&input.shapes) {
+            match GraphStore::read_as_turtle(&input.shapes) {
                 Ok(c) => c,
                 Err(e) => return Self::err_json(format!("Cannot read shapes file: {}", e)),
             }
@@ -3042,7 +3042,7 @@ impl OpenOntologiesServer {
             let shapes = if input.inline_shapes.unwrap_or(false) {
                 shapes_input.clone()
             } else {
-                match std::fs::read_to_string(shapes_input) {
+                match GraphStore::read_as_turtle(shapes_input) {
                     Ok(c) => c,
                     Err(e) => return Self::err_json(format!("Cannot read shapes: {}", e)),
                 }

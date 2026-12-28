@@ -4165,7 +4165,17 @@ async fn async_main() -> anyhow::Result<()> {
                 return Ok(());
             }
             let (_db, graph) = setup(&cli.data_dir)?;
-            let shapes_content = std::fs::read_to_string(&shapes)?;
+            let shapes_content = match GraphStore::read_as_turtle(&shapes) {
+                Ok(c) => c,
+                Err(e) => {
+                    output_result_gated(
+                        &serde_json::json!({"error": e.to_string()}).to_string(),
+                        cli.pretty,
+                        Gate::Shacl,
+                    );
+                    return Ok(());
+                }
+            };
             if verified {
                 // Refused rather than ignored: the verified evaluator reads one
                 // N-Triples dump of the store and has no temporal scope, so a
@@ -4552,7 +4562,7 @@ async fn async_main() -> anyhow::Result<()> {
 
             // 2. SHACL (optional)
             let shacl_result = if let Some(ref shapes_path) = shapes {
-                let shapes_content = std::fs::read_to_string(shapes_path)?;
+                let shapes_content = GraphStore::read_as_turtle(shapes_path)?;
                 Some(
                     ShaclValidator::validate(&graph, &shapes_content)
                         .unwrap_or_else(open_ontologies::output::error_json),
