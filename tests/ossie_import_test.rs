@@ -142,3 +142,46 @@ fn requires_parser_does_not_treat_nan_as_xsd_decimal() {
     assert!(!result.turtle.contains("owl:withRestrictions"));
     assert!(result.issues.iter().any(|issue| issue.kind == "REQUIRES_NOT_EXPRESSIBLE"));
 }
+
+/// The same document in the two layouts Ossie writers use. Both carry
+/// `version: 0.3.0.dev0`, so only the keys differ (#609).
+fn layout(list_key: &str, name_key: &str) -> String {
+    format!(
+        "version: 0.3.0.dev0
+name: sales
+{list_key}:
+- {name_key}: Orders
+  type: EntityType
+  identify_by: [order_id]
+  relationships:
+  - name: order_id
+    roles: [{{concept: Integer}}]
+    multiplicity: OneToOne
+  - name: customers
+    roles: [{{concept: Customers}}]
+    multiplicity: ManyToOne
+- {name_key}: Customers
+  type: EntityType
+"
+    )
+}
+
+#[test]
+fn the_concepts_layout_compiles_to_the_same_graph_as_the_ontology_layout() {
+    let compile = |source: String| {
+        let document = parse_document(&source).expect("layout parses");
+        to_owl_shacl(&document, Some(BASE), true).expect("layout converts")
+    };
+    let old = compile(layout("ontology", "concept"));
+    let new = compile(layout("concepts", "name"));
+    assert_eq!(new.concepts, 2);
+    assert_eq!(new.relationships, 2);
+    assert_eq!(new.turtle, old.turtle);
+}
+
+#[test]
+fn a_document_with_both_component_lists_is_refused() {
+    let both = format!("{}concepts: []\n", layout("ontology", "concept"));
+    let err = parse_document(&both).expect_err("two component lists are ambiguous");
+    assert!(err.contains("duplicate field"), "{err}");
+}
