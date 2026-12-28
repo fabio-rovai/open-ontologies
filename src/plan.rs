@@ -461,15 +461,16 @@ impl Planner {
         // Blast radius: count triples referencing removed IRIs. Individuals are
         // counted too — an apply deletes them just as surely as it deletes a
         // class, and the plan that stayed silent about them was the whole
-        // complaint.
-        let mut triples_affected: u64 = 0;
+        // complaint. A triple between two removed terms is still one triple.
+        let mut affected: HashSet<Triple> = HashSet::new();
         for iri in removed_classes
             .iter()
             .chain(removed_properties.iter())
             .chain(removed_individuals.iter())
         {
-            triples_affected += self.count_references(iri);
+            self.collect_references(iri, &mut affected);
         }
+        let triples_affected = affected.len() as u64;
 
         let delta = self.triple_delta(new_turtle)?;
         let (insertions, deletions) = delta.counts();
@@ -1236,25 +1237,21 @@ impl Planner {
         set
     }
 
-    fn count_references(&self, iri: &str) -> u64 {
+    /// Add every triple that uses `iri` as subject, predicate or object.
+    fn collect_references(&self, iri: &str, found: &mut HashSet<Triple>) {
         let query = format!(
-            "SELECT (COUNT(*) AS ?count) WHERE {{ \
-             {{ <{iri}> ?p ?o }} UNION {{ ?s <{iri}> ?o }} UNION {{ ?s ?p <{iri}> }} \
+            "SELECT ?s ?p ?o WHERE {{ \
+             {{ BIND(<{iri}> AS ?s) ?s ?p ?o }} UNION \
+             {{ BIND(<{iri}> AS ?p) ?s ?p ?o }} UNION \
+             {{ BIND(<{iri}> AS ?o) ?s ?p ?o }} \
              }}"
         );
-        if let Ok(json) = self.graph.sparql_select_union(&query)
-            && let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&json)
-                && let Some(results) = parsed["results"].as_array()
-                    && let Some(first) = results.first()
-                        && let Some(count_str) = first["count"].as_str() {
-                            let cleaned = count_str
-                                .trim_matches('"')
-                                .split("^^")
-                                .next()
-                                .unwrap_or("0")
-                                .trim_matches('"');
-                            return cleaned.parse().unwrap_or(0);
-                        }
-        0
+        // As before, an IRI that SPARQL cannot name counts no references.
+        let _ = self.graph.sparql_select_union_each(&query, |row| {
+            if let (Some(s), Some(p), Some(o)) = (row.get("s"), row.get("p"), row.get("o")) {
+                found.insert((s.to_string(), p.to_string(), o.to_string()));
+            }
+            Ok(())
+        });
     }
 }

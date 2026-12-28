@@ -125,6 +125,32 @@ fn test_plan_blast_radius_counts_triples() {
 }
 
 #[test]
+fn test_plan_blast_radius_counts_a_triple_once() {
+    let (db, graph) = setup();
+
+    // Six triples, and the proposal drops every term in them.
+    graph.load_turtle(r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix ex: <http://example.org/> .
+        ex:Animal a owl:Class .
+        ex:Dog a owl:Class ; rdfs:subClassOf ex:Animal .
+        ex:Poodle a owl:Class ; rdfs:subClassOf ex:Dog .
+        ex:Cat a owl:Class .
+    "#, None).unwrap();
+
+    let planner = Planner::new(db, graph);
+    let plan = planner.plan(r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix ex: <http://example.org/> .
+        ex:Plant a owl:Class .
+    "#).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&plan).unwrap();
+
+    assert_eq!(parsed["blast_radius"]["triples_affected"], 6, "{plan}");
+}
+
+#[test]
 fn test_apply_safe_mode() {
     let (db, graph) = setup();
 
