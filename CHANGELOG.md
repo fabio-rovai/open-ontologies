@@ -52,6 +52,10 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **A failing CLI command keeps its exit code on a persistent store.** The
+  process ran RocksDB's static destructors while the store was still open, and
+  its timer thread sometimes crashed on them. The shell then saw 139 instead of
+  1. On a busy machine this was 87 of 1,899 runs, and is now 0 of 1,939 (#616).
 - **`onto_documents_report` leaves out facts that `apply` removed (#603).**
   When `apply` took a fact out of the store (for example, one of two chief
   executives that two documents named), the documents report still counted it

@@ -2029,7 +2029,7 @@ fn documents_fail(message: &str, text: bool, pretty: bool) -> ! {
             pretty,
         );
     }
-    std::process::exit(1)
+    quit(1)
 }
 
 /// Where `read` and `conflicts` keep the store.
@@ -2133,7 +2133,7 @@ fn read_versions(old_path: &str, new_path: &str, pretty: bool) -> (String, Strin
                 &serde_json::json!({"error": format!("Cannot read {path}: {e}")}),
                 pretty,
             );
-            std::process::exit(1);
+            quit(1);
         }
     };
     (read(old_path), read(new_path))
@@ -2168,7 +2168,7 @@ fn output_result_checked(result: &str, pretty: bool) {
         .is_some();
     output_result(result, pretty);
     if failed {
-        std::process::exit(1);
+        quit(1);
     }
 }
 
@@ -2189,7 +2189,7 @@ fn output_result_with_exit(result: &str, pretty: bool) {
     };
     output_result(result, pretty);
     if code != 0 {
-        std::process::exit(code);
+        quit(code);
     }
 }
 
@@ -2246,7 +2246,7 @@ fn output_result_gated(result: &str, pretty: bool, gate: Gate) {
     let code = gate_exit_code(gate, result);
     output_result(result, pretty);
     if code != 0 {
-        std::process::exit(code);
+        quit(code);
     }
 }
 
@@ -2449,6 +2449,37 @@ async fn shutdown_signal() -> &'static str {
     }
 }
 
+/// Flush what was printed, then end the process with `code`.
+///
+/// Every exit in this file goes through here or through [`leave`], never
+/// through `std::process::exit`.
+fn quit(code: i32) -> ! {
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    leave(code)
+}
+
+/// End the process at once, without flushing. A second signal uses this
+/// directly, because a flush can wait on a lock that a stuck writer holds.
+///
+/// `std::process::exit` runs the C++ static destructors. With a persistent
+/// store open, RocksDB's timer thread can still be using what they free, and
+/// the process then dies with SIGSEGV instead of `code` (#616). `_exit` runs
+/// none of them. It loses no writes that `exit` kept: neither one drops the
+/// store. On Windows `std::process::exit` calls `ExitProcess`, which does not
+/// run them either.
+fn leave(code: i32) -> ! {
+    #[cfg(unix)]
+    // SAFETY: `_exit` takes an integer, touches no memory of ours and does not
+    // return.
+    unsafe {
+        libc::_exit(code)
+    }
+    #[cfg(not(unix))]
+    std::process::exit(code)
+}
+
 /// Exit code conventionally reported for a process ended by `sig`.
 fn signal_exit_code(sig: &str) -> i32 {
     // 128 + signal number: SIGINT = 2, SIGTERM = 15.
@@ -2504,7 +2535,7 @@ async fn async_main() -> anyhow::Result<()> {
     if let Some(batch) = cli.command.to_batch_command() {
         let payload = serde_json::to_string(&vec![batch])?;
         if let Some(code) = proxy_if_daemon(&proxy_ctx, &payload, None).await? {
-            std::process::exit(code);
+            quit(code);
         }
     } else if let Some(info) = live_daemon(&proxy_ctx)
         && let Some(why) = daemon_refuses(&cli.command, &info)
@@ -2833,7 +2864,7 @@ async fn async_main() -> anyhow::Result<()> {
                     // second one is decisive.
                     let sig = shutdown_signal().await;
                     eprintln!("Second {sig} while shutting down — forcing exit");
-                    std::process::exit(signal_exit_code(sig));
+                    leave(signal_exit_code(sig));
                 }
             });
             // rmcp >=1.4 marks StreamableHttpServerConfig #[non_exhaustive], so it
@@ -3254,7 +3285,7 @@ async fn async_main() -> anyhow::Result<()> {
                     Ok(n) => eprintln!("Loaded {path}: {n} triples"),
                     Err(e) => {
                         eprintln!("Failed to load {path}: {e}");
-                        std::process::exit(1);
+                        quit(1);
                     }
                 }
             }
@@ -3281,7 +3312,7 @@ async fn async_main() -> anyhow::Result<()> {
                     let sig = shutdown_signal().await;
                     eprintln!("Second {sig} while shutting down — forcing exit");
                     let _ = std::fs::remove_file(&socket_path);
-                    std::process::exit(signal_exit_code(sig));
+                    leave(signal_exit_code(sig));
                 }
             });
             open_ontologies::socket::serve_with_shutdown(&socket_path, graph, ct).await?;
@@ -3291,7 +3322,7 @@ async fn async_main() -> anyhow::Result<()> {
             eprintln!(
                 "serve-unix is not available on Windows. Use `serve` or `serve-http` instead."
             );
-            std::process::exit(1);
+            quit(1);
         }
 
         // ─── Batch ──────────────────────────────────────────────────
@@ -3305,13 +3336,13 @@ async fn async_main() -> anyhow::Result<()> {
             };
             // Route to daemon if running.
             if let Some(code) = proxy_if_daemon(&proxy_ctx, &batch_input, Some(bail)).await? {
-                std::process::exit(code);
+                quit(code);
             }
             let (db, graph) = setup(&cli.data_dir)?;
             let runner = open_ontologies::batch::BatchRunner::new(db, graph, cli.pretty)
                 .human(!json_mode());
             let exit_code = runner.run(&batch_input, bail).await;
-            std::process::exit(exit_code);
+            quit(exit_code);
         }
 
         // ─── Daemon ─────────────────────────────────────────────────
@@ -3325,7 +3356,7 @@ async fn async_main() -> anyhow::Result<()> {
                                 "error": format!("daemon already running (pid {})", info.pid),
                                 "url": info.url,
                             }), cli.pretty);
-                            std::process::exit(1);
+                            quit(1);
                         }
                     match open_ontologies::daemon::start_daemon(&cli.data_dir, &host, port, token) {
                         Ok(info) => output_json(&serde_json::json!({
@@ -3335,7 +3366,7 @@ async fn async_main() -> anyhow::Result<()> {
                         }), cli.pretty),
                         Err(e) => {
                             output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                            std::process::exit(1);
+                            quit(1);
                         }
                     }
                 }
@@ -3344,7 +3375,7 @@ async fn async_main() -> anyhow::Result<()> {
                         Ok(()) => output_json(&serde_json::json!({"ok": true, "message": "daemon stopped"}), cli.pretty),
                         Err(e) => {
                             output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                            std::process::exit(1);
+                            quit(1);
                         }
                     }
                 }
@@ -3384,7 +3415,7 @@ async fn async_main() -> anyhow::Result<()> {
                 ),
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
         }
@@ -3411,7 +3442,7 @@ async fn async_main() -> anyhow::Result<()> {
                 }
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
         }
@@ -3424,7 +3455,7 @@ async fn async_main() -> anyhow::Result<()> {
                 ),
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
         }
@@ -3437,7 +3468,7 @@ async fn async_main() -> anyhow::Result<()> {
                 ),
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
         }
@@ -3490,7 +3521,7 @@ async fn async_main() -> anyhow::Result<()> {
                         // so `open-ontologies lint f | jq` crashed on the case it
                         // most needs to handle (flaw hunt D4).
                         output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                        std::process::exit(1);
+                        quit(1);
                     }
                 }
             };
@@ -3502,12 +3533,12 @@ async fn async_main() -> anyhow::Result<()> {
                 Ok(c) => c,
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             };
             if let Err(e) = graph.load_turtle(&content, None) {
                 output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                std::process::exit(1);
+                quit(1);
             }
             let result = Defects::check_with_limit(&graph, limit)
                 .unwrap_or_else(open_ontologies::output::error_json);
@@ -3528,7 +3559,7 @@ async fn async_main() -> anyhow::Result<()> {
                     Ok(c) => c,
                     Err(e) => {
                         output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                        std::process::exit(1);
+                        quit(1);
                     }
                 }
             };
@@ -3536,20 +3567,20 @@ async fn async_main() -> anyhow::Result<()> {
                 .and_then(|content| graph.load_turtle(&content, None));
             if let Err(e) = loaded {
                 output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                std::process::exit(1);
+                quit(1);
             }
             let mut report = match Exceptions::compile(&graph) {
                 Ok(r) => r,
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             };
             match &out {
                 Some(path) => {
                     if let Err(e) = graph.save_file(path, "turtle") {
                         output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                        std::process::exit(1);
+                        quit(1);
                     }
                     report["written"] = serde_json::json!(path);
                 }
@@ -3573,7 +3604,7 @@ async fn async_main() -> anyhow::Result<()> {
             let pretty = cli.pretty;
             fn exit_with(e: String, pretty: bool) -> ! {
                 output_json(&serde_json::json!({"error": e}), pretty);
-                std::process::exit(1)
+                quit(1)
             }
             let raw = if input == "-" {
                 let mut buf = String::new();
@@ -3604,7 +3635,7 @@ async fn async_main() -> anyhow::Result<()> {
             // outcome that must fail the process; it says so under `exit_code`.
             let code = value.get("exit_code").and_then(|c| c.as_i64()).unwrap_or(0) as i32;
             if code != 0 {
-                std::process::exit(code);
+                quit(code);
             }
         }
         Commands::Lint { input } => {
@@ -3630,7 +3661,7 @@ async fn async_main() -> anyhow::Result<()> {
                 Ok(c) => c,
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             };
             let result = OntologyService::lint_with_feedback(&content, Some(&db))
@@ -3659,7 +3690,7 @@ async fn async_main() -> anyhow::Result<()> {
                 }
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
         }
@@ -3680,12 +3711,12 @@ async fn async_main() -> anyhow::Result<()> {
                     }
                     Err(e) => {
                         output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                        std::process::exit(1);
+                        quit(1);
                     }
                 },
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
         }
@@ -3715,7 +3746,7 @@ async fn async_main() -> anyhow::Result<()> {
                         Ok(v) => output_json(&v, cli.pretty),
                         Err(e) => {
                             output_json(&serde_json::json!({"error": e}), cli.pretty);
-                            std::process::exit(1);
+                            quit(1);
                         }
                     }
                 }
@@ -3734,14 +3765,14 @@ async fn async_main() -> anyhow::Result<()> {
                 "install" => {
                     let id = id.as_deref().unwrap_or_else(|| {
                         eprintln!("Error: --id is required for install");
-                        std::process::exit(1);
+                        quit(1);
                     });
                     // Curated first; community packs can never shadow a curated ID.
                     let pack = match marketplace::cli_resolve(id).await {
                         Ok(p) => p,
                         Err(e) => {
                             eprintln!("{}", e);
-                            std::process::exit(1);
+                            quit(1);
                         }
                     };
                     let (_db, graph) = setup(&cli.data_dir)?;
@@ -3782,7 +3813,7 @@ async fn async_main() -> anyhow::Result<()> {
                                     }),
                                     cli.pretty,
                                 );
-                                std::process::exit(1);
+                                quit(1);
                             }
                             output_json(
                                 &serde_json::json!({
@@ -3798,13 +3829,13 @@ async fn async_main() -> anyhow::Result<()> {
                         }
                         Err(e) => {
                             output_json(&serde_json::json!({"error": e}), cli.pretty);
-                            std::process::exit(1);
+                            quit(1);
                         }
                     }
                 }
                 _ => {
                     eprintln!("Unknown action: '{}'. Use 'list', 'search' or 'install'.", action);
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
         }
@@ -3828,7 +3859,7 @@ async fn async_main() -> anyhow::Result<()> {
                         &serde_json::json!({"error": format!("Parse error: {}", e)}),
                         cli.pretty,
                     );
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
         }
@@ -3844,7 +3875,7 @@ async fn async_main() -> anyhow::Result<()> {
                 }
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
             let _ = graph_name; // reserved for future named graph support
@@ -4128,7 +4159,7 @@ async fn async_main() -> anyhow::Result<()> {
                     ),
                     Err(e) => {
                         output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                        std::process::exit(1);
+                        quit(1);
                     }
                 }
             }
@@ -4215,7 +4246,7 @@ async fn async_main() -> anyhow::Result<()> {
                 Ok(rdf) => {
                     print!("{rdf}");
                     if code != 0 {
-                        std::process::exit(code);
+                        quit(code);
                     }
                 }
                 Err(e) => output_result_gated(
@@ -4240,7 +4271,7 @@ async fn async_main() -> anyhow::Result<()> {
             let result = open_ontologies::dl_diagnose::run_command(&name, &args);
             output_json(&result, cli.pretty);
             if result.get("error").is_some() {
-                std::process::exit(1);
+                quit(1);
             }
         }
         Commands::CertificateCheck { dir, valid_at, as_of, all_versions } => {
@@ -4253,7 +4284,7 @@ async fn async_main() -> anyhow::Result<()> {
                 Ok(r) => r,
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             };
             match open_ontologies::reason::certificate_binds_to_store(
@@ -4267,12 +4298,12 @@ async fn async_main() -> anyhow::Result<()> {
                     v["ok"] = serde_json::json!(agrees);
                     output_json(&v, cli.pretty);
                     if !agrees {
-                        std::process::exit(1);
+                        quit(1);
                     }
                 }
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
         }
@@ -4401,7 +4432,7 @@ async fn async_main() -> anyhow::Result<()> {
                 .and_then(|v| v.get("stop_the_line").and_then(|n| n.as_u64()))
                 .unwrap_or(0);
             if stop > 0 {
-                std::process::exit(1);
+                quit(1);
             }
         }
         Commands::FolProve {
@@ -4427,13 +4458,13 @@ async fn async_main() -> anyhow::Result<()> {
                     .and_then(|v| v.get("stop_the_line").and_then(|n| n.as_u64()))
                     .unwrap_or(0);
                 if stop > 0 {
-                    std::process::exit(1);
+                    quit(1);
                 }
                 return Ok(());
             }
             let Some(out) = out else {
                 eprintln!("fol-prove needs --out DIR, or --problem FILE with --proof FILE");
-                std::process::exit(2);
+                quit(2);
             };
             let (_db, graph) = setup(&cli.data_dir)?;
             let result = match Prover::parse(&prover) {
@@ -4458,7 +4489,7 @@ async fn async_main() -> anyhow::Result<()> {
                 .and_then(|v| v.get("stop_the_line").and_then(|n| n.as_u64()))
                 .unwrap_or(0);
             if stop > 0 {
-                std::process::exit(1);
+                quit(1);
             }
         }
         Commands::Fol { out, format, smt_domain, clif_dialect, clif_comments, goals, goals_skip_columns } => {
@@ -4731,7 +4762,7 @@ async fn async_main() -> anyhow::Result<()> {
                         &serde_json::json!({"error": format!("Crosswalks not loaded: {}", e)}),
                         cli.pretty,
                     );
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
         }
@@ -4751,7 +4782,7 @@ async fn async_main() -> anyhow::Result<()> {
                         &serde_json::json!({"error": format!("Crosswalks not loaded: {}", e)}),
                         cli.pretty,
                     );
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
         }
@@ -4764,7 +4795,7 @@ async fn async_main() -> anyhow::Result<()> {
                         &serde_json::json!({"error": format!("Crosswalks not loaded: {}", e)}),
                         cli.pretty,
                     );
-                    std::process::exit(1);
+                    quit(1);
                 }
             }
         }
@@ -4780,7 +4811,7 @@ async fn async_main() -> anyhow::Result<()> {
                 Ok(d) => d,
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             };
 
@@ -4799,7 +4830,7 @@ async fn async_main() -> anyhow::Result<()> {
                             &serde_json::json!({"error": "import-schema for postgres requires the 'postgres' feature (compile with --features postgres)"}),
                             cli.pretty,
                         );
-                        std::process::exit(1);
+                        quit(1);
                     }
                 }
                 open_ontologies::sqlsource::SqlDriver::DuckDb => {
@@ -4817,7 +4848,7 @@ async fn async_main() -> anyhow::Result<()> {
                             &serde_json::json!({"error": "import-schema for duckdb requires the 'duckdb' feature (compile with --features duckdb)"}),
                             cli.pretty,
                         );
-                        std::process::exit(1);
+                        quit(1);
                     }
                 }
             };
@@ -4867,7 +4898,7 @@ async fn async_main() -> anyhow::Result<()> {
                 Ok(d) => d,
                 Err(e) => {
                     output_json(&serde_json::json!({"error": e.to_string()}), cli.pretty);
-                    std::process::exit(1);
+                    quit(1);
                 }
             };
 
