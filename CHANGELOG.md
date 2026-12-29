@@ -4,6 +4,13 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **`reason --profile owl-dl-sabrina` uses SABRINA instead of the built-in
+  tableau.** SABRINA is a separate OWL 2 DL reasoner written in Lean 4 by
+  @TheHugoHypothesis. Put `sabrina-query` on the `PATH`, or set `OO_SABRINA` to
+  its path. An answer that SABRINA has not proved is reported as undecided.
+
 ### Fixed
 
 - **owl-dl, the EL classifier and the first-order export now list SWRL rules

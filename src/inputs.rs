@@ -340,7 +340,9 @@ pub struct OntoReasonInput {
     /// recorded in product form: one record per link reached from a start and
     /// one per shared key value, not one per path or per choice of shared values.
     pub track_derivations: Option<bool>,
-    /// Reasoning profile: rdfs (default), owl-rl
+    /// Reasoning profile: rdfs (default), owl-rl, owl-rl-ext, owl-dl, or
+    /// owl-dl-sabrina to have the external SABRINA reasoner answer instead of
+    /// the built-in tableau
     pub profile: Option<String>,
     /// If true (default), add inferred triples to the store. If false, dry-run only.
     pub materialize: Option<bool>,

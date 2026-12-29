@@ -98,6 +98,37 @@ settle its kind, nothing is inferred and the answer is withheld as before.
 | `owl-rl` | + transitive/symmetric/inverse, property chains, sameAs, functional properties, keys, equivalentClass. 24 of the 37 |
 | `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf, a qualified maximum cardinality of one. All 37 |
 | `owl-dl` | SROIQ(D) tableaux: satisfiability, classification, ABox reasoning, nominals, self restrictions, reflexive, irreflexive and asymmetric properties, disjoint properties, negative assertions, property chains, data properties and datatypes, keys. The graph is checked against OWL 2 DL first. |
+| `owl-dl-sabrina` | The same task as `owl-dl`, answered by [SABRINA](https://github.com/TheHugoHypothesis/sabrina-reasoner): consistency, unsatisfiable classes and the class hierarchy. |
+
+### SABRINA as an alternative reasoner
+
+The `owl-dl-sabrina` profile uses SABRINA instead of the built-in tableau.
+SABRINA is a separate OWL 2 DL reasoner written in Lean 4 by
+[@TheHugoHypothesis](https://github.com/TheHugoHypothesis).
+
+Download `sabrina-query` from the
+[SABRINA releases page](https://github.com/TheHugoHypothesis/sabrina-reasoner/releases)
+and put it on the `PATH`, or set `OO_SABRINA` to its path. Open Ontologies never
+downloads it.
+
+```sh
+open-ontologies load ontology.ttl
+open-ontologies reason --profile owl-dl-sabrina
+```
+
+SABRINA marks an answer as `lean_verified` when it has proved it. Open Ontologies
+does not repeat that check, and reports an answer without the mark as undecided.
+The run stops at the `classify_timeout_ms` ceiling, and is then undecided too.
+
+Both reasoners were run on the 315 ontology files under 60 KB in this
+repository, with SABRINA 1.5.1. A file counts as decided when the answer is
+complete or a contradiction was proved. Both of them decided 137 and agreed on
+all of those. SABRINA decided 33 that the tableau left open, and the tableau
+decided 54 that SABRINA left open. Neither decided the other 91.
+
+All of those 54 are SHACL files. SABRINA does not call an answer proved
+when it could not map every triple, and `unmapped_triples` in the report says how
+many were left. `ill_formed_literals` lists values outside their datatype.
 
 ## Durable derivation tracking
 

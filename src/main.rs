@@ -659,6 +659,9 @@ enum Commands {
     VocabCheck { data: String },
     /// Run inference (rdfs, owl-rl, owl-rl-ext, owl-dl)
     Reason {
+        /// `rdfs`, `owl-rl`, `owl-rl-ext`, `owl-dl`, or `owl-dl-sabrina`, which
+        /// has the SABRINA reasoner answer instead of the built-in tableau. It
+        /// runs `sabrina-query` from the PATH, or the program in `OO_SABRINA`.
         #[arg(long, default_value = "rdfs")]
         profile: String,
         /// Persist evidence and derivations for explicit dependency retraction.
