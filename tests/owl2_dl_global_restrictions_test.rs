@@ -317,6 +317,91 @@ const REGULAR_CHAINS: &str = r#"
 :r owl:propertyChainAxiom ( :s :t ) .
 "#;
 
+/// Mixed cycle alternating chains and `SubObjectPropertyOf` edges:
+/// `nS < hX → mX < lS → nS` (SABRINA T2 counterexample, issue #620).
+/// OWL API: NOT_OWL2_DL, UseOfPropertyInChainCausesCycle.
+const MIXED_CHAIN_AND_SUB_PROPERTY_CYCLE: &str = r#"
+:nA a owl:ObjectProperty .
+:nB a owl:ObjectProperty .
+:hX a owl:ObjectProperty .
+:mX a owl:ObjectProperty .
+:lS a owl:ObjectProperty .
+:nS a owl:ObjectProperty .
+:lS owl:propertyChainAxiom ( :nA :nB ) .
+:hX owl:propertyChainAxiom ( :nA :nS ) .
+:hX rdfs:subPropertyOf :mX .
+:lS owl:propertyChainAxiom ( :mX :nB ) .
+:lS rdfs:subPropertyOf :nS .
+"#;
+
+/// Mixed cycle through `owl:inverseOf` (SABRINA T3b counterexample, issue #620):
+/// `nS < hX ↔ mX⁻` and `mX < lS ↔ nS⁻`.
+/// OWL API: NOT_OWL2_DL, UseOfPropertyInChainCausesCycle.
+const MIXED_CHAIN_AND_INVERSE_CYCLE: &str = r#"
+:nA a owl:ObjectProperty .
+:nB a owl:ObjectProperty .
+:hX a owl:ObjectProperty .
+:mX a owl:ObjectProperty .
+:lS a owl:ObjectProperty .
+:nS a owl:ObjectProperty .
+:lS owl:propertyChainAxiom ( [ owl:inverseOf :nB ] [ owl:inverseOf :nA ] ) .
+:hX owl:propertyChainAxiom ( [ owl:inverseOf :nS ] [ owl:inverseOf :nA ] ) .
+:hX owl:inverseOf :mX .
+:lS owl:propertyChainAxiom ( [ owl:inverseOf :nB ] [ owl:inverseOf :mX ] ) .
+:lS owl:inverseOf :nS .
+"#;
+
+/// Mixed cycle through 1-way `owl:inverseOf` sub-properties (SABRINA T3
+/// counterexample, issue #620): `nS < hX → mX⁻` and `mX < lS → nS⁻`.
+/// OWL API: NOT_OWL2_DL, UseOfPropertyInChainCausesCycle.
+const MIXED_CHAIN_AND_ONEWAY_INVERSE_CYCLE: &str = r#"
+:nA a owl:ObjectProperty .
+:nB a owl:ObjectProperty .
+:hX a owl:ObjectProperty .
+:mX a owl:ObjectProperty .
+:lS a owl:ObjectProperty .
+:nS a owl:ObjectProperty .
+:lS owl:propertyChainAxiom ( [ owl:inverseOf :nB ] [ owl:inverseOf :nA ] ) .
+:hX owl:propertyChainAxiom ( [ owl:inverseOf :nS ] [ owl:inverseOf :nA ] ) .
+[ owl:inverseOf :hX ] rdfs:subPropertyOf :mX .
+:lS owl:propertyChainAxiom ( [ owl:inverseOf :nB ] [ owl:inverseOf :mX ] ) .
+[ owl:inverseOf :lS ] rdfs:subPropertyOf :nS .
+"#;
+
+/// Acyclic control with chains and 1-way inverse sub-properties
+/// (`p, q < h → m⁻ < l → n⁻`, `r < l`, SABRINA T1).
+/// OWL API: IN_OWL2_DL.
+const ACYCLIC_CHAINS_WITH_ONEWAY_INVERSES: &str = r#"
+:p a owl:ObjectProperty .
+:q a owl:ObjectProperty .
+:r a owl:ObjectProperty .
+:h a owl:ObjectProperty .
+:m a owl:ObjectProperty .
+:l a owl:ObjectProperty .
+:n a owl:ObjectProperty .
+:h owl:propertyChainAxiom ( [ owl:inverseOf :q ] [ owl:inverseOf :p ] ) .
+[ owl:inverseOf :h ] rdfs:subPropertyOf :m .
+:l owl:propertyChainAxiom ( [ owl:inverseOf :r ] [ owl:inverseOf :m ] ) .
+[ owl:inverseOf :l ] rdfs:subPropertyOf :n .
+"#;
+
+/// Acyclic control with chains and two-way `owl:inverseOf` links
+/// (`p, q < h ↔ m⁻ < l ↔ n⁻`, `r < l`, SABRINA T1b).
+/// OWL API: IN_OWL2_DL.
+const ACYCLIC_CHAINS_WITH_INVERSES: &str = r#"
+:p a owl:ObjectProperty .
+:q a owl:ObjectProperty .
+:r a owl:ObjectProperty .
+:h a owl:ObjectProperty .
+:m a owl:ObjectProperty .
+:l a owl:ObjectProperty .
+:n a owl:ObjectProperty .
+:h owl:propertyChainAxiom ( [ owl:inverseOf :q ] [ owl:inverseOf :p ] ) .
+:h owl:inverseOf :m .
+:l owl:propertyChainAxiom ( [ owl:inverseOf :r ] [ owl:inverseOf :m ] ) .
+:l owl:inverseOf :n .
+"#;
+
 #[test]
 fn a_property_hierarchy_with_no_regular_order_is_outside_owl2_dl() {
     assert_violations(
@@ -336,7 +421,26 @@ fn a_property_hierarchy_with_no_regular_order_is_outside_owl2_dl() {
         "{:?}",
         r.violations
     );
+    for body in [
+        MIXED_CHAIN_AND_SUB_PROPERTY_CYCLE,
+        MIXED_CHAIN_AND_ONEWAY_INVERSE_CYCLE,
+        MIXED_CHAIN_AND_INVERSE_CYCLE,
+    ] {
+        let mixed = report(body);
+        assert!(
+            !mixed.in_owl2_dl()
+                && !mixed.violations.is_empty()
+                && mixed
+                    .violations
+                    .iter()
+                    .all(|v| v.kind == Kind::PropertyHierarchy),
+            "{:?}",
+            mixed.violations
+        );
+    }
     assert_in_dl(REGULAR_CHAINS);
+    assert_in_dl(ACYCLIC_CHAINS_WITH_ONEWAY_INVERSES);
+    assert_in_dl(ACYCLIC_CHAINS_WITH_INVERSES);
 }
 
 // ── Section 11.2, Restrictions on the Usage of Anonymous Individuals ────

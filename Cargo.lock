@@ -2915,7 +2915,7 @@ dependencies = [
 
 [[package]]
 name = "open-ontologies"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "anyhow",
  "arrow 60.1.0",

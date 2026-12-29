@@ -24,6 +24,8 @@ pub struct BatchRunner {
     /// The ohi catalogue for `marketplace search` and ohi installs. `None` is
     /// ohi.dev, or the mirror in the environment; a test passes its own.
     ohi: Option<crate::ohi_source::Ohi>,
+    /// The operator's tool filter, when the daemon has one.
+    filter: crate::toolfilter::ToolFilter,
 }
 
 /// A parsed batch command with its arguments.
@@ -33,9 +35,21 @@ struct BatchCmd {
     args: Vec<String>,
 }
 
+/// The MCP tool a batch command stands for. A command with no tool gets a name
+/// no allow list or profile carries, so a narrowed server refuses it.
+fn tool_of(command: &str) -> String {
+    match command.replace('-', "_").as_str() {
+        "diagnose" => "onto_dl_diagnose".into(),
+        "report" => "onto_dl_report".into(),
+        "fol" => "onto_fol_export".into(),
+        "crosswalk_certify" | "crosswalk_probe" | "contradiction_probe" => "onto_crosswalk".into(),
+        name => format!("onto_{name}"),
+    }
+}
+
 impl BatchRunner {
     pub fn new(db: StateDb, graph: Arc<GraphStore>, pretty: bool) -> Self {
-        Self { db, graph, pretty, human: false, in_daemon: false, ohi: None }
+        Self { db, graph, pretty, human: false, in_daemon: false, ohi: None, filter: Default::default() }
     }
 
     /// Use this ohi catalogue instead of the environment's. Tests hand it a
@@ -54,6 +68,12 @@ impl BatchRunner {
     /// refused there, as the one-shot `reason` is (`daemon_refuses`).
     pub fn in_daemon(mut self, in_daemon: bool) -> Self {
         self.in_daemon = in_daemon;
+        self
+    }
+
+    /// Refuse each command whose tool the operator's filter withholds.
+    pub fn with_filter(mut self, filter: crate::toolfilter::ToolFilter) -> Self {
+        self.filter = filter;
         self
     }
 
@@ -131,6 +151,10 @@ impl BatchRunner {
     }
 
     async fn execute(&self, cmd: &BatchCmd) -> Value {
+        let tool = tool_of(&cmd.name);
+        if !self.filter.allows(&tool) {
+            return json!({"error": format!("'{}' is withheld by this server's tool filter ({tool})", cmd.name)});
+        }
         match cmd.name.as_str() {
             "load" => self.exec_load(&cmd.args),
             "save" => self.exec_save(&cmd.args),

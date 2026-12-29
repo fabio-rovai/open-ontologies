@@ -2237,18 +2237,41 @@ fn property_hierarchy(o: &Ontology, arrows: &HashMap<Ope, BTreeSet<Ope>>, out: &
             less.entry(sup.property.clone()).or_default().insert(c.chain[i].property.clone());
         }
     }
-    // Transitive closure: x < P and P < Q give x < Q.
+    // Every property reachable from each chain super-property under `→*`
+    // (modulo INV), and its inverse index: for any property `p`, the chain
+    // super-properties `r` with `r →* p`.
+    let mut reach_names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut chain_heads_below: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for r in less.keys() {
+        let names: BTreeSet<String> = reachable(arrows, &Ope::named(r))
+            .into_iter()
+            .map(|ope| ope.property)
+            .collect();
+        for y in &names {
+            chain_heads_below.entry(y.clone()).or_default().push(r.clone());
+        }
+        reach_names.insert(r.clone(), names);
+    }
+    // Transitive closure of `<` composed with `→*`: if `x < r`, `r →* p`
+    // (including `r == p`), and `p < q`, then `x < q`. Closing under `→*`
+    // catches mixed cycles alternating chain constraints and
+    // `SubObjectPropertyOf` / `InverseObjectProperties` edges (e.g.
+    // `nS < hX → mX < lS → nS`), matching `role_automata` and OWL API.
     let mut changed = true;
     while changed {
         changed = false;
         let snapshot = less.clone();
         for (q, below) in &snapshot {
             for p in below {
-                if let Some(further) = snapshot.get(p) {
+                if let Some(heads) = chain_heads_below.get(p) {
                     let entry = less.get_mut(q).expect("present");
-                    for x in further {
-                        if entry.insert(x.clone()) {
-                            changed = true;
+                    for r in heads {
+                        if let Some(further) = snapshot.get(r) {
+                            for x in further {
+                                if entry.insert(x.clone()) {
+                                    changed = true;
+                                }
+                            }
                         }
                     }
                 }
@@ -2256,14 +2279,13 @@ fn property_hierarchy(o: &Ontology, arrows: &HashMap<Ope, BTreeSet<Ope>>, out: &
         }
     }
     for (p, below) in &less {
-        let top = Ope::named(p);
-        let reach = reachable(arrows, &top);
+        let reach = &reach_names[p];
         for x in below {
             if x == p {
                 bad.entry(p.clone()).or_insert_with(|| {
                     format!("no strict order can put {p} below itself, and its chains need it")
                 });
-            } else if reach.contains(&Ope::named(x)) || reach.contains(&Ope::named(x).inv()) {
+            } else if reach.contains(x) {
                 bad.entry(p.clone()).or_insert_with(|| {
                     format!(
                         "its chains need {x} < {p}, and {p} →* {x} in the property hierarchy, \

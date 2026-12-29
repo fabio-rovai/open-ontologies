@@ -2496,18 +2496,26 @@ fn signal_exit_code(sig: &str) -> i32 {
     }
 }
 
+/// The largest `/api/batch` body read into memory.
+const MAX_BATCH_BYTES: usize = 64 * 1024 * 1024;
+
 fn main() -> anyhow::Result<()> {
     // The root async future is polled on the calling thread. Windows gives
     // the main thread 1 MiB of stack (vs 8 MiB on Linux/macOS), which
-    // overflows in debug builds, so run on a thread with an explicit 8 MiB.
+    // overflows in debug builds, so run on a thread with an explicit size. The
+    // workers get the same: a request is handled on one of them, and a query
+    // recurses once per operation up to `nesting::MAX_CHAINED`.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(open_ontologies::nesting::STACK_SIZE)
+        .build()?;
     std::thread::Builder::new()
-        .stack_size(8 * 1024 * 1024)
-        .spawn(async_main)?
+        .stack_size(open_ontologies::nesting::STACK_SIZE)
+        .spawn(move || runtime.block_on(async_main()))?
         .join()
         .expect("main thread panicked")
 }
 
-#[tokio::main]
 async fn async_main() -> anyhow::Result<()> {
     // Parsed in two steps, as `Cli::parse` does internally, so the matches that
     // name the subcommand are still in hand for `COMMAND`.
@@ -2966,6 +2974,7 @@ async fn async_main() -> anyhow::Result<()> {
             let sg_save = shared_graph.clone();
             let sg_load_turtle = shared_graph.clone();
             let sg_batch = shared_graph.clone();
+            let filter_for_batch = tool_filter.clone();
             let db_for_batch = shared_db.clone();
             let api = axum::Router::new()
                 .route("/stats", axum::routing::get(move || {
@@ -3040,12 +3049,17 @@ async fn async_main() -> anyhow::Result<()> {
                 .route("/batch", axum::routing::post(move |req: axum::extract::Request| {
                     let g = sg_batch.clone();
                     let db = db_for_batch.clone();
+                    let filter = filter_for_batch.clone();
                     async move {
                         let bail = req.uri().query()
                             .map(|q| q.contains("bail=true"))
                             .unwrap_or(false);
-                        let body = axum::body::to_bytes(req.into_body(), usize::MAX).await
-                            .unwrap_or_default();
+                        let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_BATCH_BYTES).await else {
+                            return (
+                                axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+                                axum::Json(serde_json::json!({"error": "the batch is too large or was cut short"})),
+                            );
+                        };
                         let input = String::from_utf8_lossy(&body).to_string();
                         // The handle opened at startup, not a fresh
                         // `StateDb::open` per request: this is the hot path the
@@ -3053,7 +3067,8 @@ async fn async_main() -> anyhow::Result<()> {
                         // open on every call while the adjacent /lineage route
                         // already cloned the shared one.
                         let runner = open_ontologies::batch::BatchRunner::new(db, g, false)
-                            .in_daemon(true);
+                            .in_daemon(true)
+                            .with_filter(filter);
                         let (results, _) = runner.run_collect(&input, bail).await;
                         (axum::http::StatusCode::OK, axum::Json(serde_json::json!(results)))
                     }
@@ -3088,6 +3103,11 @@ async fn async_main() -> anyhow::Result<()> {
                 .layer(axum::middleware::from_fn(
                     move |req: axum::extract::Request, next: axum::middleware::Next| {
                         let allowed = api_allowed_hosts.clone();
+                        // The operator's filter holds here too. It used to
+                        // narrow `/mcp` alone, and `/api` ran what it withheld.
+                        let withheld = open_ontologies::toolfilter::tools_of_route(req.uri().path())
+                            .iter()
+                            .find(|tool| !tool_filter.allows(tool));
                         async move {
                             // HTTP/2 carries the host in `:authority`, and
                             // `nest` can drop the Host header hyper derives
@@ -3101,6 +3121,14 @@ async fn async_main() -> anyhow::Result<()> {
                             if host.is_some_and(|h| {
                                 open_ontologies::config::host_is_allowed(&h, &allowed)
                             }) {
+                                if let Some(tool) = withheld {
+                                    return axum::response::IntoResponse::into_response((
+                                        axum::http::StatusCode::FORBIDDEN,
+                                        axum::Json(serde_json::json!({
+                                            "error": format!("withheld by this server's tool filter ({tool})")
+                                        })),
+                                    ));
+                                }
                                 next.run(req).await
                             } else {
                                 axum::http::Response::builder()

@@ -4,6 +4,39 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-29
+
+### Security
+
+- **A class expression that contains itself no longer crashes the server or the
+  command line (GHSA-8x48-jw76-grx3).** owl-dl reasoning and the first-order
+  export now report it as not modelled, and the OFN writer leaves it out of the
+  functional syntax. The same goes for one that is nested or shared too deeply.
+- **A SPARQL query that is too deep or too long is refused with an error
+  (GHSA-vjxv-mq3x-mvh7).** The limits are 128 levels of nesting and 1,000
+  chained operations. Such a query used to overflow the stack and stop the
+  server.
+- **The tool filter now applies to every `/api` route and to each command in a
+  batch (GHSA-5337-4v73-vjgp).** `--tools-allow`, `--tools-deny` and
+  `--tool-profile` used to cover only `/mcp`. In addition, if the body of a
+  batch exceeds 64 MiB, it is rejected.
+- **`sh:pattern` with a regular expression the engine cannot compile is listed
+  as skipped, and `conforms` is null (GHSA-2p68-hrjf-4pmr).** In the past, it
+  would have been `conforms: true`. A blank node now violates `sh:pattern` on a
+  property shape.
+- **RDF/XML documents whose entities expand to far more text than they hold are
+  refused before parsing (GHSA-9j6c-fprr-gwfw).** For example, a 551-byte file
+  could expand to 10 MB in memory.
+- **`check_consistency` on `serve-unix` now works on a copy of the graph
+  (GHSA-pxxx-fx4w-9j8w).** It used to delete triples the graph already held, and
+  a crafted object could run its own SPARQL update.
+- **`daemon start` no longer shows the token in the process list
+  (GHSA-gwxj-cr9v-fqxq).** The `daemon.json` file is now readable only by its
+  owner. If you use a token, restart the daemon and change the token.
+- **A cardinality of 2^32 or more is listed in `constructs_not_modelled`, and
+  the answer is not complete (GHSA-864m-x9vh-4qwh).** It used to be dropped and
+  the ontology reported as consistent.
+
 ### Changed
 
 - **`onto_ossie_import` reads the `concepts` layout.** Newer Ossie documents
@@ -65,6 +98,10 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **The `owl2_dl` check now finds a property cycle that mixes property chains
+  with `rdfs:subPropertyOf` or `owl:inverseOf` (#620, #621).** It used to report
+  `in_owl2_dl: true` for such an ontology, which the OWL API rejects. Reported
+  and fixed by @TheHugoHypothesis.
 - **A failing CLI command keeps its exit code on a persistent store.** The
   process ran RocksDB's static destructors while the store was still open, and
   its timer thread sometimes crashed on them. The shell then saw 139 instead of

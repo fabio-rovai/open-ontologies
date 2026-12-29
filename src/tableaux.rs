@@ -640,7 +640,7 @@ struct OwlParser {
     data_notes: BTreeMap<&'static str, u64>,
     census: LiteralCensus,
     /// The datatype definitions being expanded, which stops a cycle.
-    expanding: HashSet<String>,
+    expanding: crate::nesting::ExpressionPath,
 }
 
 /// The name minted for the inverse of a role that has no named inverse.
@@ -667,12 +667,21 @@ impl OwlParser {
             data_ranges: BTreeMap::new(),
             data_notes: BTreeMap::new(),
             census,
-            expanding: HashSet::new(),
+            expanding: Default::default(),
         }
     }
 
     fn note(&mut self, what: &'static str) {
         *self.data_notes.entry(what).or_default() += 1;
+    }
+
+    /// Start reading the blank node `node`, or note that it is not read.
+    fn enter(&mut self, node: &str) -> bool {
+        let entered = self.expanding.enter(node);
+        if !entered {
+            self.note("expression that contains itself, or is nested or shared past the limit");
+        }
+        entered
     }
 
     fn is_datatype(&self, node: &str) -> bool {
@@ -2038,10 +2047,16 @@ impl OwlParser {
         }
 
         // Blank nodes: check for complex class expressions
-        if node.starts_with("_:")
-            && let Some(c) = self.try_parse_complex(node) {
+        if node.starts_with("_:") {
+            if !self.enter(node) {
+                return self.opaque_restriction(node);
+            }
+            let complex = self.try_parse_complex(node);
+            self.expanding.leave();
+            if let Some(c) = complex {
                 return c;
             }
+        }
 
         // Named class
         let id = self.interner.intern(node);
@@ -2220,6 +2235,18 @@ impl OwlParser {
     /// value, operands are sorted, and a datatype definition is replaced by
     /// its range (Section 9.4).
     fn data_range(&mut self, node: &str) -> (String, crate::datatypes::DataRange) {
+        if !node.starts_with("_:") {
+            return self.data_range_of(node);
+        }
+        if !self.enter(node) {
+            return (format!("?{node}"), crate::datatypes::DataRange::unknown());
+        }
+        let out = self.data_range_of(node);
+        self.expanding.leave();
+        out
+    }
+
+    fn data_range_of(&mut self, node: &str) -> (String, crate::datatypes::DataRange) {
         use crate::datatypes::{DataRange, Dt, Facet, Read, Restricted, ValueSet, read_literal, restrict, split_literal};
         if node.starts_with('<') {
             if let Some(d) = Dt::from_iri(node) {
@@ -2236,10 +2263,10 @@ impl OwlParser {
             }
             if self.is_datatype(node)
                 && let Some(def) = self.index.object(node, OWL_EQUIV_CLASS)
-                && self.expanding.insert(node.to_string())
+                && self.expanding.enter(node)
             {
                 let out = self.data_range(&def);
-                self.expanding.remove(node);
+                self.expanding.leave();
                 return out;
             }
             self.note("datatype outside the OWL 2 datatype map");
@@ -2385,6 +2412,17 @@ impl OwlParser {
                 RawConcept::MaxCard(p, n, Box::new(filler)),
             ]);
         }
+        self.unread_restriction(node)
+    }
+
+    /// The opaque atom for a restriction no branch above read. A cardinality
+    /// whose number was not read is noted: without the note a bound past `u32`
+    /// was dropped and the report still said `complete`.
+    fn unread_restriction(&mut self, node: &str) -> RawConcept {
+        let cards = [OWL_MIN_QCARD, OWL_MIN_CARD, OWL_MAX_QCARD, OWL_MAX_CARD, OWL_EXACT_QCARD, OWL_EXACT_CARD];
+        if cards.iter().any(|p| self.index.object(node, p).is_some()) {
+            self.note("cardinality restriction whose number could not be read");
+        }
         self.opaque_restriction(node)
     }
 
@@ -2481,7 +2519,7 @@ impl OwlParser {
 
         // A cardinality whose literal does not parse, or anything else this
         // reader does not know.
-        self.opaque_restriction(node)
+        self.unread_restriction(node)
     }
 }
 

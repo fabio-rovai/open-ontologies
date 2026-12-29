@@ -5,7 +5,7 @@ use crate::graph::{GraphStore, ReadScope};
 use crate::temporal::{ScopeManifest, ScopeRequest};
 use oxigraph::io::{RdfFormat, RdfParser};
 use oxigraph::model::{GraphName, Literal, NamedNode, Quad, Term, Variable};
-use oxigraph::sparql::{QueryResults, SparqlEvaluator};
+use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
 use spargebra::SparqlParser;
 use spargebra::algebra::{
@@ -368,9 +368,9 @@ fn evaluate_property_shape(
         }
     }
 
-    // sh:pattern (regex over the string form of each value node,
-    // per SHACL; `sh:flags` is not supported and simply absent
-    // from real-world shapes we have seen so far).
+    // sh:pattern, a regex over the string form of each value node. `sh:flags`
+    // on a property shape is reported as not implemented. A blank node has no
+    // string form and is a violation of any pattern (SHACL 4.4.3).
     if let Some(pattern_raw) = prop.get("pattern") {
         let pattern = strip_quotes(pattern_raw);
         let escaped = pattern.replace('\\', "\\\\").replace('"', "\\\"");
@@ -378,10 +378,20 @@ fn evaluate_property_shape(
             r#"SELECT DISTINCT ?focus ?val WHERE {{
                 {fp}
                 ?focus {path_expr} ?val .
-                FILTER(!REGEX(STR(?val), "{escaped}"))
+                FILTER(isBlank(?val) || !REGEX(STR(?val), "{escaped}"))
             }}"#
         );
-        let results = graph_sparql_select(ctx.graph, ctx.scope, &query)?;
+        let results = if pattern_compiles(&escaped, "") {
+            graph_sparql_select(ctx.graph, ctx.scope, &query)?
+        } else {
+            ctx.skipped.push(serde_json::json!({
+                "shape": ctx.shape_iri,
+                "constraint": "sh:pattern",
+                "path": path,
+                "reason": PATTERN_NOT_READ,
+            }));
+            Vec::new()
+        };
         for row in &results {
             if let Some(focus) = row.get("focus") {
                 let msg = if message.is_empty() {
@@ -1365,6 +1375,14 @@ impl ShaclValidator {
                                 .as_ref()
                                 .map(|f| format!(", \"{}\"", f.replace('\\', "\\\\").replace('"', "\\\"")))
                                 .unwrap_or_default();
+                            if !pattern_compiles(&escaped, &flags) {
+                                skipped.push(serde_json::json!({
+                                    "shape": strip_angle_brackets(&shape_iri),
+                                    "constraint": "sh:pattern",
+                                    "reason": PATTERN_NOT_READ,
+                                }));
+                                continue;
+                            }
                             // A blank node has no string form to match and is a
                             // violation of any pattern (SHACL 4.4.3).
                             checks.push((
@@ -1698,6 +1716,10 @@ impl ShaclValidator {
                     let escaped = strip_quotes(pattern_raw)
                         .replace('\\', "\\\\")
                         .replace('"', "\\\"");
+                    if !pattern_compiles(&escaped, "") {
+                        not_unsupported.insert(p);
+                        continue;
+                    }
                     format!("REGEX(STR(?val), \"{escaped}\")")
                 } else {
                     // `sh:not` present with no readable nested constraint. Not
@@ -3516,8 +3538,7 @@ fn query_solutions_bound(
     var: &str,
     term: &Term,
 ) -> anyhow::Result<Vec<HashMap<String, String>>> {
-    let prepared = SparqlEvaluator::new()
-        .parse_query(query)?
+    let prepared = crate::nesting::parse_query(query)?
         .substitute_variable(Variable::new(var)?, term.clone());
     match prepared.on_store(store).execute()? {
         QueryResults::Solutions(solutions) => {
@@ -3547,8 +3568,7 @@ fn query_solutions(
     store: &Store,
     query: &str,
 ) -> anyhow::Result<Vec<HashMap<String, String>>> {
-    match SparqlEvaluator::new()
-        .parse_query(query)?
+    match crate::nesting::parse_query(query)?
         .on_store(store)
         .execute()?
     {
@@ -3601,6 +3621,19 @@ fn query_solutions(
 /// The graph-scope rule from #108 holds throughout: a declaration is read from
 /// every graph because a declaration is context-free (`class_exists`,
 /// `property_exists`), and instance data is scoped because it is not.
+/// Whether the engine can compile a `sh:pattern`. `REGEX` with a pattern it
+/// cannot compile is an error, an error in a FILTER drops the row, and the row
+/// was the violation: a shape with an unreadable pattern used to conform.
+fn pattern_compiles(escaped: &str, flags: &str) -> bool {
+    let probe = format!("SELECT (REGEX(\"\", \"{escaped}\"{flags}) AS ?r) {{}}");
+    Store::new()
+        .map_err(anyhow::Error::from)
+        .and_then(|store| query_solutions(&store, &probe))
+        .is_ok_and(|rows| rows.iter().any(|row| row.contains_key("r")))
+}
+
+const PATTERN_NOT_READ: &str = "the pattern is not a regular expression this engine reads; it was not evaluated";
+
 fn graph_sparql_select(
     graph: &Arc<GraphStore>,
     scope: &ReadScope,
@@ -4717,7 +4750,7 @@ fn replace_in_aggregate(
 /// holds three queries refused this way, each with a control that writes the
 /// path out and still runs.
 fn substitute_path(query_text: &str, path: &ShaclPath) -> Result<String, String> {
-    let Ok(mut query) = SparqlParser::new().parse_query(query_text) else {
+    let Ok(mut query) = parse_algebra(query_text) else {
         return Ok(query_text.to_string());
     };
     let as_written = query.clone();
@@ -5860,11 +5893,17 @@ fn validate_nested_core_property_shape(
     Ok(())
 }
 
+/// The algebra of a query, after the nesting check every query gets.
+fn parse_algebra(query_text: &str) -> anyhow::Result<spargebra::Query> {
+    crate::nesting::check_sparql(query_text)?;
+    Ok(SparqlParser::new().parse_query(query_text)?)
+}
+
 /// Whether the query puts the variable `PATH` in a predicate position, the one
 /// place SHACL-SPARQL 5.3 substitutes the shape's path (#448). An unreadable
 /// query answers false and is reported by the run that tries it.
 fn uses_path_predicate(query_text: &str) -> bool {
-    let Ok(mut query) = SparqlParser::new().parse_query(query_text) else {
+    let Ok(mut query) = parse_algebra(query_text) else {
         return false;
     };
     let probe = PropertyPathExpression::NamedNode(spargebra::term::NamedNode::new_unchecked(
