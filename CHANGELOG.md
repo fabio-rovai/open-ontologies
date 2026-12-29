@@ -98,6 +98,10 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **The `owl2_dl` check now finds a property cycle that mixes property chains
+  with `rdfs:subPropertyOf` or `owl:inverseOf` (#620, #621).** It used to report
+  `in_owl2_dl: true` for such an ontology, which the OWL API rejects. Reported
+  and fixed by @TheHugoHypothesis.
 - **A failing CLI command keeps its exit code on a persistent store.** The
   process ran RocksDB's static destructors while the store was still open, and
   its timer thread sometimes crashed on them. The shell then saw 139 instead of
