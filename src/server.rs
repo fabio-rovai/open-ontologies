@@ -2925,17 +2925,25 @@ impl OpenOntologiesServer {
         }
     }
 
-    #[tool(name = "onto_monitor", description = "Run active monitoring watchers. Optionally add new watchers via inline JSON. Watchers with action=notify and a webhook_url will POST alerts to the URL. Returns ok/alert/blocked status with details.")]
-    async fn onto_monitor(&self, Parameters(input): Parameters<OntoMonitorInput>) -> String {
+    #[tool(name = "onto_monitor", description = "Run active monitoring watchers. Optionally add new watchers via inline JSON. Watchers with action=notify and a webhook_url will POST alerts to the URL. Returns ok/alert/error/blocked/auto_rolled_back status with details. 'error' means that a watcher under errors could not run, so it neither passed nor alerted.")]
+    pub async fn onto_monitor(&self, Parameters(input): Parameters<OntoMonitorInput>) -> String {
         let monitor = self.monitor();
 
         // Add watchers if provided
-        if let Some(ref watchers_json) = input.watchers
-            && let Ok(watchers) = serde_json::from_str::<Vec<crate::monitor::Watcher>>(watchers_json) {
-                for w in watchers {
-                    monitor.add_watcher(w);
+        if let Some(ref watchers_json) = input.watchers {
+            match serde_json::from_str::<Vec<crate::monitor::Watcher>>(watchers_json) {
+                Ok(watchers) => {
+                    for w in watchers {
+                        monitor.add_watcher(w);
+                    }
+                }
+                Err(e) => {
+                    return Self::err_json(anyhow::anyhow!(
+                        "watchers must be a JSON array of watchers, and none was added: {e}"
+                    ));
                 }
             }
+        }
 
         let result = monitor.run_watchers();
         self.lineage().record(&self.session_id, "M", "monitor", &result.status);
