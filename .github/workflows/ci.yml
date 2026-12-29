@@ -1101,8 +1101,8 @@ jobs:
         run: |
           set -euo pipefail
           export OO_SABRINA="$RUNNER_TEMP/sabrina-query"
-          curl -fsSL --retry 5 --retry-all-errors -o "$OO_SABRINA" https://github.com/TheHugoHypothesis/sabrina-reasoner/releases/download/v1.5.0/sabrina-query-linux-x86_64
-          echo "55eeaeeb7022f73edf26631c13c528fff4cda532162bb76ad07d19725b31e54b  $OO_SABRINA" | sha256sum --check
+          curl -fsSL --retry 5 --retry-all-errors -o "$OO_SABRINA" https://github.com/TheHugoHypothesis/sabrina-reasoner/releases/download/v1.5.1/sabrina-query-linux-x86_64
+          echo "e5c8a6b080e26983db11dd902fdfa3d5c0bf76d33333c9626ae0f79f9b50fccc  $OO_SABRINA" | sha256sum --check
           chmod +x "$OO_SABRINA"
           OO_REQUIRE_FIXTURES=1 cargo test --test sabrina_test -- --nocapture
       # THE SECOND KERNEL.

@@ -67,7 +67,7 @@ job invokes the file at all.
 | `prp_spo2_test.rs` | lake | `lean` job | **strict** |
 | `same_as_rules_test.rs` | lake | `lean` job | **strict** |
 | `anonymous_inverse_test.rs` | lake | `lean` job | **strict** |
-| `sabrina_test.rs` | `sabrina-query` 1.5.0 named by `OO_SABRINA`, for the one leg that runs the real program | `lean` job downloads it, pinned by digest | **strict** |
+| `sabrina_test.rs` | `sabrina-query` 1.5.1 named by `OO_SABRINA`, for the one leg that runs the real program | `lean` job downloads it, pinned by digest | **strict** |
 | `justify_test.rs` | `benchmark/reference/pizza-reference.owl`, which ships with the repository | `lean` job | **strict** |
 | `repair_certificate_test.rs` | picosat with trace support + `oo-lrat`, for the one leg that refutes a cheaper repair; the other two need nothing | `lean` job builds picosat 965 from the upstream tarball with `--trace` (Ubuntu's `picosat.trace` is built without it) and points `OO_SAT_SOLVER` at it | **strict** |
 | `provenance_test.rs` | the same shipped ontology | `lean` job | **strict** |

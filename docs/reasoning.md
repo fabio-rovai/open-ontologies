@@ -121,9 +121,14 @@ does not repeat that check, and reports an answer without the mark as undecided.
 The run stops at the `classify_timeout_ms` ceiling, and is then undecided too.
 
 Both reasoners were run on the 315 ontology files under 60 KB in this
-repository, with SABRINA 1.5.0. Both of them decided 139 and agreed on all of
-those. SABRINA decided 32 that the tableau left open, and the tableau decided 53
-that SABRINA left open.
+repository, with SABRINA 1.5.1. A file counts as decided when the answer is
+complete or a contradiction was proved. Both of them decided 137 and agreed on
+all of those. SABRINA decided 33 that the tableau left open, and the tableau
+decided 54 that SABRINA left open. Neither decided the other 91.
+
+All of those 54 are SHACL files. SABRINA does not call an answer proved
+when it could not map every triple, and `unmapped_triples` in the report says how
+many were left. `ill_formed_literals` lists values outside their datatype.
 
 ## Durable derivation tracking
 
