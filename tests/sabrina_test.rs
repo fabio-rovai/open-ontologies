@@ -105,6 +105,16 @@ fn an_unverified_answer_decides_nothing_and_writes_nothing() {
     }
 }
 
+/// SABRINA gives no `reason` when it withdraws its proof for one of these.
+#[test]
+fn what_sabrina_left_out_is_passed_on() {
+    let left_out = r#""ill_formed_literals":["\"300\"^^<http://www.w3.org/2001/XMLSchema#byte>"],"unmapped_triples":3,"lean_verified":false"#;
+    let (report, ..) = reason_with(&format!("echo '{}'", CLASSIFIED.replace("\"lean_verified\":true", left_out)));
+    assert_eq!(report["consistent"], Value::Null, "{report}");
+    assert_eq!(report["sabrina"]["ill_formed_literals"].as_array().map(Vec::len), Some(1), "{report}");
+    assert_eq!(report["sabrina"]["unmapped_triples"], 3, "{report}");
+}
+
 #[test]
 fn an_inconsistent_ontology_is_reported_and_nothing_is_written() {
     let (report, triples, _) = reason_with(

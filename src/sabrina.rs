@@ -121,6 +121,7 @@ pub fn run(graph: &Arc<GraphStore>, materialize: bool) -> anyhow::Result<String>
             "warnings": answer["warnings"],
             // Why a classification can come back unproved with no reason given.
             "unmapped_triples": answer["unmapped_triples"],
+            "ill_formed_literals": answer["ill_formed_literals"],
             "reason": answer["reason"],
         },
     });
