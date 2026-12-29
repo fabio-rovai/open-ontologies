@@ -172,7 +172,7 @@ fn test_extract_headers() {
     let csv_content = "id,name,category\nb1,Tower Bridge,Landmark\n";
     let rows = DataIngester::parse_csv(csv_content).unwrap();
     let headers = DataIngester::extract_headers(&rows);
-    assert!(headers.contains(&"id".to_string()));
-    assert!(headers.contains(&"name".to_string()));
-    assert!(headers.contains(&"category".to_string()));
+    assert!(headers.iter().any(|i| i == "id"));
+    assert!(headers.iter().any(|i| i == "name"));
+    assert!(headers.iter().any(|i| i == "category"));
 }

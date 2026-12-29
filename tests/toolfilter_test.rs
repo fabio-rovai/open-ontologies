@@ -87,11 +87,11 @@ fn allow_filter_exposes_only_listed_tools() {
     let (_tmp, server) = build_server(filter);
     let names = tool_names(&server);
     assert_eq!(names.len(), 3);
-    assert!(names.contains(&"onto_status".to_string()));
-    assert!(names.contains(&"onto_query".to_string()));
-    assert!(names.contains(&"onto_stats".to_string()));
-    assert!(!names.contains(&"onto_load".to_string()));
-    assert!(!names.contains(&"onto_clear".to_string()));
+    assert!(names.iter().any(|i| i == "onto_status"));
+    assert!(names.iter().any(|i| i == "onto_query"));
+    assert!(names.iter().any(|i| i == "onto_stats"));
+    assert!(!names.iter().any(|i| i == "onto_load"));
+    assert!(!names.iter().any(|i| i == "onto_clear"));
 }
 
 #[test]
@@ -113,11 +113,11 @@ fn deny_filter_blocks_listed_tools() {
     ]);
     let (_tmp, server) = build_server(filter);
     let names = tool_names(&server);
-    assert!(!names.contains(&"onto_clear".to_string()));
-    assert!(!names.contains(&"onto_load".to_string()));
+    assert!(!names.iter().any(|i| i == "onto_clear"));
+    assert!(!names.iter().any(|i| i == "onto_load"));
     // Other tools are still exposed.
-    assert!(names.contains(&"onto_status".to_string()));
-    assert!(names.contains(&"onto_query".to_string()));
+    assert!(names.iter().any(|i| i == "onto_status"));
+    assert!(names.iter().any(|i| i == "onto_query"));
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -135,11 +135,11 @@ fn allow_filter_with_read_only_group() {
     let (_tmp, server) = build_server(filter);
     let names = tool_names(&server);
     // read_only group must include status & query.
-    assert!(names.contains(&"onto_status".to_string()));
-    assert!(names.contains(&"onto_query".to_string()));
+    assert!(names.iter().any(|i| i == "onto_status"));
+    assert!(names.iter().any(|i| i == "onto_query"));
     // and must exclude write tools.
-    assert!(!names.contains(&"onto_load".to_string()));
-    assert!(!names.contains(&"onto_clear".to_string()));
+    assert!(!names.iter().any(|i| i == "onto_load"));
+    assert!(!names.iter().any(|i| i == "onto_clear"));
 }
 
 #[test]
@@ -152,9 +152,9 @@ fn deny_filter_with_governance_group() {
     };
     let (_tmp, server) = build_server(filter);
     let names = tool_names(&server);
-    assert!(!names.contains(&"onto_apply".to_string()));
-    assert!(!names.contains(&"onto_plan".to_string()));
-    assert!(names.contains(&"onto_status".to_string()));
+    assert!(!names.iter().any(|i| i == "onto_apply"));
+    assert!(!names.iter().any(|i| i == "onto_plan"));
+    assert!(names.iter().any(|i| i == "onto_status"));
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -208,7 +208,7 @@ fn a_tool_this_build_cannot_serve_is_not_advertised() {
     let names = tool_names(&server);
     for gone in open_ontologies::toolfilter::unavailable_in_this_build() {
         assert!(
-            !names.contains(&gone.to_string()),
+            !names.iter().any(|i| i == gone),
             "{gone} is advertised by a build that can only answer it with \"Compiled \
              without ... feature\""
         );

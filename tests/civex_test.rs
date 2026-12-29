@@ -67,7 +67,7 @@ fn benign_addition_to_well_formed_ontology_executes() {
         result.certificate.rationale);
     assert!(result.certificate.utility_lcb >= frame.utility_threshold);
     assert!(!result.certificate.provenance_hash.is_empty());
-    assert!(result.certificate.assumptions.contains(&"structural_only".to_string()));
+    assert!(result.certificate.assumptions.iter().any(|i| i == "structural_only"));
 }
 
 #[test]

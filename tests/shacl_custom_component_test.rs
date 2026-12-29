@@ -482,7 +482,7 @@ ex:Adult a sh:NodeShape ; sh:targetClass ex:Person ; ex:minAge 18 .
     );
     let focus = focus_nodes(&report);
     assert_eq!(focus.len(), 2, "the two under-18s, IRI and blank: {report}");
-    assert!(focus.contains(&"http://ex.org/p17".to_string()), "{report}");
+    assert!(focus.iter().any(|i| i == "http://ex.org/p17"), "{report}");
     assert!(focus.iter().any(|f| f.starts_with("_:")), "{report}");
 }
 

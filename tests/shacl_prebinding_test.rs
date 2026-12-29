@@ -322,7 +322,7 @@ ex:MixedShape a sh:NodeShape ;
     let report = validate("mixed-focus", data, shapes);
     assert_eq!(report["conforms"], false, "{report}");
     assert!(
-        focus_nodes(&report).contains(&"http://ex.org/A".to_string()),
+        focus_nodes(&report).iter().any(|i| i == "http://ex.org/A"),
         "{report}"
     );
 }
@@ -553,7 +553,7 @@ ex:Adult a sh:NodeShape ;
     assert_eq!(report["conforms"], false, "{report}");
     let focus = focus_nodes(&report);
     assert_eq!(focus.len(), 2, "both persons are under 18: {report}");
-    assert!(focus.contains(&"http://ex.org/iri".to_string()), "{report}");
+    assert!(focus.iter().any(|i| i == "http://ex.org/iri"), "{report}");
     assert!(
         focus.iter().any(|f| f.starts_with("_:")),
         "the blank person must be reported: {report}"

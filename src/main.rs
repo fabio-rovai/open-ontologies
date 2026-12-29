@@ -1,6 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Fabio Rovai
 // SPDX-License-Identifier: MIT
 
+// clap's derive builds every subcommand in one function, whose unoptimised
+// frame is large. `main` runs it on a thread with 8 MiB of stack. An `allow` on
+// the enum does not reach the derived code. `unknown_lints`, because clippy
+// knows this lint only from 1.102.
+#![allow(unknown_lints, clippy::large_unopt_stack_frames)]
+
 use clap::{Parser, Subcommand};
 use rmcp::ServiceExt;
 use std::sync::Arc;

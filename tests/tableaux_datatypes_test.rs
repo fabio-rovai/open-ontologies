@@ -2456,11 +2456,11 @@ fn the_el_classifier_still_lists_its_two_data_entries() {
         .map(|(c, _)| c)
         .collect();
     assert!(
-        listed.contains(&"datatype restriction".to_string()),
+        listed.iter().any(|i| i == "datatype restriction"),
         "{listed:?}"
     );
     assert!(
-        listed.contains(&"data value tested against a data range".to_string()),
+        listed.iter().any(|i| i == "data value tested against a data range"),
         "{listed:?}"
     );
 }

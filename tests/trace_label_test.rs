@@ -284,11 +284,11 @@ fn the_builtin_head_list_is_never_empty_because_rdfs7_concludes_anything() {
     );
     let heads = rules_whose_head_can_conclude(&key, &[]);
     assert!(
-        heads.contains(&"rdfs7".to_string()),
+        heads.iter().any(|i| i == "rdfs7"),
         "rdfs7's head is three variables, so some data makes it conclude any triple: {heads:?}"
     );
     assert!(
-        !heads.contains(&"rdfs9".to_string()),
+        !heads.iter().any(|i| i == "rdfs9"),
         "rdfs9's head fixes rdf:type in the predicate, so it cannot conclude an owl:hasKey \
          triple: {heads:?}"
     );
@@ -321,10 +321,10 @@ fn the_chained_rules_conclude_a_type_triple_an_identity_or_any_triple() {
     let a_type = ("<http://e/a>".to_string(), Kw::Type.term().to_string(), "<http://e/C>".to_string());
     let heads = rules_whose_head_can_conclude(&a_type, &[]);
     for r in ["cls-int1", "cls-int2", "cls-uni", "cls-oo", "prp-spo2"] {
-        assert!(heads.contains(&r.to_string()), "{r} concludes a type triple: {heads:?}");
+        assert!(heads.iter().any(|i| i == r), "{r} concludes a type triple: {heads:?}");
     }
     assert!(
-        !heads.contains(&"prp-key".to_string()),
+        !heads.iter().any(|i| i == "prp-key"),
         "prp-key concludes owl:sameAs and nothing else, so it must not be listed for a \
          type conclusion: {heads:?}"
     );
@@ -339,14 +339,14 @@ fn the_chained_rules_conclude_a_type_triple_an_identity_or_any_triple() {
     // And the two fixed-arity rules that conclude one from something other
     // than an identity are read off the table like every other row.
     for r in ["prp-fp", "cls-maxqc3"] {
-        assert!(heads.contains(&r.to_string()), "{r} concludes an identity: {heads:?}");
+        assert!(heads.iter().any(|i| i == r), "{r} concludes an identity: {heads:?}");
     }
     let a_subclass =
         ("<http://e/B>".to_string(), SUBCLASS.to_string(), "<http://e/C>".to_string());
     let heads = rules_whose_head_can_conclude(&a_subclass, &[]);
     for r in ["cls-int1", "cls-int2", "cls-uni", "cls-oo", "prp-key"] {
         assert!(
-            !heads.contains(&r.to_string()),
+            !heads.iter().any(|i| i == r),
             "{r} fixes the predicate of its conclusion, so it must not be listed for a \
              subClassOf conclusion: {heads:?}"
         );
@@ -354,7 +354,7 @@ fn the_chained_rules_conclude_a_type_triple_an_identity_or_any_triple() {
     // prp-spo2 concludes `u1 p un+1` for whatever `p` the chain axiom names,
     // rdfs:subClassOf included, so its head matches every triple.
     assert!(
-        heads.contains(&"prp-spo2".to_string()),
+        heads.iter().any(|i| i == "prp-spo2"),
         "prp-spo2 fixes no term of its conclusion: {heads:?}"
     );
 }

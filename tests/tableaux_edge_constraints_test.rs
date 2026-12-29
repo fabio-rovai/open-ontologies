@@ -777,7 +777,7 @@ fn the_el_reading_still_lists_all_six() {
             .collect();
     for c in SIX {
         assert!(
-            listed.contains(&c.to_string()),
+            listed.iter().any(|i| i == c),
             "{c} missing from {listed:?}"
         );
     }

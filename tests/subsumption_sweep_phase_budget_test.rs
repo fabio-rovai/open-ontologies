@@ -135,7 +135,7 @@ fn the_subsumption_sweep_stops_at_its_phase_budget_and_names_the_clock_that_stop
     assert_eq!(v["complete"], false, "{context}");
     assert_eq!(v["subsumption_sweep_cut_short"], true, "{context}");
     let exhausted = strings(&v["budget_exhausted_in"]);
-    assert!(exhausted.contains(&"subsumption".to_string()), "{context}");
+    assert!(exhausted.iter().any(|i| i == "subsumption"), "{context}");
 
     assert_eq!(v["budget"]["binding_bound"], "phase", "{context}");
     assert_eq!(v["budget"]["configured_bound"], "phase", "{context}");

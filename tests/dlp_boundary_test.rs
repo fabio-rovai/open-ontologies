@@ -305,7 +305,7 @@ fn a_disjunctive_consequent_is_reported_outside_the_fragment() {
 
     // And it is NOT in the other bucket. This is the whole distinction.
     assert!(
-        !unimplemented_axioms(&v).contains(&"<http://e/Adult>".to_string()),
+        !unimplemented_axioms(&v).iter().any(|i| i == "<http://e/Adult>"),
         "a non-Horn axiom is not an unimplemented rule: {}",
         v["inside_the_fragment_but_a_rule_is_not_implemented"]
     );
@@ -424,8 +424,8 @@ fn an_unimplemented_rule_is_not_reported_as_outside_the_fragment() {
     // have seen them.
     assert_eq!(v["inside_the_fragment_but_a_rule_is_not_implemented"]["count"], 2);
     let subjects = unimplemented_axioms(&v);
-    assert!(subjects.contains(&"<http://e/passport>".to_string()), "{subjects:?}");
-    assert!(subjects.contains(&"<http://e/Monogamist>".to_string()), "{subjects:?}");
+    assert!(subjects.iter().any(|i| i == "<http://e/passport>"), "{subjects:?}");
+    assert!(subjects.iter().any(|i| i == "<http://e/Monogamist>"), "{subjects:?}");
 
     let rows = v["inside_the_fragment_but_a_rule_is_not_implemented"]["axioms"]
         .as_array()
@@ -455,19 +455,19 @@ fn an_unimplemented_rule_is_not_reported_as_outside_the_fragment() {
     // The key and the functional property were in that bucket until #503 and
     // #505. `prp-key` and `prp-fp` run now, so both are seen and the bucket
     // does not name them.
-    assert!(!subjects.contains(&"<http://e/Person>".to_string()), "{subjects:?}");
-    assert!(!subjects.contains(&"<http://e/mother>".to_string()), "{subjects:?}");
+    assert!(!subjects.iter().any(|i| i == "<http://e/Person>"), "{subjects:?}");
+    assert!(!subjects.iter().any(|i| i == "<http://e/mother>"), "{subjects:?}");
     assert_eq!(kind_row(&v, "owl:hasKey")["inside_and_every_rule_implemented"], 1);
     assert_eq!(kind_row(&v, "owl:FunctionalProperty")["inside_and_every_rule_implemented"], 1);
 
     // The property chain was in that bucket until #504. `prp-spo2` runs now, so
     // the chain is seen and the bucket does not name it.
-    assert!(!subjects.contains(&"<http://e/ancestor>".to_string()), "{subjects:?}");
+    assert!(!subjects.iter().any(|i| i == "<http://e/ancestor>"), "{subjects:?}");
     assert_eq!(kind_row(&v, "owl:propertyChainAxiom")["inside_and_every_rule_implemented"], 1);
 
     // And the clean subsumption is in neither bucket: `cax-sco` and `scm-sco`
     // are both implemented, so the flag means something.
-    assert!(!subjects.contains(&"<http://e/A>".to_string()), "{subjects:?}");
+    assert!(!subjects.iter().any(|i| i == "<http://e/A>"), "{subjects:?}");
     assert_eq!(kind_row(&v, "rdfs:subClassOf")["inside_and_every_rule_implemented"], 1);
 
     // The headline: what the rule table does not fully see, however it came to

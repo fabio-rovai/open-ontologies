@@ -112,11 +112,11 @@ fn two_qualified_constraints_on_one_path_are_both_evaluated() {
         .map(|v| v["message"].as_str().unwrap_or_default().to_string())
         .collect();
     assert!(
-        msgs.contains(&"at least one LEI".to_string()),
+        msgs.iter().any(|i| i == "at least one LEI"),
         "the LEI rule must fire for ex:noLei: {r}"
     );
     assert!(
-        msgs.contains(&"exactly one series id".to_string()),
+        msgs.iter().any(|i| i == "exactly one series id"),
         "the series-id rule must fire for ex:twoSeries: {r}"
     );
     assert_eq!(r["violation_count"], serde_json::json!(2), "{r}");
