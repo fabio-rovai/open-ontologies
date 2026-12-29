@@ -52,6 +52,10 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **`drift` compares every domain and range of a property.** The range of a
+  property with no domain was left out when another property stated one, and of
+  several values only one was compared. `apply migrate` could bridge a property
+  to the wrong replacement.
 - **`onto_documents_report` leaves out facts that `apply` removed (#603).**
   When `apply` took a fact out of the store (for example, one of two chief
   executives that two documents named), the documents report still counted it

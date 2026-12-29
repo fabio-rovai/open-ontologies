@@ -3,7 +3,7 @@
 
 use crate::graph::GraphStore;
 use crate::state::StateDb;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// Drift detection between two ontology versions with self-calibrating confidence.
@@ -225,8 +225,8 @@ impl DriftDetector {
                     iri,
                     kind: "class".to_string(),
                     label: None,
-                    domain: None,
-                    range: None,
+                    domain: BTreeSet::new(),
+                    range: BTreeSet::new(),
                 });
             }
         }
@@ -242,8 +242,8 @@ impl DriftDetector {
                     iri,
                     kind: "property".to_string(),
                     label: None,
-                    domain: None,
-                    range: None,
+                    domain: BTreeSet::new(),
+                    range: BTreeSet::new(),
                 });
             }
         }
@@ -266,10 +266,11 @@ impl DriftDetector {
                     }
                 }
 
-        // Domain/Range
+        // Domain/Range. A UNION, because after one OPTIONAL has bound ?p a
+        // second only extends those rows and drops range-only properties.
         let dr_query = "SELECT ?p ?d ?r WHERE { \
-            OPTIONAL { ?p <http://www.w3.org/2000/01/rdf-schema#domain> ?d } \
-            OPTIONAL { ?p <http://www.w3.org/2000/01/rdf-schema#range> ?r } \
+            { ?p <http://www.w3.org/2000/01/rdf-schema#domain> ?d } UNION \
+            { ?p <http://www.w3.org/2000/01/rdf-schema#range> ?r } \
         }";
         if let Ok(json) = store.sparql_select(dr_query)
             && let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&json)
@@ -279,10 +280,10 @@ impl DriftDetector {
                             let p = p.trim_matches(|c| c == '<' || c == '>');
                             if let Some(entry) = vocab.get_mut(p) {
                                 if let Some(d) = row["d"].as_str() {
-                                    entry.domain = Some(d.trim_matches(|c| c == '<' || c == '>').to_string());
+                                    entry.domain.insert(d.trim_matches(|c| c == '<' || c == '>').to_string());
                                 }
                                 if let Some(r) = row["r"].as_str() {
-                                    entry.range = Some(r.trim_matches(|c| c == '<' || c == '>').to_string());
+                                    entry.range.insert(r.trim_matches(|c| c == '<' || c == '>').to_string());
                                 }
                             }
                         }
@@ -307,7 +308,7 @@ impl DriftDetector {
         // Signal 1: domain/range match
         let domain_range_match = match (v1_entry, v2_entry) {
             (Some(e1), Some(e2)) => e1.domain == e2.domain && e1.range == e2.range
-                && (e1.domain.is_some() || e1.range.is_some()),
+                && (!e1.domain.is_empty() || !e1.range.is_empty()),
             _ => false,
         };
 
@@ -360,8 +361,8 @@ struct VocabEntry {
     iri: String,
     kind: String,
     label: Option<String>,
-    domain: Option<String>,
-    range: Option<String>,
+    domain: BTreeSet<String>,
+    range: BTreeSet<String>,
 }
 
 fn parse_iris(json: &str, var: &str) -> Vec<String> {

@@ -92,6 +92,58 @@ fn test_drift_detects_likely_rename_by_domain_range() {
     assert!(renames[0]["confidence"].as_f64().unwrap() > 0.5);
 }
 
+/// A property that states only a range is still compared by its range when
+/// another property of the same version states a domain.
+#[test]
+fn a_range_only_property_is_compared_by_its_range() {
+    let version = |property: &str| {
+        format!(
+            r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix ex: <http://example.org/> .
+        ex:title a owl:DatatypeProperty ; rdfs:domain ex:Document .
+        ex:{property} a owl:ObjectProperty ; rdfs:range ex:Person .
+    "#
+        )
+    };
+
+    let result = DriftDetector::new(setup())
+        .detect(&version("createdBy"), &version("creator"))
+        .unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+
+    let renames = parsed["likely_renames"].as_array().unwrap();
+    assert_eq!(renames.len(), 1, "{parsed}");
+    assert_eq!(renames[0]["signals"]["domain_range_match"], true, "{parsed}");
+}
+
+/// Several ranges are compared as a set, whatever order they are written in.
+#[test]
+fn several_ranges_match_only_as_the_same_set() {
+    let matches = |old: &str, new: &str| {
+        let version = |property: &str, ranges: &str| {
+            format!(
+                r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix ex: <http://example.org/> .
+        ex:{property} a owl:ObjectProperty ; rdfs:range {ranges} .
+    "#
+            )
+        };
+        let result = DriftDetector::new(setup())
+            .detect(&version("createdBy", old), &version("creator", new))
+            .unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+        parsed["likely_renames"][0]["signals"]["domain_range_match"].as_bool().unwrap()
+    };
+
+    assert!(matches("ex:A , ex:B", "ex:B , ex:A"), "the same set in another order");
+    assert!(!matches("ex:A , ex:B", "ex:C , ex:B"), "only B is shared, written last");
+    assert!(!matches("ex:B , ex:A", "ex:B , ex:C"), "only B is shared, written first");
+}
+
 #[test]
 fn test_drift_label_similarity() {
     let db = setup();
