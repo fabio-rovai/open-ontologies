@@ -1172,7 +1172,7 @@ impl BatchRunner {
             Some(p) => p,
             None => return json!({"error": "plan requires a file path"}),
         };
-        match std::fs::read_to_string(file) {
+        match GraphStore::read_as_turtle(file) {
             Ok(turtle) => {
                 let planner = crate::plan::Planner::new(self.db.clone(), self.graph.clone());
                 // Conservativity ON by default, matching `onto_plan` and the

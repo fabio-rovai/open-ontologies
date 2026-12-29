@@ -4309,8 +4309,8 @@ async fn async_main() -> anyhow::Result<()> {
         }
         Commands::VocabCheck { data } => {
             let (_db, graph) = setup(&cli.data_dir)?;
-            let data_content = std::fs::read_to_string(&data)?;
-            let result = open_ontologies::vocab_check::check_data_vocab(&graph, &data_content, &[])
+            let result = GraphStore::read_as_turtle(&data)
+                .and_then(|data| open_ontologies::vocab_check::check_data_vocab(&graph, &data, &[]))
                 .unwrap_or_else(open_ontologies::output::error_json);
             output_result_checked(&result, cli.pretty);
         }
@@ -4613,7 +4613,7 @@ async fn async_main() -> anyhow::Result<()> {
         // ─── Lifecycle ──────────────────────────────────────────────
         Commands::Plan { file, no_conservativity, no_logic_check } => {
             let (db, graph) = setup(&cli.data_dir)?;
-            let turtle = std::fs::read_to_string(&file)?;
+            let turtle = GraphStore::read_as_turtle(&file);
             let planner = open_ontologies::plan::Planner::new(db, graph);
             // On by default, matching `onto_plan`. A plan whose semantic half
             // is switched off looks identical to one that found nothing, which
@@ -4632,8 +4632,8 @@ async fn async_main() -> anyhow::Result<()> {
                 conservativity: opts,
                 logic: !no_logic_check,
             };
-            let result = planner
-                .plan_with(&turtle, checks)
+            let result = turtle
+                .and_then(|turtle| planner.plan_with(&turtle, checks))
                 .unwrap_or_else(open_ontologies::output::error_json);
             // Exit 1 on an error only, as before. A plan is a report, and a
             // `high` risk_score has always exited 0 when it came from removals;
@@ -4955,11 +4955,6 @@ async fn async_main() -> anyhow::Result<()> {
         } => {
             use open_ontologies::align::{AlignOptions, Cardinality, Scoring};
             let (db, graph) = setup(&cli.data_dir)?;
-            let source_ttl = std::fs::read_to_string(&source)?;
-            let target_ttl = match target {
-                Some(ref t) => Some(std::fs::read_to_string(t)?),
-                None => None,
-            };
             let engine = open_ontologies::align::AlignmentEngine::new(db, graph);
             // The command line has one threshold, so the borderline bucket is
             // empty here exactly as it always was: low == high.
@@ -4968,6 +4963,8 @@ async fn async_main() -> anyhow::Result<()> {
                     let cardinality = Cardinality::parse(&cardinality)?;
                     let min_confidence =
                         min_confidence.unwrap_or_else(|| scoring.default_high_threshold());
+                    let source_ttl = GraphStore::read_as_turtle(&source)?;
+                    let target_ttl = target.as_deref().map(GraphStore::read_as_turtle).transpose()?;
                     engine.align_with_options(
                         &source_ttl,
                         target_ttl.as_deref(),
