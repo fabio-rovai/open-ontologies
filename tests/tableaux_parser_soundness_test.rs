@@ -71,7 +71,7 @@ fn has_self_on_the_left_of_an_inclusion_does_not_make_everything_an_instance() {
         "Person",
     );
     assert!(
-        !s.contains(&"Narcissist".to_string()),
+        !s.iter().any(|i| i == "Narcissist"),
         "Person ⊑ Narcissist is not entailed; the hasSelf restriction was read as ⊤: {s:?}"
     );
 }
@@ -86,7 +86,7 @@ fn a_restriction_without_on_property_does_not_become_top() {
         "#,
         "Person",
     );
-    assert!(!s.contains(&"Odd".to_string()), "Person ⊑ Odd is not entailed: {s:?}");
+    assert!(!s.iter().any(|i| i == "Odd"), "Person ⊑ Odd is not entailed: {s:?}");
 }
 
 #[test]
@@ -104,6 +104,6 @@ fn every_anonymous_inverse_of_a_property_is_its_inverse() {
         ex:Guardian a owl:Class .
     "#;
     let s = supers(ttl, "Parent");
-    assert!(s.contains(&"Adult".to_string()), "Parent ⊑ Adult is entailed: {s:?}");
-    assert!(s.contains(&"Guardian".to_string()), "Parent ⊑ Guardian is entailed: {s:?}");
+    assert!(s.iter().any(|i| i == "Adult"), "Parent ⊑ Adult is entailed: {s:?}");
+    assert!(s.iter().any(|i| i == "Guardian"), "Parent ⊑ Guardian is entailed: {s:?}");
 }

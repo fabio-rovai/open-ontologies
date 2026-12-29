@@ -63,7 +63,7 @@ fn dynamics_register_then_planner_compile_sees_the_schema() {
     register(&db, &add_subclass_schema()).expect("register");
 
     let names = list_names(&db).expect("list");
-    assert!(names.contains(&"add_subclass_edge".to_string()));
+    assert!(names.iter().any(|i| i == "add_subclass_edge"));
 
     // The Planner pulls schemas by lookup. Round-trip must preserve enough
     // structure for compile_domain to emit a well-formed action block.
@@ -168,7 +168,7 @@ fn civex_certifies_against_dynamics_action_and_records_schema_name() {
         "schema name must be in assumptions: {:?}",
         result.certificate.assumptions);
     // Sanity: the reversible flag also surfaces.
-    assert!(result.certificate.assumptions.contains(&"reversible".to_string()));
+    assert!(result.certificate.assumptions.iter().any(|i| i == "reversible"));
 }
 
 #[test]

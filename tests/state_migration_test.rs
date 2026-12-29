@@ -62,9 +62,9 @@ fn upgrades_a_pre_migration_database_and_preserves_rows() {
         let v: i64 = raw.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(v, 0, "fixture should start at user_version 0");
         let cols = columns(&raw, "monitor_watchers");
-        assert!(!cols.contains(&"webhook_url".to_string()));
-        assert!(!cols.contains(&"webhook_headers".to_string()));
-        assert!(!columns(&raw, "align_feedback").contains(&"signals_json".to_string()));
+        assert!(!cols.iter().any(|i| i == "webhook_url"));
+        assert!(!cols.iter().any(|i| i == "webhook_headers"));
+        assert!(!columns(&raw, "align_feedback").iter().any(|i| i == "signals_json"));
     }
 
     let db = StateDb::open(&path).unwrap();
@@ -72,9 +72,9 @@ fn upgrades_a_pre_migration_database_and_preserves_rows() {
 
     let conn = db.conn();
     let watchers = columns(&conn, "monitor_watchers");
-    assert!(watchers.contains(&"webhook_url".to_string()));
-    assert!(watchers.contains(&"webhook_headers".to_string()));
-    assert!(columns(&conn, "align_feedback").contains(&"signals_json".to_string()));
+    assert!(watchers.iter().any(|i| i == "webhook_url"));
+    assert!(watchers.iter().any(|i| i == "webhook_headers"));
+    assert!(columns(&conn, "align_feedback").iter().any(|i| i == "signals_json"));
 
     // Pre-existing rows survive, with their values intact and the new column
     // NULL rather than defaulted over the top of anything.
@@ -114,11 +114,11 @@ fn heals_a_half_applied_migration() {
         let raw = Connection::open(&path).unwrap();
         let cols = columns(&raw, "monitor_watchers");
         assert!(
-            cols.contains(&"webhook_url".to_string()),
+            cols.iter().any(|i| i == "webhook_url"),
             "fixture should already have webhook_url"
         );
         assert!(
-            !cols.contains(&"webhook_headers".to_string()),
+            !cols.iter().any(|i| i == "webhook_headers"),
             "fixture should be missing webhook_headers"
         );
     }
@@ -128,8 +128,8 @@ fn heals_a_half_applied_migration() {
 
     let conn = db.conn();
     let cols = columns(&conn, "monitor_watchers");
-    assert!(cols.contains(&"webhook_url".to_string()));
-    assert!(cols.contains(&"webhook_headers".to_string()));
+    assert!(cols.iter().any(|i| i == "webhook_url"));
+    assert!(cols.iter().any(|i| i == "webhook_headers"));
 
     // The value already stored in the half-applied column is not clobbered by
     // the completing migration.
@@ -217,18 +217,18 @@ fn adds_the_model_fingerprint_columns_and_keeps_the_rows() {
         let v: i64 = raw.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(v, 2, "fixture should start at user_version 2");
         assert!(
-            !columns(&raw, "embeddings").contains(&"model_fp".to_string()),
+            !columns(&raw, "embeddings").iter().any(|i| i == "model_fp"),
             "fixture should predate the column"
         );
-        assert!(!columns(&raw, "hnsw_index_cache").contains(&"model_fp".to_string()));
+        assert!(!columns(&raw, "hnsw_index_cache").iter().any(|i| i == "model_fp"));
     }
 
     let db = StateDb::open(&path).unwrap();
     assert_eq!(db.schema_version().unwrap(), SCHEMA_VERSION);
 
     let conn = db.conn();
-    assert!(columns(&conn, "embeddings").contains(&"model_fp".to_string()));
-    assert!(columns(&conn, "hnsw_index_cache").contains(&"model_fp".to_string()));
+    assert!(columns(&conn, "embeddings").iter().any(|i| i == "model_fp"));
+    assert!(columns(&conn, "hnsw_index_cache").iter().any(|i| i == "model_fp"));
 
     // The vectors survive, and their fingerprint is NULL rather than
     // back-filled with a guess. NULL is the honest answer — nothing recorded
@@ -270,8 +270,8 @@ fn adds_the_verdict_judge_and_source_hash_columns_and_keeps_the_verdicts() {
         let v: i64 = raw.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(v, 3, "fixture should start at user_version 3");
         let cols = columns(&raw, "support_verdicts");
-        assert!(!cols.contains(&"judge".to_string()), "fixture should predate the column");
-        assert!(!cols.contains(&"source_sha256".to_string()));
+        assert!(!cols.iter().any(|i| i == "judge"), "fixture should predate the column");
+        assert!(!cols.iter().any(|i| i == "source_sha256"));
     }
 
     let db = StateDb::open(&path).unwrap();
@@ -279,8 +279,8 @@ fn adds_the_verdict_judge_and_source_hash_columns_and_keeps_the_verdicts() {
 
     let conn = db.conn();
     let cols = columns(&conn, "support_verdicts");
-    assert!(cols.contains(&"judge".to_string()));
-    assert!(cols.contains(&"source_sha256".to_string()));
+    assert!(cols.iter().any(|i| i == "judge"));
+    assert!(cols.iter().any(|i| i == "source_sha256"));
 
     // The old verdict survives as it was, and nothing claims to know who
     // judged it or which copy they read.

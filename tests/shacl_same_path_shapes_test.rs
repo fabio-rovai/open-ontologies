@@ -63,8 +63,8 @@ fn two_not_constraints_on_one_path_are_both_evaluated() {
         .iter()
         .map(|v| v["focus_node"].as_str().unwrap_or_default().to_string())
         .collect();
-    assert!(nodes.contains(&"http://example.org/a".to_string()), "{r}");
-    assert!(nodes.contains(&"http://example.org/b".to_string()), "{r}");
+    assert!(nodes.iter().any(|i| i == "http://example.org/a"), "{r}");
+    assert!(nodes.iter().any(|i| i == "http://example.org/b"), "{r}");
 }
 
 #[test]

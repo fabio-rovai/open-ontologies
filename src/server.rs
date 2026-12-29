@@ -1534,7 +1534,7 @@ impl OpenOntologiesServer {
         let shapes = if input.inline.unwrap_or(false) {
             input.shapes.clone()
         } else {
-            match std::fs::read_to_string(&input.shapes) {
+            match GraphStore::read_as_turtle(&input.shapes) {
                 Ok(c) => c,
                 Err(e) => return Self::err_json(format!("Cannot read shapes file: {}", e)),
             }
@@ -1644,7 +1644,7 @@ impl OpenOntologiesServer {
         let shapes = if input.inline.unwrap_or(false) {
             input.shapes.clone()
         } else {
-            match std::fs::read_to_string(&input.shapes) {
+            match GraphStore::read_as_turtle(&input.shapes) {
                 Ok(c) => c,
                 Err(e) => return Self::err_json(format!("Cannot read shapes file: {}", e)),
             }
@@ -1658,7 +1658,7 @@ impl OpenOntologiesServer {
         let data = if input.inline.unwrap_or(false) {
             input.data.clone()
         } else {
-            match std::fs::read_to_string(&input.data) {
+            match GraphStore::read_as_turtle(&input.data) {
                 Ok(c) => c,
                 Err(e) => return Self::err_json(format!("Cannot read data file: {}", e)),
             }
@@ -3042,7 +3042,7 @@ impl OpenOntologiesServer {
             let shapes = if input.inline_shapes.unwrap_or(false) {
                 shapes_input.clone()
             } else {
-                match std::fs::read_to_string(shapes_input) {
+                match GraphStore::read_as_turtle(shapes_input) {
                     Ok(c) => c,
                     Err(e) => return Self::err_json(format!("Cannot read shapes: {}", e)),
                 }
@@ -3292,7 +3292,7 @@ impl OpenOntologiesServer {
 
         // Read source (file path or inline)
         let source = if std::path::Path::new(&input.source).exists() {
-            match std::fs::read_to_string(&input.source) {
+            match GraphStore::read_as_turtle(&input.source) {
                 Ok(s) => s,
                 Err(e) => return Self::err_json(format!("Failed to read source: {}", e)),
             }
@@ -3304,7 +3304,7 @@ impl OpenOntologiesServer {
         let target = match input.target {
             Some(t) => {
                 if std::path::Path::new(&t).exists() {
-                    match std::fs::read_to_string(&t) {
+                    match GraphStore::read_as_turtle(&t) {
                         Ok(s) => Some(s),
                         Err(e) => return Self::err_json(format!("Failed to read target: {}", e)),
                     }

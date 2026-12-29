@@ -152,8 +152,12 @@ def compare(before, after):
     def rate(row):
         return row["right"] / len(row["picks"])
 
+    # Each run's own summary counts every case it scored. A case that only one
+    # run scored would move the accuracy with no change in what the model picked.
+    summaries = [summarise([rows[i] for i in shared]) for rows in (old, new)]
+
     def both(key):
-        return [before["summary"][key], after["summary"][key]]
+        return [s[key] for s in summaries]
 
     return {
         "same_model": before["model"] == after["model"],

@@ -96,8 +96,8 @@ fn less_than_compares_two_properties_of_the_same_focus_node() {
         .iter()
         .map(|v| v["focus_node"].as_str().unwrap().to_string())
         .collect();
-    assert!(nodes.contains(&"http://example.org/exact".to_string()), "{r}");
-    assert!(nodes.contains(&"http://example.org/long".to_string()), "{r}");
+    assert!(nodes.iter().any(|i: &String| i == "http://example.org/exact"), "{r}");
+    assert!(nodes.iter().any(|i: &String| i == "http://example.org/long"), "{r}");
 }
 
 #[test]

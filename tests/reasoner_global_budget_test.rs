@@ -148,7 +148,7 @@ fn the_classification_budget_bounds_the_run_or_the_run_says_it_does_not() {
          {ms} ms. Widen the ontology."
     );
     assert!(
-        exhausted(&v).contains(&"abox".to_string()),
+        exhausted(&v).iter().any(|i| i == "abox"),
         "the global deadline was spent before the ABox check began, so the ABox \
          check ran outside the budget that is supposed to bound the run: {v}"
     );

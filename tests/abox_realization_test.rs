@@ -87,7 +87,7 @@ fn types_of(v: &serde_json::Value, individual: &str) -> Vec<String> {
 fn an_individual_is_realized_into_a_class_defined_by_equivalence() {
     let v = realized(ONTOLOGY);
     assert!(
-        types_of(&v, "/zombie").contains(&"Zombie".to_string()),
+        types_of(&v, "/zombie").iter().any(|i| i == "Zombie"),
         "an individual meeting every conjunct must be realized, got {:?}",
         types_of(&v, "/zombie")
     );
@@ -98,7 +98,7 @@ fn an_individual_missing_a_conjunct_is_not_realized() {
     let v = realized(ONTOLOGY);
     for who in ["/retired", "/live"] {
         assert!(
-            !types_of(&v, who).contains(&"Zombie".to_string()),
+            !types_of(&v, who).iter().any(|i| i == "Zombie"),
             "{who} satisfies only part of the definition and must not be realized, got {:?}",
             types_of(&v, who)
         );
@@ -109,12 +109,12 @@ fn an_individual_missing_a_conjunct_is_not_realized() {
 fn a_definition_over_a_datatype_flag_is_realized() {
     let v = realized(ONTOLOGY);
     assert!(
-        types_of(&v, "/shut").contains(&"Closed".to_string()),
+        types_of(&v, "/shut").iter().any(|i| i == "Closed"),
         "owl:hasValue on a datatype property must select members, got {:?}",
         types_of(&v, "/shut")
     );
     assert!(
-        !types_of(&v, "/open").contains(&"Closed".to_string()),
+        !types_of(&v, "/open").iter().any(|i| i == "Closed"),
         "the opposite flag value must not match, got {:?}",
         types_of(&v, "/open")
     );
@@ -126,7 +126,7 @@ fn a_subclass_typed_individual_satisfies_a_superclass_conjunct() {
     // role-hierarchy mix-up broke: the class closure was empty, so nothing ever matched.
     let v = realized(ONTOLOGY);
     assert!(
-        types_of(&v, "/zombie").contains(&"Zombie".to_string()),
+        types_of(&v, "/zombie").iter().any(|i| i == "Zombie"),
         "asserted subclass must satisfy a superclass conjunct"
     );
 }
@@ -189,7 +189,7 @@ const UNTYPED: &str = r#"
 fn an_individual_with_no_rdf_type_is_realized() {
     let v = realized(UNTYPED);
     assert!(
-        types_of(&v, "/ghost").contains(&"Haunted".to_string()),
+        types_of(&v, "/ghost").iter().any(|i| i == "Haunted"),
         "an untyped individual meeting every conjunct must be realized; the realizer \
          iterated individual_types, so it never saw this individual at all. got {:?} \
          from {v}",
@@ -201,7 +201,7 @@ fn an_individual_with_no_rdf_type_is_realized() {
 fn an_untyped_individual_missing_a_conjunct_is_not_realized() {
     let v = realized(UNTYPED);
     assert!(
-        !types_of(&v, "/echo").contains(&"Haunted".to_string()),
+        !types_of(&v, "/echo").iter().any(|i| i == "Haunted"),
         "widening the realizer to untyped individuals must not widen what counts as \
          a match; got {:?}",
         types_of(&v, "/echo")
@@ -212,7 +212,7 @@ fn an_untyped_individual_missing_a_conjunct_is_not_realized() {
 fn an_individual_typed_only_by_an_anonymous_class_is_realized() {
     let v = realized(UNTYPED);
     assert!(
-        types_of(&v, "/wraith").contains(&"Haunted".to_string()),
+        types_of(&v, "/wraith").iter().any(|i| i == "Haunted"),
         "an anonymous rdf:type asserts a class expression, and a conjunct of that \
          expression is entailed of the individual just as an asserted edge is; got {:?} \
          from {v}",
@@ -236,7 +236,7 @@ fn some_values_from_sees_anonymous_intersection_types_on_the_object() {
 "#;
     let v = realized(ttl);
     assert!(
-        types_of(&v, "/source").contains(&"Connected".to_string()),
+        types_of(&v, "/source").iter().any(|i| i == "Connected"),
         "the anonymous type on the role target entails :Target; got {:?} from {v}",
         types_of(&v, "/source")
     );

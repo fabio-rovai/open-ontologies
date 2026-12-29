@@ -45,7 +45,7 @@ fn a_property_both_transitive_and_functional_is_reported() {
         "{PREFIXES} ex:partOf a owl:TransitiveProperty, owl:FunctionalProperty ."
     ));
     assert!(
-        kinds(&report).contains(&"transitive_and_functional".to_string()),
+        kinds(&report).iter().any(|i| i == "transitive_and_functional"),
         "{report:#}"
     );
 }
@@ -56,7 +56,7 @@ fn a_property_both_symmetric_and_asymmetric_is_reported() {
         "{PREFIXES} ex:sibling a owl:SymmetricProperty, owl:AsymmetricProperty ."
     ));
     assert!(
-        kinds(&report).contains(&"symmetric_and_asymmetric".to_string()),
+        kinds(&report).iter().any(|i| i == "symmetric_and_asymmetric"),
         "{report:#}"
     );
 }
@@ -69,7 +69,7 @@ fn a_subclass_cycle_is_reported() {
          ex:B rdfs:subClassOf ex:C .
          ex:C rdfs:subClassOf ex:A ."
     ));
-    assert!(kinds(&report).contains(&"subclass_cycle".to_string()), "{report:#}");
+    assert!(kinds(&report).iter().any(|i| i == "subclass_cycle"), "{report:#}");
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn a_sub_property_cycle_is_reported() {
          ex:q rdfs:subPropertyOf ex:p ."
     ));
     assert!(
-        kinds(&report).contains(&"sub_property_cycle".to_string()),
+        kinds(&report).iter().any(|i| i == "sub_property_cycle"),
         "{report:#}"
     );
 }
@@ -94,7 +94,7 @@ fn a_class_disjoint_with_its_own_ancestor_is_reported() {
          ex:Puppy owl:disjointWith ex:Animal ."
     ));
     assert!(
-        kinds(&report).contains(&"disjoint_with_ancestor".to_string()),
+        kinds(&report).iter().any(|i| i == "disjoint_with_ancestor"),
         "a class that is disjoint from something it is also a kind of can have \
          no instances: {report:#}"
     );
@@ -108,7 +108,7 @@ fn a_class_under_two_disjoint_parents_is_reported() {
          ex:Coral  rdfs:subClassOf ex:Plant, ex:Animal ."
     ));
     assert!(
-        kinds(&report).contains(&"inherited_disjoint".to_string()),
+        kinds(&report).iter().any(|i| i == "inherited_disjoint"),
         "{report:#}"
     );
 }
@@ -248,7 +248,7 @@ fn an_inverse_pair_that_is_not_mutual_is_reported() {
         "{PREFIXES} ex:parentOf owl:inverseOf ex:childOf ."
     ));
     assert!(
-        kinds(&report).contains(&"inverse_not_mutual".to_string()),
+        kinds(&report).iter().any(|i| i == "inverse_not_mutual"),
         "one direction was declared and the other was not: {report:#}"
     );
 }
@@ -261,7 +261,7 @@ fn a_mutual_inverse_pair_is_not_reported() {
          ex:childOf  owl:inverseOf ex:parentOf ."
     ));
     assert!(
-        !kinds(&report).contains(&"inverse_not_mutual".to_string()),
+        !kinds(&report).iter().any(|i| i == "inverse_not_mutual"),
         "{report:#}"
     );
 }
@@ -269,7 +269,7 @@ fn a_mutual_inverse_pair_is_not_reported() {
 #[test]
 fn a_property_declared_its_own_inverse_without_being_symmetric_is_reported() {
     let report = check(&format!("{PREFIXES} ex:marriedTo owl:inverseOf ex:marriedTo ."));
-    assert!(kinds(&report).contains(&"self_inverse".to_string()), "{report:#}");
+    assert!(kinds(&report).iter().any(|i| i == "self_inverse"), "{report:#}");
 }
 
 #[test]
@@ -298,8 +298,8 @@ fn the_report_names_every_kind_it_looked_for() {
         .map(|k| k.as_str().unwrap().to_string())
         .collect();
     assert_eq!(checked.len(), 8, "eight kinds are implemented: {checked:?}");
-    assert!(checked.contains(&"transitive_and_functional".to_string()));
-    assert!(checked.contains(&"disjoint_with_ancestor".to_string()));
+    assert!(checked.iter().any(|i| i == "transitive_and_functional"));
+    assert!(checked.iter().any(|i| i == "disjoint_with_ancestor"));
 }
 
 #[test]

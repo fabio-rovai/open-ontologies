@@ -42,6 +42,12 @@ All notable changes to Open Ontologies are documented here.
 - **`open-ontologies-lite` 0.6.0.** This is the first Python release of
   open-ontologies-lite since 0.5.0 in August. It includes all of the changes to
   the Python package that have been recorded in 2.0.1, 2.1.0, 2.2.0 and 3.0.0.
+- **`plan` and `vocab-check` read RDF/XML, and with `align` relative-IRI Turtle.**
+  `plan` (CLI and `batch`) and `vocab-check` (CLI and MCP) gave a file as it is
+  to the Turtle parser, so an RDF/XML `.owl` file that `load` takes failed with
+  a parse error. Turtle with relative IRIs failed there too, and in `align`
+  (CLI and MCP). They now read a file like `load` does. On the command line, a
+  file that cannot be read is now a JSON `error`, still with exit code 1.
 - **`drift`, and `diff` in a `batch`, read RDF/XML and relative-IRI Turtle.**
   CLI `drift` and the `batch` forms of `diff` and `drift` gave the raw file to
   the Turtle parser, so an RDF/XML `.owl` file failed with "Invalid IRI code
@@ -49,9 +55,30 @@ All notable changes to Open Ontologies are documented here.
   while CLI `diff` and `onto_diff` read both since #317. They now read the
   files the same way, with relative IRIs in both versions resolved against the
   old file.
+- **A SHACL shapes file can be in any format that `load` reads.** `shacl` (CLI
+  and `batch`), `extend --shapes`, `onto_shacl`, `onto_shacl_check` and
+  `onto_extend` gave the shapes file as it is to the Turtle parser. Shapes in
+  RDF/XML failed with "Invalid IRI code point", and shapes named with a
+  relative IRI, such as `<#PersonShape>`, with "No scheme found in an absolute
+  IRI". On the command line, a shapes file that `shacl` cannot read is now a
+  JSON `error`, still with exit code 1.
 
 ### Fixed
 
+- **A failing CLI command keeps its exit code on a persistent store.** The
+  process ran RocksDB's static destructors while the store was still open, and
+  its timer thread sometimes crashed on them. The shell then saw 139 instead of
+  1. On a busy machine this was 87 of 1,899 runs, and is now 0 of 1,939 (#616).
+- **`drift` compares every domain and range of a property.** The range of a
+  property with no domain was left out when another property stated one, and of
+  several values only one was compared. `apply migrate` could bridge a property
+  to the wrong replacement.
+- **`benchmark/tool_choice` compares two runs on the cases they share.** The
+  accuracy in `compare` counted every case each run had scored, so a failing
+  case that the second run skipped raised it although no pick had changed. It
+  now counts the cases both runs scored. The request to empty the store also
+  says that the ontology came from a file, because `onto_unload` empties the
+  store only then.
 - **`onto_documents_report` leaves out facts that `apply` removed (#603).**
   When `apply` took a fact out of the store (for example, one of two chief
   executives that two documents named), the documents report still counted it
@@ -95,6 +122,10 @@ All notable changes to Open Ontologies are documented here.
   replaces the whole store, and that also removed the graph that records which
   document and quote each fact came from. A `delta` never touched it. A reload
   now leaves it in place as well.
+- **YAML and NDJSON ingestion reject shapes they cannot map.** A YAML file with
+  a single record gave zero rows, and YAML items or NDJSON lines that were not
+  records were dropped without a word. A single record is now one row, as in
+  JSON, and anything else is an error that names the item's index or the line.
 
 ## [3.0.0] - 2026-12-27
 

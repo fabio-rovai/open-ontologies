@@ -20,7 +20,8 @@ the script.
 
 One run is a small sample. Each request is asked three times by default, and
 `--repeats` changes that. Read the list of cases that changed before the headline
-accuracy.
+accuracy. `compare` counts only the cases both runs scored, so a case that one run
+skipped does not move its accuracy.
 
 Every call sends the whole tool list, so a run reads several million tokens. The
 script caches the list, which makes most of them cheaper.
