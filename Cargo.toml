@@ -39,6 +39,7 @@ name = "open-ontologies"
 path = "src/main.rs"
 
 [dependencies]
+tempfile = "3"
 # `is_daemon_alive` runs on every proxy-able invocation; a bare kill(pid, 0)
 # avoids forking /bin/kill on the daemon's own hot path.
 libc = "0.2"
@@ -128,7 +129,6 @@ turbovec = ["dep:turbovec", "embeddings"]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
 
 [dev-dependencies]
-tempfile = "3"
 wat = "1.256.0"
 # Already a normal dependency; repeated here so a test can assert that a
 # `config.toml` section really does carry the key it claims to. A setting that

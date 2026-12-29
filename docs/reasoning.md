@@ -98,6 +98,32 @@ settle its kind, nothing is inferred and the answer is withheld as before.
 | `owl-rl` | + transitive/symmetric/inverse, property chains, sameAs, functional properties, keys, equivalentClass. 24 of the 37 |
 | `owl-rl-ext` | + someValuesFrom, allValuesFrom, hasValue, intersectionOf, unionOf, a qualified maximum cardinality of one. All 37 |
 | `owl-dl` | SROIQ(D) tableaux: satisfiability, classification, ABox reasoning, nominals, self restrictions, reflexive, irreflexive and asymmetric properties, disjoint properties, negative assertions, property chains, data properties and datatypes, keys. The graph is checked against OWL 2 DL first. |
+| `owl-dl-sabrina` | The same task as `owl-dl`, answered by [SABRINA](https://github.com/TheHugoHypothesis/sabrina-reasoner): consistency, unsatisfiable classes and the class hierarchy. |
+
+### SABRINA as an alternative reasoner
+
+The `owl-dl-sabrina` profile uses SABRINA instead of the built-in tableau.
+SABRINA is a separate OWL 2 DL reasoner written in Lean 4 by
+[@TheHugoHypothesis](https://github.com/TheHugoHypothesis).
+
+Download `sabrina-query` from the
+[SABRINA releases page](https://github.com/TheHugoHypothesis/sabrina-reasoner/releases)
+and put it on the `PATH`, or set `OO_SABRINA` to its path. Open Ontologies never
+downloads it.
+
+```sh
+open-ontologies load ontology.ttl
+open-ontologies reason --profile owl-dl-sabrina
+```
+
+SABRINA marks an answer as `lean_verified` when it has proved it. Open Ontologies
+does not repeat that check, and reports an answer without the mark as undecided.
+The run stops at the `classify_timeout_ms` ceiling, and is then undecided too.
+
+Both reasoners were run on the 315 ontology files under 60 KB in this
+repository, with SABRINA 1.5.0. Both of them decided 139 and agreed on all of
+those. SABRINA decided 32 that the tableau left open, and the tableau decided 53
+that SABRINA left open.
 
 ## Durable derivation tracking
 

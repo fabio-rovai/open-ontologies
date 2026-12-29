@@ -1094,6 +1094,17 @@ jobs:
         run: OO_REQUIRE_FIXTURES=1 cargo test --test rule_syntax_frontend_test -- --nocapture
       - name: The emitted Horn rule table, round-tripped through oo-horn
         run: OO_REQUIRE_FIXTURES=1 cargo test --test reason_horn_emit_test -- --nocapture
+      - name: The SABRINA profile, against the real SABRINA
+        # The other tests in this file use a stand-in that prints recorded
+        # answers, which cannot notice that SABRINA reads its flags or writes
+        # its JSON another way. The binary is pinned by digest.
+        run: |
+          set -euo pipefail
+          export OO_SABRINA="$RUNNER_TEMP/sabrina-query"
+          curl -fsSL --retry 5 --retry-all-errors -o "$OO_SABRINA" https://github.com/TheHugoHypothesis/sabrina-reasoner/releases/download/v1.5.0/sabrina-query-linux-x86_64
+          echo "55eeaeeb7022f73edf26631c13c528fff4cda532162bb76ad07d19725b31e54b  $OO_SABRINA" | sha256sum --check
+          chmod +x "$OO_SABRINA"
+          OO_REQUIRE_FIXTURES=1 cargo test --test sabrina_test -- --nocapture
       # THE SECOND KERNEL.
       #
       # `isabelle/` is an independent formalisation of the same Horn certificate

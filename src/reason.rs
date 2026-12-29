@@ -2013,6 +2013,11 @@ pub enum InferenceTarget {
 
 pub struct Reasoner;
 
+/// The profiles that a separate OWL 2 DL reasoner answers, with no rule trace.
+fn is_dl(profile: &str) -> bool {
+    profile == "owl-dl" || profile == crate::sabrina::PROFILE
+}
+
 impl Reasoner {
     pub fn run(
         graph: &Arc<GraphStore>,
@@ -2094,7 +2099,7 @@ impl Reasoner {
         graph: &Arc<GraphStore>,
         profile: &str,
     ) -> anyhow::Result<DerivationGraph> {
-        if profile == "owl-dl" {
+        if is_dl(profile) {
             anyhow::bail!(
                 "the owl-dl tableaux path records no rule applications, so there is no derivation \
                  DAG to explain from; run rdfs, owl-rl or owl-rl-ext"
@@ -2112,7 +2117,7 @@ impl Reasoner {
         graph: &Arc<GraphStore>,
         profile: &str,
     ) -> anyhow::Result<DerivationGraph> {
-        if profile == "owl-dl" {
+        if is_dl(profile) {
             anyhow::bail!(
                 "the owl-dl tableaux path records no rule applications, so there is no derivation \
                  DAG to record; run rdfs, owl-rl or owl-rl-ext"
@@ -2204,7 +2209,7 @@ impl Reasoner {
         track_derivations: bool,
     ) -> anyhow::Result<String> {
         anyhow::ensure!(
-            !track_derivations || (materialize && profile != "owl-dl"),
+            !track_derivations || (materialize && !is_dl(profile)),
             "track_derivations requires materialising RDFS/OWL-RL reasoning"
         );
         Self::run_scoped_capturing(
@@ -2234,7 +2239,7 @@ impl Reasoner {
         track_derivations: bool,
     ) -> anyhow::Result<String> {
         let (scope, manifest) = crate::temporal::resolve(graph, request)?;
-        if !scope.is_all_graphs() && profile == "owl-dl" {
+        if !scope.is_all_graphs() && is_dl(profile) {
             anyhow::bail!(
                 "the owl-dl tableaux path reads the whole store and has no scoped form yet \
                  (src/tableaux.rs reads GraphStore::all_triples), so a snapshot argument here \
@@ -2281,11 +2286,11 @@ impl Reasoner {
         capture: Option<&mut Capture>,
         track_derivations: bool,
     ) -> anyhow::Result<String> {
-        // Delegate OWL-DL to tableaux reasoner
-        if profile == "owl-dl" {
+        // Delegate OWL-DL to a reasoner of its own: the tableau, or SABRINA.
+        if is_dl(profile) {
             if certificate_dir.is_some() {
                 anyhow::bail!(
-                    "the owl-dl tableaux path emits no derivation certificate; \
+                    "the owl-dl profiles emit no derivation certificate; \
                      run rdfs, owl-rl or owl-rl-ext for a certified run"
                 );
             }
@@ -2293,7 +2298,7 @@ impl Reasoner {
                 // Say so rather than materialise into the default graph while
                 // the caller believes the inferences were kept apart.
                 anyhow::bail!(
-                    "the owl-dl tableaux path does not yet write to {INFERRED_GRAPH}; \
+                    "the owl-dl profiles do not yet write to {INFERRED_GRAPH}; \
                      run it with the default target, or use owl-rl / owl-rl-ext"
                 );
             }
@@ -2304,13 +2309,17 @@ impl Reasoner {
             // ambiguous between "read everything" and "older build".
             // The OWL 2 DL verdict is judged on the graph as given, and decides
             // which reading of it the tableau gets: see `owl2_dl::run_tableau`.
-            let raw = crate::owl2_dl::run_tableau(graph, materialize)?;
+            let raw = if profile == crate::sabrina::PROFILE {
+                crate::sabrina::run(graph, materialize)?
+            } else {
+                crate::owl2_dl::run_tableau(graph, materialize)?
+            };
             let mut parsed: serde_json::Value = serde_json::from_str(&raw)?;
             if parsed.is_object() {
                 parsed["scope"] = manifest.to_json();
                 parsed["truth_maintenance"] = serde_json::json!({
                     "supported": false,
-                    "reason": "The tableaux path does not capture ground rule instances; its materialisations have no durable dependency guarantee."
+                    "reason": "The owl-dl profiles do not capture ground rule instances; its materialisations have no durable dependency guarantee."
                 });
                 return Ok(parsed.to_string());
             }
