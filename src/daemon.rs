@@ -25,8 +25,17 @@ pub fn read_daemon_info(data_dir: &str) -> Option<DaemonInfo> {
 }
 
 fn write_daemon_info(data_dir: &str, info: &DaemonInfo) -> anyhow::Result<()> {
-    let path = daemon_file_path(data_dir);
-    std::fs::write(path, serde_json::to_string_pretty(info)?)?;
+    use std::io::Write;
+    // The file holds the bearer token, so only its owner may read it. A new
+    // file, because the mode of one that exists is not changed by opening it.
+    remove_daemon_info(data_dir);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
+        .open(daemon_file_path(data_dir))?
+        .write_all(serde_json::to_string_pretty(info)?.as_bytes())?;
     Ok(())
 }
 
@@ -135,7 +144,8 @@ pub fn start_daemon(
     cmd.arg("--host").arg(host);
     cmd.arg("--port").arg(port.to_string());
     if let Some(ref t) = token {
-        cmd.arg("--token").arg(t);
+        // Not an argument: every user on the machine can list those.
+        cmd.env("OPEN_ONTOLOGIES_TOKEN", t);
     }
     cmd.stdout(std::process::Stdio::null());
     cmd.stderr(std::process::Stdio::null());

@@ -580,6 +580,20 @@ struct Tx {
     /// Anonymous expressions, data ranges, lists and facets written inline.
     inline: Vec<BlankNode>,
     anons: Vec<BlankNode>,
+    path: crate::nesting::ExpressionPath,
+}
+
+impl Tx {
+    /// Write the expression at `b`, unless it does not unfold to a
+    /// finite tree within the limits.
+    fn nested(&mut self, b: &BlankNode, write: impl FnOnce(&mut Tx) -> R<String>) -> R<String> {
+        if !self.path.enter(&b.to_string()) {
+            return Err("an expression that contains itself, or is nested or shared past the limit".into());
+        }
+        let out = write(self);
+        self.path.leave();
+        out
+    }
 }
 
 #[derive(Default)]
@@ -767,7 +781,7 @@ impl<'a> Writer<'a> {
     fn ce(&self, t: &Term, tx: &mut Tx) -> R<String> {
         match t {
             Term::NamedNode(n) => Ok(self.iri(n)),
-            Term::BlankNode(b) => self.class_node(b, tx),
+            Term::BlankNode(b) => tx.nested(b, |tx| self.class_node(b, tx)),
             _ => Err("a literal where a class expression belongs".into()),
         }
     }
@@ -907,7 +921,7 @@ impl<'a> Writer<'a> {
     fn dr(&self, t: &Term, tx: &mut Tx) -> R<String> {
         match t {
             Term::NamedNode(n) => Ok(self.iri(n)),
-            Term::BlankNode(b) => self.data_range_node(b, tx),
+            Term::BlankNode(b) => tx.nested(b, |tx| self.data_range_node(b, tx)),
             _ => Err("a literal where a data range belongs".into()),
         }
     }

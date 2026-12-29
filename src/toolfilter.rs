@@ -684,6 +684,21 @@ pub fn annotations_for(tool: &str) -> Option<ToolAnnotations> {
     Some(hints.open_world(OPEN_WORLD_TOOLS.contains(&tool)))
 }
 
+/// The tools a `/api` route stands for, all of which the operator's filter must
+/// allow. `/batch` is not here: each of its commands is checked by itself. An
+/// update can add and remove anything, so it needs both of those tools.
+pub fn tools_of_route(path: &str) -> &'static [&'static str] {
+    match path.trim_end_matches('/') {
+        "/stats" => &["onto_stats"],
+        "/query" => &["onto_query"],
+        "/update" => &["onto_load", "onto_clear"],
+        "/load" | "/load-turtle" => &["onto_load"],
+        "/save" => &["onto_save"],
+        "/lineage" => &["onto_lineage"],
+        _ => &[],
+    }
+}
+
 /// Label every tool in the router with [`annotations_for`].
 pub fn annotate<S>(router: &mut ToolRouter<S>) {
     for (name, route) in router.map.iter_mut() {

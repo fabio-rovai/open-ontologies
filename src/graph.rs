@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use oxigraph::io::{JsonLdProfileSet, RdfFormat, RdfParser, RdfSerializer};
 use oxigraph::model::*;
-use oxigraph::sparql::{QueryResults, SparqlEvaluator};
+use oxigraph::sparql::QueryResults;
 use oxigraph::store::Store;
 
 use crate::truth_maintenance::{self as tms, Ledger, SourceQuad};
@@ -701,6 +701,7 @@ impl GraphStore {
         base_iri: Option<&str>,
         replace: bool,
     ) -> anyhow::Result<usize> {
+        crate::nesting::check_rdf(content, format)?;
         let reader = Cursor::new(content.as_bytes());
         let mut parser = RdfParser::from_format(format);
         if let Some(base) = base_iri {
@@ -795,6 +796,7 @@ impl GraphStore {
                 // all, which is most published RDF/XML: LUBM's generated data
                 // would not load a single triple before this. OFN needs none:
                 // its grammar admits only absolute IRIs.
+                crate::nesting::check_rdf(content, format)?;
                 let mut parser = RdfParser::from_format(format);
                 if let Some(base) = base {
                     parser = parser.with_base_iri(base)?;
@@ -945,6 +947,7 @@ impl GraphStore {
     pub fn validate_file(path: &str) -> anyhow::Result<ValidationCounts> {
         let content = std::fs::read_to_string(path)?;
         if let SourceFormat::Rdf(format) = Self::detect_source_format(path, &content) {
+            crate::nesting::check_rdf(&content, format)?;
             let reader = Cursor::new(content.as_bytes());
             let mut parser = RdfParser::from_format(format);
             if let Some(base) = Self::file_base_iri(path) {
@@ -1051,7 +1054,7 @@ impl GraphStore {
         query: &str,
     ) -> anyhow::Result<Vec<std::collections::HashMap<String, Term>>> {
         let store = &self.store;
-        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        let mut prepared = crate::nesting::parse_query(query)?;
         self.union_without_ledger(prepared.dataset_mut())?;
         let QueryResults::Solutions(solutions) = prepared.on_store(store).execute()? else {
             anyhow::bail!("term selection needs a SELECT query");
@@ -1090,7 +1093,7 @@ impl GraphStore {
         query: &str,
         mut visit: impl FnMut(&oxigraph::sparql::QuerySolution) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
-        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        let mut prepared = crate::nesting::parse_query(query)?;
         self.union_without_ledger(prepared.dataset_mut())?;
         let QueryResults::Solutions(solutions) = prepared.on_store(&self.store).execute()? else {
             anyhow::bail!("visiting solutions needs a SELECT query");
@@ -1131,7 +1134,7 @@ impl GraphStore {
         terms: &[Term],
     ) -> anyhow::Result<Vec<Vec<std::collections::HashMap<String, String>>>> {
         let store = &self.store;
-        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        let mut prepared = crate::nesting::parse_query(query)?;
         self.union_without_ledger(prepared.dataset_mut())?;
         let variable = Variable::new(var)?;
         let mut out = Vec::with_capacity(terms.len());
@@ -1171,7 +1174,7 @@ impl GraphStore {
         union_default_graph: bool,
     ) -> anyhow::Result<String> {
         let store = &self.store;
-        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        let mut prepared = crate::nesting::parse_query(query)?;
         if union_default_graph {
             self.union_without_ledger(prepared.dataset_mut())?;
         }
@@ -1231,6 +1234,7 @@ impl GraphStore {
         update: &str,
         retract: bool,
     ) -> anyhow::Result<usize> {
+        crate::nesting::check_sparql(update)?;
         let mut revision = self.revision.lock().unwrap_or_else(|e| e.into_inner());
         let mut txn = self.store.start_transaction()?;
         let delta = tms::update::execute(&mut txn, update, retract)?;
@@ -1466,7 +1470,7 @@ impl GraphStore {
         }";
 
         let count_from_query = |q: &str| -> usize {
-            let Ok(prepared) = SparqlEvaluator::new().parse_query(q) else { return 0 };
+            let Ok(prepared) = crate::nesting::parse_query(q) else { return 0 };
             let Ok(QueryResults::Solutions(solutions)) = prepared
                 .on_store(store)
                 .execute()
@@ -1866,7 +1870,7 @@ impl GraphStore {
     ///
     /// [`set_available_named_graphs`]: https://docs.rs/spareval
     pub fn sparql_select_scoped(&self, query: &str, scope: &ReadScope) -> anyhow::Result<String> {
-        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        let mut prepared = crate::nesting::parse_query(query)?;
         self.apply_scope_to_dataset(prepared.dataset_mut(), scope, &[])?;
         Self::render(prepared.on_store(&self.store).execute()?)
     }
@@ -1889,7 +1893,7 @@ impl GraphStore {
         scope: &ReadScope,
         extra_named_graphs: &[&str],
     ) -> anyhow::Result<String> {
-        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        let mut prepared = crate::nesting::parse_query(query)?;
         self.apply_scope_to_dataset(prepared.dataset_mut(), scope, extra_named_graphs)?;
         Self::render(prepared.on_store(store).execute()?)
     }
@@ -1903,7 +1907,7 @@ impl GraphStore {
         scope: &ReadScope,
         extra_named_graphs: &[&str],
     ) -> anyhow::Result<bool> {
-        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        let mut prepared = crate::nesting::parse_query(query)?;
         self.apply_scope_to_dataset(prepared.dataset_mut(), scope, extra_named_graphs)?;
         let QueryResults::Boolean(value) = prepared.on_store(store).execute()? else {
             anyhow::bail!("scoped ASK evaluation needs an ASK query");
@@ -1922,7 +1926,7 @@ impl GraphStore {
         scope: &ReadScope,
         extra_named_graphs: &[&str],
     ) -> anyhow::Result<Vec<std::collections::HashMap<String, String>>> {
-        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        let mut prepared = crate::nesting::parse_query(query)?;
         self.apply_scope_to_dataset(prepared.dataset_mut(), scope, extra_named_graphs)?;
         for (var, term) in bindings {
             prepared = prepared.substitute_variable(Variable::new(var)?, term.clone());
@@ -1977,7 +1981,7 @@ impl GraphStore {
         scope: &ReadScope,
         extra_named_graphs: &[&str],
     ) -> anyhow::Result<Vec<Vec<std::collections::HashMap<String, String>>>> {
-        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        let mut prepared = crate::nesting::parse_query(query)?;
         self.apply_scope_to_dataset(prepared.dataset_mut(), scope, extra_named_graphs)?;
         for (name, term) in constants {
             prepared = prepared.substitute_variable(Variable::new(name)?, term.clone());
@@ -2023,7 +2027,7 @@ impl GraphStore {
         scope: &ReadScope,
     ) -> anyhow::Result<Vec<Vec<std::collections::HashMap<String, String>>>> {
         let store = &self.store;
-        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        let mut prepared = crate::nesting::parse_query(query)?;
         self.apply_scope_to_dataset(prepared.dataset_mut(), scope, &[])?;
         let variable = Variable::new(var)?;
         let mut out = Vec::with_capacity(terms.len());
@@ -2072,7 +2076,7 @@ impl GraphStore {
         scope: &ReadScope,
     ) -> anyhow::Result<Vec<std::collections::HashMap<String, String>>> {
         let store = &self.store;
-        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        let mut prepared = crate::nesting::parse_query(query)?;
         self.apply_scope_to_dataset(prepared.dataset_mut(), scope, &[])?;
         for (var, term) in bindings {
             prepared = prepared.substitute_variable(Variable::new(var)?, term.clone());
@@ -2108,7 +2112,7 @@ impl GraphStore {
         scope: &ReadScope,
     ) -> anyhow::Result<bool> {
         let store = &self.store;
-        let mut prepared = SparqlEvaluator::new().parse_query(query)?;
+        let mut prepared = crate::nesting::parse_query(query)?;
         self.apply_scope_to_dataset(prepared.dataset_mut(), scope, &[])?;
         for (var, term) in bindings {
             prepared = prepared.substitute_variable(Variable::new(var)?, term.clone());
@@ -2540,6 +2544,7 @@ impl GraphStore {
         format: &str,
     ) -> anyhow::Result<Vec<(String, String, String)>> {
         let rdf_format = Self::parse_format(format)?;
+        crate::nesting::check_rdf(text, rdf_format)?;
         let reader = Cursor::new(text.as_bytes());
         let quads: Vec<Quad> = RdfParser::from_format(rdf_format)
             .for_reader(reader)

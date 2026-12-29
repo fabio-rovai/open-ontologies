@@ -6,10 +6,11 @@
 //! Speaks newline-delimited JSON over `SOCK_STREAM`.
 //! Supported actions:
 //!   - `ground`            — check if triples exist in the graph store
-//!   - `check_consistency` — add triples temporarily and look for contradictions
+//!   - `check_consistency` — add triples to a copy of the graph and look for contradictions
 
 use std::sync::Arc;
 
+use oxigraph::model::{Literal, NamedNode, Term};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
@@ -192,59 +193,36 @@ fn ground_with_prefixes(
     let p_prefixes: &[&str] = if p_has_scheme { &[""] } else { PREDICATE_PREFIXES };
     let o_prefixes: &[&str] = if o_has_scheme { &[""] } else { ENTITY_PREFIXES };
 
-    let best_evidence: u64 = 0;
     let mut best_contra: u64 = 0;
 
+    // The terms are built and written by the RDF library, never spliced from
+    // the request, so a name holding `>` or a quote stays a name. A string that
+    // is not an IRI matches nothing in that position.
+    let count = |pattern: &str| run_count_query(graph, &format!("SELECT (COUNT(*) AS ?c) WHERE {{ {pattern} }}"));
     for sp in s_prefixes {
+        let Ok(s) = NamedNode::new(format!("{sp}{s}")) else { continue };
         for pp in p_prefixes {
+            let Ok(p) = NamedNode::new(format!("{pp}{p}")) else { continue };
             for op in o_prefixes {
-                let full_s = format!("{sp}{s}");
-                let full_p = format!("{pp}{p}");
                 let full_o = format!("{op}{o}");
+                let lit = Literal::new_simple_literal(&full_o);
+                let iri = NamedNode::new(full_o).ok();
 
-                // Try as IRI object
-                let iri_query = format!(
-                    "SELECT (COUNT(*) AS ?c) WHERE {{ <{full_s}> <{full_p}> <{full_o}> }}"
-                );
-                let iri_count = run_count_query(graph, &iri_query);
-
-                // Also try as literal object (for dates, strings, etc.)
-                let lit_query = format!(
-                    "SELECT (COUNT(*) AS ?c) WHERE {{ <{full_s}> <{full_p}> \"{full_o}\" }}"
-                );
-                let lit_count = run_count_query(graph, &lit_query);
-
-                let evidence = iri_count + lit_count;
+                // As an IRI object, and as a literal (for dates, strings, etc.)
+                let as_iri = iri.as_ref().map_or(0, |o| count(&format!("{s} {p} {o}")));
+                let evidence = as_iri + count(&format!("{s} {p} {lit}"));
+                let contra = iri.as_ref().map_or(0, |o| {
+                    count(&format!("{s} {p} ?val . FILTER(?val != {o} && ?val != {lit})"))
+                });
                 if evidence > 0 {
-                    // Found a match — check contradictions with same prefix combo
-                    let contra_query = format!(
-                        "SELECT (COUNT(*) AS ?c) WHERE {{ \
-                            <{full_s}> <{full_p}> ?val . \
-                            FILTER(?val != <{full_o}> && ?val != \"{full_o}\") \
-                        }}"
-                    );
-                    let contra = run_count_query(graph, &contra_query);
                     return (evidence, contra);
                 }
-
-                // Track best contradiction count even without evidence
-                if best_evidence == 0 {
-                    let contra_query = format!(
-                        "SELECT (COUNT(*) AS ?c) WHERE {{ \
-                            <{full_s}> <{full_p}> ?val . \
-                            FILTER(?val != <{full_o}> && ?val != \"{full_o}\") \
-                        }}"
-                    );
-                    let contra = run_count_query(graph, &contra_query);
-                    if contra > best_contra {
-                        best_contra = contra;
-                    }
-                }
+                best_contra = best_contra.max(contra);
             }
         }
     }
 
-    (best_evidence, best_contra)
+    (0, best_contra)
 }
 
 // ── Ground ───────────────────────────────────────────────────────────
@@ -282,28 +260,20 @@ fn handle_check_consistency(
     graph: &Arc<GraphStore>,
     triples: &[Triple],
 ) -> serde_json::Value {
-    // Build INSERT DATA body
-    let mut insert_body = String::new();
-    for t in triples {
-        insert_body.push_str(&format!("<{}> <{}> ", t.s, t.p));
-        // Heuristic: if object looks like a URI, use <>, otherwise literal
-        if t.o.starts_with("http://") || t.o.starts_with("https://") || t.o.starts_with("urn:") {
-            insert_body.push_str(&format!("<{}> .\n", t.o));
-        } else {
-            insert_body.push_str(&format!("\"{}\" .\n", t.o));
+    // The check runs on a copy. It used to insert the triples into the live
+    // graph and delete them afterwards, which deleted any of them the graph
+    // already held and showed the rest to every other client meanwhile.
+    let copy = match copy_with(graph, triples) {
+        Ok(copy) => copy,
+        Err(e) => {
+            return serde_json::json!({
+                "consistent": false,
+                "contradiction_count": 0,
+                "explanation": format!("failed to insert triples: {e}")
+            });
         }
-    }
-
-    let insert_sparql = format!("INSERT DATA {{ {} }}", insert_body);
-
-    // Insert the triples temporarily
-    if let Err(e) = graph.sparql_update(&insert_sparql) {
-        return serde_json::json!({
-            "consistent": false,
-            "contradiction_count": 0,
-            "explanation": format!("failed to insert triples: {e}")
-        });
-    }
+    };
+    let graph = &copy;
 
     // Run OWL-RL reasoning (non-materialising probe)
     let reason_result = Reasoner::run(graph, "owl-rl", false);
@@ -341,12 +311,6 @@ fn handle_check_consistency(
         }
     };
 
-    // Remove the temporarily inserted triples
-    let delete_sparql = format!("DELETE DATA {{ {} }}", insert_body);
-    if let Err(e) = graph.sparql_update(&delete_sparql) {
-        warn!("Failed to clean up temporary triples: {e}");
-    }
-
     serde_json::to_value(ConsistencyResponse {
         consistent: total_contradictions == 0,
         contradiction_count: total_contradictions,
@@ -356,6 +320,24 @@ fn handle_check_consistency(
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────
+
+/// A copy of the graph that also holds `triples`. An object that looks like an
+/// IRI is read as one, and any other object as a literal.
+fn copy_with(graph: &GraphStore, triples: &[Triple]) -> anyhow::Result<Arc<GraphStore>> {
+    let mut nquads = graph.serialize("nquads")?;
+    for t in triples {
+        let (s, p) = (NamedNode::new(&t.s)?, NamedNode::new(&t.p)?);
+        let o: Term = if ["http://", "https://", "urn:"].iter().any(|scheme| t.o.starts_with(scheme)) {
+            NamedNode::new(&t.o)?.into()
+        } else {
+            Literal::new_simple_literal(&t.o).into()
+        };
+        nquads.push_str(&format!("{s} {p} {o} .\n"));
+    }
+    let copy = GraphStore::new();
+    copy.load_nquads(&nquads)?;
+    Ok(Arc::new(copy))
+}
 
 /// Run a SPARQL SELECT that returns a single `?c` count value.
 fn run_count_query(graph: &Arc<GraphStore>, query: &str) -> u64 {

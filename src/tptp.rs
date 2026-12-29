@@ -2958,6 +2958,8 @@ struct Reader {
     reduced: BTreeMap<String, (u64, String)>,
     inferred_object: BTreeSet<String>,
     inferred_data: BTreeSet<String>,
+    /// The class expressions being read, outermost first.
+    path: crate::nesting::ExpressionPath,
 }
 
 /// Strip the N-Triples spelling oxigraph hands back: `<iri>` becomes `iri`,
@@ -2995,6 +2997,7 @@ impl Reader {
             reduced: BTreeMap::new(),
             inferred_object: BTreeSet::new(),
             inferred_data: BTreeSet::new(),
+            path: Default::default(),
         };
         r.collect_declarations();
         r
@@ -3175,6 +3178,19 @@ impl Reader {
     /// Read a class expression. `None` means outside the fragment; the reason
     /// has already been recorded.
     fn concept(&mut self, node: &str) -> Option<Concept> {
+        if !self.path.enter(node) {
+            self.drop(
+                "class expression that contains itself, or is nested or shared past the limit",
+                "a class expression is a finite tree, and this one does not unfold to a readable one",
+            );
+            return None;
+        }
+        let concept = self.concept_of(node);
+        self.path.leave();
+        concept
+    }
+
+    fn concept_of(&mut self, node: &str) -> Option<Concept> {
         if is_literal(node) {
             self.drop(
                 "literal in class position",
