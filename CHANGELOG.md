@@ -4,6 +4,12 @@ All notable changes to Open Ontologies are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **owl-dl, the EL classifier and the first-order export now list SWRL rules
+  as not modelled (#624).** They never read the rules, but an ontology with
+  rules was still reported as complete. Found by @TheHugoHypothesis.
+
 ## [3.0.1] - 2026-12-29
 
 ### Security

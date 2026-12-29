@@ -3639,6 +3639,25 @@ impl Reader {
                 }
             }
         }
+        // A rule is one axiom of several triples, so it is counted by its node.
+        const SWRL: &str = "http://www.w3.org/2003/11/swrl#";
+        let swrl = |iri: &str, local: &str| iri.strip_prefix(SWRL) == Some(local);
+        let rules = self
+            .by_subject
+            .values()
+            .filter(|ps| {
+                ps.iter().any(|(p, o)| {
+                    swrl(bare(p), "body")
+                        || swrl(bare(p), "head")
+                        || (bare(p) == RDF_TYPE && swrl(bare(o), "Imp"))
+                })
+            })
+            .count() as u64;
+        if rules > 0 {
+            let why = "no rule constructor in OwlLean/Syntax.lean, so a model of the export \
+                       may break the rule";
+            self.dropped.insert("SWRL rule".to_string(), (rules, why.to_string()));
+        }
         for (label, _, why) in OUT {
             if let Some(n) = counts.get(label) {
                 let e = self

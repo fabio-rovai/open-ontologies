@@ -10904,6 +10904,17 @@ impl DlReasoner {
                 found.push((label.to_string(), n));
             }
         }
+        // No reader here applies a rule (#624). A rule is counted once, and by
+        // its body or head too, since one without its type still says something.
+        let n = count(
+            "SELECT (COUNT(DISTINCT ?r) AS ?n) WHERE { \
+             { ?r a <http://www.w3.org/2003/11/swrl#Imp> } \
+             UNION { ?r <http://www.w3.org/2003/11/swrl#body> ?b } \
+             UNION { ?r <http://www.w3.org/2003/11/swrl#head> ?h } }",
+        );
+        if n > 0 {
+            found.push(("SWRL rule".to_string(), n));
+        }
         if tableau {
             let n = count(
                 "SELECT (COUNT(*) AS ?n) WHERE { \
