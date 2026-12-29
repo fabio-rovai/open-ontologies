@@ -886,7 +886,7 @@ impl BatchRunner {
                      scoped question without --verified, or the verified question without \
                      a scope."});
             }
-            return match std::fs::read_to_string(shapes_path) {
+            return match GraphStore::read_as_turtle(shapes_path) {
                 Ok(shapes) => crate::shacl_verified::validate_verified(&self.graph, &shapes)
                     .unwrap_or_else(|e| json!({"error": e.to_string()})),
                 Err(e) => json!({"error": e.to_string()}),
@@ -900,7 +900,7 @@ impl BatchRunner {
             Ok(r) => r,
             Err(e) => return json!({"error": e.to_string()}),
         };
-        match std::fs::read_to_string(shapes_path) {
+        match GraphStore::read_as_turtle(shapes_path) {
             Ok(shapes_content) => {
                 let result =
                     ShaclValidator::validate_scoped(&self.graph, &shapes_content, &request)

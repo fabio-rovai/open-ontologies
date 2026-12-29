@@ -55,6 +55,13 @@ All notable changes to Open Ontologies are documented here.
   while CLI `diff` and `onto_diff` read both since #317. They now read the
   files the same way, with relative IRIs in both versions resolved against the
   old file.
+- **A SHACL shapes file can be in any format that `load` reads.** `shacl` (CLI
+  and `batch`), `extend --shapes`, `onto_shacl`, `onto_shacl_check` and
+  `onto_extend` gave the shapes file as it is to the Turtle parser. Shapes in
+  RDF/XML failed with "Invalid IRI code point", and shapes named with a
+  relative IRI, such as `<#PersonShape>`, with "No scheme found in an absolute
+  IRI". On the command line, a shapes file that `shacl` cannot read is now a
+  JSON `error`, still with exit code 1.
 
 ### Fixed
 
