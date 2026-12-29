@@ -840,9 +840,7 @@ impl Reals {
     /// The first `levels` levels, each over `line`.
     fn levels(line: &Line<Q>, levels: usize) -> Self {
         let mut r = Reals::none();
-        for l in 0..levels {
-            r.0[l] = line.clone();
-        }
+        r.0[..levels].fill(line.clone());
         r
     }
     fn point(v: &Q) -> Self {
@@ -871,8 +869,8 @@ impl Reals {
                 n = n.saturating_add((l - f + 1u32).to_u128().unwrap_or(INF));
             }
         }
-        for lvl in 1..4 {
-            for (a, b) in &self.0[lvl].0 {
+        for (lvl, line) in self.0.iter().enumerate().skip(1) {
+            for (a, b) in &line.0 {
                 match (a, b) {
                     (Cut::Below(x), Cut::Above(y)) if x == y => {
                         if lvl < 3 && level_of(x) as usize == lvl {
@@ -894,8 +892,8 @@ impl Reals {
                 }
             }
         }
-        for lvl in 1..3 {
-            for (a, b) in &self.0[lvl].0 {
+        for (lvl, line) in self.0.iter().enumerate().take(3).skip(1) {
+            for (a, b) in &line.0 {
                 if let (Cut::Below(x), Cut::Above(y)) = (a, b)
                     && x == y
                     && level_of(x) as usize == lvl
