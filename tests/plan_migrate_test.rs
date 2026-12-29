@@ -100,6 +100,40 @@ fn migrate_pairs_each_removal_with_its_own_best_match() {
     assert_eq!(applied["bridges_created"], 2);
 }
 
+/// `createdOn` is closer in name to `createdBy`, but `creator` has its range.
+/// The unrelated `title` states a domain, which used to hide the ranges.
+#[test]
+fn migrate_prefers_the_replacement_with_the_same_range() {
+    const EQ_PROPERTY: &str = "http://www.w3.org/2002/07/owl#equivalentProperty";
+    const SHARED: &str = r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+        @prefix ex: <http://example.org/> .
+        ex:title a owl:DatatypeProperty ; rdfs:domain ex:Document .
+    "#;
+    let (_t, db, graph) = setup();
+    let current = format!("{SHARED} ex:createdBy a owl:ObjectProperty ; rdfs:range ex:Person .");
+    graph.load_turtle(&current, None).unwrap();
+    let proposed = format!(
+        "{SHARED} ex:creator a owl:ObjectProperty ; rdfs:range ex:Person .
+         ex:createdOn a owl:DatatypeProperty ; rdfs:range xsd:date ."
+    );
+
+    Planner::new(db.clone(), graph.clone()).plan(&proposed).unwrap();
+    let applied = Planner::new(db, graph.clone()).apply("migrate").unwrap();
+
+    let created_by = "http://example.org/createdBy";
+    assert!(
+        !asks(&graph, created_by, EQ_PROPERTY, "http://example.org/createdOn"),
+        "migrate asserted createdBy ≡ createdOn: {applied}"
+    );
+    assert!(
+        asks(&graph, created_by, EQ_PROPERTY, "http://example.org/creator"),
+        "migrate missed the rename to creator: {applied}"
+    );
+}
+
 #[test]
 fn migrate_reports_removals_it_could_not_bridge() {
     let (_t, db, graph) = setup();
