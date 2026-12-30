@@ -11,12 +11,14 @@ from .horn import (
     CertificateUnreadable,
     CheckerUnavailable,
     HornResult,
+    ReplayUnreadable,
     RulePattern,
     RuleTableError,
     builtin_rules,
     check_horn,
     find_checker,
     parse_rules,
+    replay_certificate,
     rules_tsv,
     run_horn,
 )
@@ -46,6 +48,8 @@ __all__ = [
 __all__ += [
     "run_horn",
     "check_horn",
+    "replay_certificate",
+    "ReplayUnreadable",
     "find_checker",
     "builtin_rules",
     "parse_rules",

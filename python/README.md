@@ -185,6 +185,26 @@ report["check"]["warning"]   # 'the certificate was written and NOT checked: ...
                              #  claims of an untrusted engine'
 ```
 
+`replay_certificate` checks a certificate in plain Python, without the need for
+the Lean checker. It is a single file, `horn/replay.py`, and only uses the
+standard library, so an auditor can copy the file and run it alone. If a step
+fails, it gives the line and the rule of the first one.
+
+```python
+from open_ontologies_lite import replay_certificate
+
+replay_certificate("out/cert")["ok"]   # True
+```
+
+```bash
+python replay.py out/cert              # exit 0, 1 rejected, 2 unreadable
+```
+
+The replay carries no proof, so it never gives a verdict. It only says that the
+steps replay. `builtin_table` is `False` when the certificate uses other rules,
+and those rules are assumed. Compare `asserted_sha256` with a digest you have
+kept yourself, because a forger can replace the graph and the steps together.
+
 Nothing is materialised into the store. A conclusion drawn under a supplied rule
 table holds only in models that satisfy that table, so writing it back in beside
 the assertions is how one run's output becomes the next run's axiom. Only the

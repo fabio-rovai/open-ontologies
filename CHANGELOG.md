@@ -6,6 +6,10 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **`replay_certificate` in `open-ontologies-lite` checks a Horn certificate in
+  plain Python.** It is one file that uses only the standard library, so it can
+  be copied and run alone. It carries no proof and gives no verdict; `oo-horn`
+  still does that.
 - **`reason --profile owl-dl-sabrina` uses SABRINA instead of the built-in
   tableau.** SABRINA is a separate OWL 2 DL reasoner written in Lean 4 by
   @TheHugoHypothesis. Put `sabrina-query` on the `PATH`, or set `OO_SABRINA` to
