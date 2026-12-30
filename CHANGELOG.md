@@ -16,6 +16,10 @@ All notable changes to Open Ontologies are documented here.
 - **owl-dl, the EL classifier and the first-order export now list SWRL rules
   as not modelled (#624).** They never read the rules, but an ontology with
   rules was still reported as complete. Found by @TheHugoHypothesis.
+- **Words in a PDF that places its text letter by letter are read whole.** Chrome
+  does this with many fonts, and so does wkhtmltopdf. "Harrow" was read as
+  "H a r r o w", so quotes were not found in the document and their facts were
+  dropped. A move along the line is now a space only when it leaves a gap.
 
 ## [3.0.1] - 2026-12-29
 

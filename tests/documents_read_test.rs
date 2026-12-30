@@ -45,6 +45,13 @@ fn docx(document_xml: &str) -> Vec<u8> {
 
 /// A PDF with one page per content stream, Helvetica, and a correct xref.
 fn pdf(pages: &[&str]) -> Vec<u8> {
+    let helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+    pdf_with_font(helvetica, &[], pages)
+}
+
+/// The same with `font` as its font, and `extra` as the objects after the
+/// pages. With one page the first of them is object 6.
+fn pdf_with_font(font: &str, extra: &[&str], pages: &[&str]) -> Vec<u8> {
     let n = pages.len();
     // 1 catalog, 2 pages, 3 font, then a page object and a content object per page.
     let mut objects: Vec<String> = Vec::new();
@@ -54,7 +61,7 @@ fn pdf(pages: &[&str]) -> Vec<u8> {
         "<< /Type /Pages /Kids [{}] /Count {n} >>",
         kids.join(" ")
     ));
-    objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string());
+    objects.push(font.to_string());
     for (i, content) in pages.iter().enumerate() {
         objects.push(format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {} 0 R >>",
@@ -65,6 +72,7 @@ fn pdf(pages: &[&str]) -> Vec<u8> {
             content.len() + 1
         ));
     }
+    objects.extend(extra.iter().map(|o| o.to_string()));
     let mut out = b"%PDF-1.4\n".to_vec();
     let mut offsets = Vec::new();
     for (i, body) in objects.iter().enumerate() {
@@ -215,6 +223,127 @@ fn a_pdf_is_read_page_by_page() {
         [Some(1), Some(2)],
         "a chunk never crosses a page"
     );
+}
+
+/// The text of a one-page PDF in `font` that shows `content` at 10 points.
+fn pdf_line(font: &str, extra: &[&str], content: &str) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let page = format!("BT /F1 10 Tf {content} ET");
+    let p = write(
+        dir.path(),
+        "line.pdf",
+        &pdf_with_font(font, extra, &[&page]),
+    );
+    read_document(&p).unwrap().text
+}
+
+/// Every character from the space to `~` is half an em wide, 5 points here.
+fn half_em_font() -> String {
+    format!(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /FirstChar 32 /LastChar 126 /Widths [{}] >>",
+        "500 ".repeat(95)
+    )
+}
+
+#[test]
+fn a_pdf_word_placed_letter_by_letter_is_one_word() {
+    let font = half_em_font();
+    for (what, content, expected) in [
+        (
+            "a letter where the last one ended",
+            "72 720 Td (H) Tj 5 0 Td (a) Tj 5 0 Td (r) Tj 5 0 Td ( ) Tj 5 0 Td (V) Tj",
+            "Har V",
+        ),
+        (
+            "kerning, and a gap under a tenth of an em",
+            "72 720 Td (A) Tj 4.2 0 Td (V) Tj 5.9 0 Td (o) Tj",
+            "AVo",
+        ),
+        (
+            "a word gap that is only a move",
+            "72 720 Td (Harrow) Tj 32.5 0 Td (Vale) Tj 60 0 Td (15) Tj",
+            "Harrow Vale 15",
+        ),
+        (
+            "text placed further left on the same line",
+            "300 720 Td (right) Tj -200 0 Td (left) Tj",
+            "right left",
+        ),
+        (
+            "a right-to-left line, each letter before the last",
+            "300 720 Td (a) Tj -5 0 Td (b) Tj -5 0 Td (c) Tj -8 0 Td (d) Tj",
+            "abc d",
+        ),
+        (
+            "character and word spacing",
+            "2 Tc 3 Tw 72 720 Td (a b) Tj 24 0 Td (c) Tj",
+            "a bc",
+        ),
+        (
+            "horizontal scaling",
+            "50 Tz 72 720 Td (ab) Tj 5 0 Td (c) Tj 5 0 Td (d) Tj",
+            "abc d",
+        ),
+        (
+            "adjustments inside TJ",
+            "72 720 Td [(a) -90 (b) -90 (c) -90] TJ 17.7 0 Td (d) Tj",
+            "abcd",
+        ),
+        (
+            "spacing that ends with its graphics state",
+            "q 9 Tc Q 72 720 Td (a) Tj 5 0 Td (b) Tj 14 0 Td (c) Tj",
+            "ab c",
+        ),
+        (
+            "a new line after a letter",
+            "72 720 Td (a) Tj 5 0 Td (b) Tj -5 -12 Td (c) Tj 5 0 Td (d) Tj",
+            "ab\ncd",
+        ),
+    ] {
+        assert_eq!(pdf_line(&font, &[], content), expected, "{what}");
+    }
+}
+
+#[test]
+fn a_pdf_font_without_widths_still_gets_a_space_at_every_move() {
+    let helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+    let content = "72 720 Td (Harrow) Tj 40 0 Td (Vale) Tj";
+    assert_eq!(pdf_line(helvetica, &[], content), "Harrow Vale");
+}
+
+#[test]
+fn a_pdf_composite_font_is_measured_by_its_cid_widths() {
+    // CIDs 1 to 5 read "a" to "e". The first is 600 wide, the next two 400,
+    // and the others take the default, 1000.
+    let cmap = "/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CMapName /X def
+/CMapType 2 def
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+1 beginbfrange
+<0001> <0005> <0061>
+endbfrange
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end";
+    let cmap = format!("<< /Length {} >>\nstream\n{cmap}\nendstream", cmap.len());
+    let font = |w: &str| {
+        format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /ToUnicode 6 0 R /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /X /W {w} >>] >>"
+        )
+    };
+    let content = "72 720 Td <0001> Tj 6 0 Td <0002> Tj 4 0 Td <0003> Tj 4 0 Td <0004> Tj 10 0 Td <0005> Tj 12 0 Td <0001> Tj";
+    for w in ["[1 [600] 2 3 400]", "[1 [600 400 400]]"] {
+        assert_eq!(pdf_line(&font(w), &[&cmap], content), "abcde a", "{w}");
+    }
+    // A width table that cannot be read leaves the text as it was.
+    for w in ["[1 (x) 2]", "[1 [600 (x)]]"] {
+        assert_eq!(pdf_line(&font(w), &[&cmap], content), "a b c d e a", "{w}");
+    }
 }
 
 #[test]
