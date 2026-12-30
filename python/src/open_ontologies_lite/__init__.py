@@ -25,7 +25,7 @@ from .horn import (
 from .kgcl import ChangeSet, kgcl_diff
 from .vocab_check import vocab_check
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 __all__ = [
     "OntologyEngine",
     "AsWrittenStore",
