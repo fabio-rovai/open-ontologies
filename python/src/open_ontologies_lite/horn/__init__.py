@@ -1,6 +1,6 @@
 """A pure-Python Horn reasoner whose conclusions carry Lean-checked certificates.
 
-Four modules, split so that "this works with no binary installed" is structural
+Five modules, split so that "this works with no binary installed" is structural
 rather than a promise:
 
 * `terms`   the one place a term becomes a certificate field, and the guard that
@@ -8,6 +8,7 @@ rather than a promise:
 * `rules`   the rule table as data. Text and dataclasses, no triple store.
 * `reason`  the forward chainer and the certificate emitter. Imports pyoxigraph.
 * `certify` the bridge to `oo-horn`, the verified checker. Standard library only.
+* `replay`  the same check in Python, unproved, in one file that runs alone.
 
 `reason` never imports `certify` and `certify` never imports `reason`, and
 `test_the_verdict_words_are_never_written_in_python.py` fails if either ever
@@ -46,6 +47,7 @@ from .reason import (
     HornStep,
     run_horn,
 )
+from .replay import ReplayUnreadable, replay_certificate
 from .rules import (
     AtomPat,
     RulePattern,
@@ -65,6 +67,7 @@ __all__ = [
     "CheckerUnavailable",
     "HornResult",
     "HornStep",
+    "ReplayUnreadable",
     "RulePattern",
     "RuleTableError",
     "builtin_rules",
@@ -73,6 +76,7 @@ __all__ = [
     "checked_field",
     "find_checker",
     "parse_rules",
+    "replay_certificate",
     "rules_tsv",
     "run_horn",
     "spell",

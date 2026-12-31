@@ -6,6 +6,12 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **`replay_certificate` in `open-ontologies-lite` checks a Horn certificate in
+  plain Python.** It is one file that uses only the standard library, so it can
+  be copied and run alone. It carries no proof and gives no verdict; `oo-horn`
+  still does that.
+- **`open-ontologies-lite` 0.7.0.** This is the release that carries
+  `replay_certificate`.
 - **`reason --profile owl-dl-sabrina` uses SABRINA instead of the built-in
   tableau.** SABRINA is a separate OWL 2 DL reasoner written in Lean 4 by
   @TheHugoHypothesis. Put `sabrina-query` on the `PATH`, or set `OO_SABRINA` to
@@ -16,6 +22,17 @@ All notable changes to Open Ontologies are documented here.
 - **owl-dl, the EL classifier and the first-order export now list SWRL rules
   as not modelled (#624).** They never read the rules, but an ontology with
   rules was still reported as complete. Found by @TheHugoHypothesis.
+- **`monitor` no longer reports a watcher that could not run as passed.** A
+  query with a syntax error or without a numeric `?count`, and an unknown
+  `check_type`, counted as 0, so a `block_next_apply` watcher with a typo never
+  blocked and the status was `ok`. Such a watcher is now listed under `errors`,
+  the status is `error`, and `open-ontologies monitor` exits 2 when it does not
+  go through a daemon. `onto_monitor` also returns an error for a `watchers`
+  value it cannot read, which it used to ignore.
+- **Words in a PDF that places its text letter by letter are read whole.** Chrome
+  does this with many fonts, and so does wkhtmltopdf. "Harrow" was read as
+  "H a r r o w", so quotes were not found in the document and their facts were
+  dropped. A move along the line is now a space only when it leaves a gap.
 
 ## [3.0.1] - 2026-12-29
 

@@ -195,3 +195,81 @@ fn test_monitor_auto_rollback_no_version_still_alerts() {
     assert_eq!(result.alerts.len(), 1);
     assert_eq!(result.alerts[0].watcher, "rollback_no_version");
 }
+
+fn sparql_watcher(id: &str, check_type: &str, query: Option<&str>) -> Watcher {
+    Watcher {
+        id: id.into(),
+        check_type: check_type.into(),
+        threshold: 0.0,
+        severity: "error".into(),
+        action: WatcherAction::BlockNextApply,
+        query: query.map(String::from),
+        message: None,
+        webhook_url: None,
+        webhook_headers: None,
+    }
+}
+
+#[test]
+fn a_watcher_that_cannot_run_has_not_passed() {
+    let cases = [
+        ("syntax", "sparql", Some("SELCT (COUNT(?s) AS ?count) WHERE { ?s ?p ?o }")),
+        ("other_name", "sparql", Some("SELECT (COUNT(?s) AS ?n) WHERE { ?s ?p ?o }")),
+        ("other_name_no_rows", "sparql", Some("SELECT ?n WHERE { ?n a <urn:none> }")),
+        ("not_a_number", "sparql", Some("SELECT (\"many\" AS ?count) WHERE {}")),
+        ("nan", "sparql", Some("SELECT (\"NaN\" AS ?count) WHERE {}")),
+        ("unbound", "sparql", Some("SELECT (1/0 AS ?count) WHERE {}")),
+        ("ask", "sparql", Some("ASK { ?s ?p ?o }")),
+        ("no_query", "sparql", None),
+        ("check_type", "shacl", Some("SELECT (COUNT(?s) AS ?count) WHERE { ?s ?p ?o }")),
+    ];
+    for (id, check_type, query) in cases {
+        let tmp = NamedTempFile::new().unwrap();
+        let monitor = Monitor::new(StateDb::open(tmp.path()).unwrap(), Arc::new(GraphStore::new()));
+        monitor.add_watcher(sparql_watcher(id, check_type, query));
+
+        let result = monitor.run_watchers();
+        assert_eq!(result.status, "error", "{id}");
+        assert!(result.passed.is_empty(), "{id}");
+        assert_eq!(result.errors.len(), 1, "{id}");
+        assert_eq!(result.errors[0].watcher, id);
+        assert!(!monitor.is_blocked(), "{id}");
+    }
+}
+
+#[test]
+fn a_watcher_that_cannot_run_does_not_hide_the_others() {
+    let tmp = NamedTempFile::new().unwrap();
+    let graph = Arc::new(GraphStore::new());
+    graph.load_turtle("<urn:a> <urn:b> <urn:c> .", None).unwrap();
+    let monitor = Monitor::new(StateDb::open(tmp.path()).unwrap(), graph);
+    monitor.add_watcher(sparql_watcher("broken", "sparql", Some("SELCT")));
+    monitor.add_watcher(sparql_watcher("grouped", "sparql", Some("SELECT (COUNT(?s) AS ?count) WHERE { ?s a <urn:none> } GROUP BY ?s")));
+
+    let result = monitor.run_watchers();
+    assert_eq!(result.status, "error");
+    assert_eq!(result.passed, ["grouped"], "a group that matches nothing counts as 0");
+
+    monitor.add_watcher(sparql_watcher("triples", "sparql", Some("SELECT (COUNT(*) AS ?count) WHERE { ?s ?p ?o }")));
+    let result = monitor.run_watchers();
+    assert_eq!(result.status, "blocked");
+    assert_eq!(result.alerts.len(), 1);
+    assert_eq!(result.errors.len(), 1);
+}
+
+#[tokio::test]
+async fn onto_monitor_refuses_watchers_it_cannot_read() {
+    use open_ontologies::inputs::OntoMonitorInput;
+    use open_ontologies::server::OpenOntologiesServer;
+    use rmcp::handler::server::wrapper::Parameters;
+
+    let tmp = NamedTempFile::new().unwrap();
+    let server = OpenOntologiesServer::new_with_graph(
+        StateDb::open(tmp.path()).unwrap(),
+        Arc::new(GraphStore::new()),
+    );
+    let input = OntoMonitorInput { watchers: Some(r#"{"id": "not_in_an_array"}"#.into()) };
+    let out: serde_json::Value =
+        serde_json::from_str(&server.onto_monitor(Parameters(input)).await).unwrap();
+    assert!(out["error"].as_str().is_some_and(|e| e.contains("watchers")), "{out}");
+}

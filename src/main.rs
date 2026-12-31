@@ -1152,7 +1152,9 @@ enum Commands {
     },
     /// Run active SPARQL watchers
     ///
-    /// Exit code: 1 when a watcher blocked the next apply or rolled back, else 0.
+    /// Exit code: 1 when a watcher blocked the next apply or rolled back, 2 when
+    /// none did and a watcher could not run, else 0. Through a daemon or in
+    /// `batch` it is 0 in all these cases: read `status`.
     Monitor,
     /// Clear monitor block state
     MonitorClear,
@@ -2246,6 +2248,7 @@ fn gate_exit_code(gate: Gate, result: &str) -> i32 {
         }
         Gate::Monitor => match v.get("status").and_then(|x| x.as_str()) {
             Some("blocked" | "auto_rolled_back") => 1,
+            Some("error") => 2,
             _ => 0,
         },
     }

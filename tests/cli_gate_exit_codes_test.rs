@@ -210,6 +210,28 @@ fn monitor_exits_0_with_no_blocking_watcher() {
     assert_eq!(code, 0, "{out}");
 }
 
+#[test]
+fn monitor_exits_2_when_a_watcher_could_not_run() {
+    use open_ontologies::monitor::{Monitor, Watcher, WatcherAction};
+    let d = store_dir();
+    let db = open_ontologies::state::StateDb::open(&d.path().join("data/open-ontologies.db")).unwrap();
+    Monitor::new(db, Arc::new(GraphStore::new())).add_watcher(Watcher {
+        id: "typo".into(),
+        check_type: "sparql".into(),
+        threshold: 0.0,
+        severity: "error".into(),
+        action: WatcherAction::BlockNextApply,
+        query: Some("SELCT (COUNT(?s) AS ?count) WHERE { ?s ?p ?o }".into()),
+        message: None,
+        webhook_url: None,
+        webhook_headers: None,
+    });
+    let (code, out) = run(d.path(), &["monitor"]);
+    assert_eq!(code, 2, "{out}");
+    let (_, human) = run(d.path(), &["--human", "monitor"]);
+    assert!(human.contains("Could not run typo: "), "{human}");
+}
+
 fn fake_checker(dir: &Path, code: i32) -> PathBuf {
     let ext = if cfg!(windows) { "cmd" } else { "sh" };
     let p = dir.join(format!("exit{code}.{ext}"));
