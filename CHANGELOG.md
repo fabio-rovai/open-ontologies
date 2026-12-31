@@ -22,6 +22,13 @@ All notable changes to Open Ontologies are documented here.
 - **owl-dl, the EL classifier and the first-order export now list SWRL rules
   as not modelled (#624).** They never read the rules, but an ontology with
   rules was still reported as complete. Found by @TheHugoHypothesis.
+- **`monitor` no longer reports a watcher that could not run as passed.** A
+  query with a syntax error or without a numeric `?count`, and an unknown
+  `check_type`, counted as 0, so a `block_next_apply` watcher with a typo never
+  blocked and the status was `ok`. Such a watcher is now listed under `errors`,
+  the status is `error`, and `open-ontologies monitor` exits 2 when it does not
+  go through a daemon. `onto_monitor` also returns an error for a `watchers`
+  value it cannot read, which it used to ignore.
 
 ## [3.0.1] - 2026-12-29
 

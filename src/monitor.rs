@@ -4,6 +4,7 @@
 use crate::graph::GraphStore;
 use crate::ontology::OntologyService;
 use crate::state::StateDb;
+use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
@@ -46,11 +47,20 @@ pub struct Alert {
     pub detail: String,
 }
 
+/// A watcher that could not be evaluated: neither an alert nor a pass.
+#[derive(Debug, Clone, Serialize)]
+pub struct WatcherError {
+    pub watcher: String,
+    pub error: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct MonitorResult {
     pub status: String,
     pub alerts: Vec<Alert>,
     pub passed: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<WatcherError>,
 }
 
 pub struct Monitor {
@@ -82,11 +92,21 @@ impl Monitor {
         let watchers = self.load_watchers();
         let mut alerts = Vec::new();
         let mut passed = Vec::new();
+        let mut errors = Vec::new();
         let mut blocked = false;
         let mut rolled_back = false;
 
         for w in &watchers {
-            let value = self.evaluate_watcher(w);
+            let value = match self.evaluate_watcher(w) {
+                Ok(value) => value,
+                Err(e) => {
+                    errors.push(WatcherError {
+                        watcher: w.id.clone(),
+                        error: format!("{e:#}"),
+                    });
+                    continue;
+                }
+            };
             if value > w.threshold {
                 let action_str = serde_json::to_string(&w.action).unwrap_or_default();
                 let action_str = action_str.trim_matches('"').to_string();
@@ -145,13 +165,15 @@ impl Monitor {
             "auto_rolled_back".to_string()
         } else if blocked {
             "blocked".to_string()
+        } else if !errors.is_empty() {
+            "error".to_string()
         } else if !alerts.is_empty() {
             "alert".to_string()
         } else {
             "ok".to_string()
         };
 
-        MonitorResult { status, alerts, passed }
+        MonitorResult { status, alerts, passed, errors }
     }
 
     pub fn is_blocked(&self) -> bool {
@@ -208,38 +230,30 @@ impl Monitor {
         .collect()
     }
 
-    fn evaluate_watcher(&self, watcher: &Watcher) -> f64 {
+    fn evaluate_watcher(&self, watcher: &Watcher) -> anyhow::Result<f64> {
         match watcher.check_type.as_str() {
             "sparql" => self.eval_sparql_watcher(watcher),
-            _ => 0.0,
+            other => anyhow::bail!("unknown check_type '{other}'; the only one is 'sparql'"),
         }
     }
 
-    fn eval_sparql_watcher(&self, watcher: &Watcher) -> f64 {
-        let query = match &watcher.query {
-            Some(q) => q,
-            None => return 0.0,
-        };
-        // Expect a SELECT query returning a ?count binding
-        match self.graph.sparql_select(query) {
-            Ok(json) => {
-                if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&json)
-                    && let Some(results) = parsed["results"].as_array()
-                        && let Some(first) = results.first()
-                            && let Some(count_str) = first["count"].as_str() {
-                                // Oxigraph returns literal like "\"1\"^^<http://...>"
-                                let cleaned = count_str
-                                    .trim_matches('"')
-                                    .split("^^")
-                                    .next()
-                                    .unwrap_or("0")
-                                    .trim_matches('"');
-                                return cleaned.parse().unwrap_or(0.0);
-                            }
-                0.0
-            }
-            Err(_) => 0.0,
+    fn eval_sparql_watcher(&self, watcher: &Watcher) -> anyhow::Result<f64> {
+        let query = watcher.query.as_deref().context("the watcher has no query")?;
+        let result: serde_json::Value = serde_json::from_str(&self.graph.sparql_select(query)?)?;
+        if !result["variables"].as_array().is_some_and(|vars| vars.iter().any(|v| v == "count")) {
+            anyhow::bail!("the query must be a SELECT that returns ?count");
         }
+        // A GROUP BY that matches nothing has no rows, so there is nothing to count.
+        let Some(first) = result["results"].get(0) else {
+            return Ok(0.0);
+        };
+        // Oxigraph returns literal like "\"1\"^^<http://...>"
+        first["count"]
+            .as_str()
+            .and_then(|count| count.split("^^").next())
+            .and_then(|count| count.trim_matches('"').parse().ok())
+            .filter(|count: &f64| !count.is_nan())
+            .context("?count is not a number in the first row")
     }
 
     /// Get the label of the most recently saved ontology version.
@@ -288,6 +302,9 @@ pub fn start_background_loop(
                         result.alerts.len(),
                         result.passed.len(),
                     );
+                    for e in &result.errors {
+                        eprintln!("[watch]   {} could not run: {}", e.watcher, e.error);
+                    }
                     for alert in &result.alerts {
                         eprintln!(
                             "[watch]   {} ({}): value={} > threshold={} → {}",

@@ -166,6 +166,8 @@ than a missing one. Every bridge is reported with its similarity score in
 
 SPARQL watchers with threshold alerts. Actions: `notify`, `block_next_apply`, `auto_rollback`, `log`.
 
+A watcher's query is a `SELECT` that returns `?count`; a query with no rows counts as 0. A watcher that cannot run (a syntax error, no numeric `?count`, an unknown `check_type`) is listed under `errors` with the reason. It has not passed and its action does not fire. The status is then `error`, unless another watcher blocked or rolled back, and `open-ontologies monitor` exits 2 when it does not go through a daemon. If a `block_next_apply` watcher cannot run, apply can still proceed.
+
 ## Drift
 
 Compares versions, detects renames via Jaro-Winkler similarity, computes drift velocity. Self-calibrating confidence via SQLite feedback loop.

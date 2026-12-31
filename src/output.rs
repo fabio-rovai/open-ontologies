@@ -956,6 +956,7 @@ fn render_unpack(v: &Value) -> String {
 fn render_monitor(v: &Value) -> String {
     let alerts = items(v, "alerts");
     let passed = items(v, "passed");
+    let errors = items(v, "errors");
     let mut out = format!(
         "Monitor: {}. {} alert(s), {} watcher(s) passed.",
         text(&v["status"]),
@@ -966,6 +967,9 @@ fn render_monitor(v: &Value) -> String {
         // An `ok` from a sweep that ran no watcher is not evidence of health.
         out.push_str(" No watcher ran.");
     }
+    push_lines(&mut out, errors, |e| {
+        format!("Could not run {}: {}", text(&e["watcher"]), text(&e["error"]))
+    });
     push_lines(&mut out, alerts, |a| {
         format!(
             "[{}] {}: {} (value {}, threshold {}, action {})",
