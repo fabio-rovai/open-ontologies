@@ -33,6 +33,10 @@ All notable changes to Open Ontologies are documented here.
   the status is `error`, and `open-ontologies monitor` exits 2 when it does not
   go through a daemon. `onto_monitor` also returns an error for a `watchers`
   value it cannot read, which it used to ignore.
+- **A `block_next_apply` watcher that cannot run now blocks the next apply.** The
+  status is `blocked`, with the reason under `errors`. To lift the block, add a
+  corrected watcher with the same `id` and run `monitor-clear`. An existing
+  watcher with a broken query starts to block after this change.
 - **Words in a PDF that places its text letter by letter are read whole.** Chrome
   does this with many fonts, and so does wkhtmltopdf. "Harrow" was read as
   "H a r r o w", so quotes were not found in the document and their facts were

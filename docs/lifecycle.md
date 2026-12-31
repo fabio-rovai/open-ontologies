@@ -166,7 +166,9 @@ than a missing one. Every bridge is reported with its similarity score in
 
 SPARQL watchers with threshold alerts. Actions: `notify`, `block_next_apply`, `auto_rollback`, `log`.
 
-A watcher's query is a `SELECT` that returns `?count`; a query with no rows counts as 0. A watcher that cannot run (a syntax error, no numeric `?count`, an unknown `check_type`) is listed under `errors` with the reason. It has not passed and its action does not fire. The status is then `error`, unless another watcher blocked or rolled back, and `open-ontologies monitor` exits 2 when it does not go through a daemon. If a `block_next_apply` watcher cannot run, apply can still proceed.
+A watcher's query is a `SELECT` that returns `?count`; a query with no rows counts as 0. A watcher that cannot run (a syntax error, no numeric `?count`, an unknown `check_type`) is listed under `errors` with the reason. It has not passed, and a `notify`, `log` or `auto_rollback` action does not fire. The status is then `error`, unless another watcher blocked or rolled back, and `open-ontologies monitor` exits 2 when it does not go through a daemon.
+
+A `block_next_apply` watcher that cannot run blocks the next apply, as if it had passed its threshold: the status is `blocked` and the exit code is 1. To lift the block, add a corrected watcher with the same `id`, then run `monitor-clear`.
 
 ## Drift
 

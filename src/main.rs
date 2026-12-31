@@ -1153,7 +1153,8 @@ enum Commands {
     /// Run active SPARQL watchers
     ///
     /// Exit code: 1 when a watcher blocked the next apply or rolled back, 2 when
-    /// none did and a watcher could not run, else 0. Through a daemon or in
+    /// none did and a watcher could not run, else 0. A block_next_apply watcher
+    /// that could not run blocks. Through a daemon or in
     /// `batch` it is 0 in all these cases: read `status`.
     Monitor,
     /// Clear monitor block state

@@ -226,7 +226,9 @@ fn a_watcher_that_cannot_run_has_not_passed() {
     for (id, check_type, query) in cases {
         let tmp = NamedTempFile::new().unwrap();
         let monitor = Monitor::new(StateDb::open(tmp.path()).unwrap(), Arc::new(GraphStore::new()));
-        monitor.add_watcher(sparql_watcher(id, check_type, query));
+        let mut watcher = sparql_watcher(id, check_type, query);
+        watcher.action = WatcherAction::Notify;
+        monitor.add_watcher(watcher);
 
         let result = monitor.run_watchers();
         assert_eq!(result.status, "error", "{id}");
@@ -238,12 +240,41 @@ fn a_watcher_that_cannot_run_has_not_passed() {
 }
 
 #[test]
+fn a_blocking_watcher_that_cannot_run_blocks_the_next_apply() {
+    let tmp = NamedTempFile::new().unwrap();
+    let db = StateDb::open(tmp.path()).unwrap();
+    let graph = Arc::new(GraphStore::new());
+    let planner = open_ontologies::plan::Planner::new(db.clone(), graph.clone());
+    planner.plan("<urn:a> <urn:b> <urn:c> .").unwrap();
+    let monitor = Monitor::new(db, graph.clone());
+    monitor.add_watcher(sparql_watcher("guard", "sparql", Some("SELCT")));
+
+    let result = monitor.run_watchers();
+    assert_eq!(result.status, "blocked");
+    assert_eq!(result.errors.len(), 1, "the reason is still reported");
+    assert!(result.alerts.is_empty() && result.passed.is_empty());
+    let refused: serde_json::Value =
+        serde_json::from_str(&planner.apply("safe").unwrap()).unwrap();
+    assert_eq!(refused["blocked"], true, "{refused}");
+    assert_eq!(graph.triple_count(), 0);
+
+    // Replacing the watcher and clearing the block lets apply through again.
+    monitor.add_watcher(sparql_watcher("guard", "sparql", Some("SELECT (COUNT(*) AS ?count) WHERE { ?s a <urn:none> }")));
+    monitor.clear_blocked();
+    assert_eq!(monitor.run_watchers().status, "ok");
+    planner.apply("safe").unwrap();
+    assert_eq!(graph.triple_count(), 1);
+}
+
+#[test]
 fn a_watcher_that_cannot_run_does_not_hide_the_others() {
     let tmp = NamedTempFile::new().unwrap();
     let graph = Arc::new(GraphStore::new());
     graph.load_turtle("<urn:a> <urn:b> <urn:c> .", None).unwrap();
     let monitor = Monitor::new(StateDb::open(tmp.path()).unwrap(), graph);
-    monitor.add_watcher(sparql_watcher("broken", "sparql", Some("SELCT")));
+    let mut broken = sparql_watcher("broken", "sparql", Some("SELCT"));
+    broken.action = WatcherAction::Notify;
+    monitor.add_watcher(broken);
     monitor.add_watcher(sparql_watcher("grouped", "sparql", Some("SELECT (COUNT(?s) AS ?count) WHERE { ?s a <urn:none> } GROUP BY ?s")));
 
     let result = monitor.run_watchers();
