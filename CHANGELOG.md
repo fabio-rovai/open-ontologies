@@ -29,6 +29,10 @@ All notable changes to Open Ontologies are documented here.
   the status is `error`, and `open-ontologies monitor` exits 2 when it does not
   go through a daemon. `onto_monitor` also returns an error for a `watchers`
   value it cannot read, which it used to ignore.
+- **Words in a PDF that places its text letter by letter are read whole.** Chrome
+  does this with many fonts, and so does wkhtmltopdf. "Harrow" was read as
+  "H a r r o w", so quotes were not found in the document and their facts were
+  dropped. A move along the line is now a space only when it leaves a gap.
 
 ## [3.0.1] - 2026-12-29
 

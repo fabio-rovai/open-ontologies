@@ -11,6 +11,7 @@
 //! empty: there is no OCR here.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -535,24 +536,231 @@ pub fn pdf_text(bytes: &[u8]) -> Result<(String, Vec<Page>), ReadError> {
     Ok((text, pages))
 }
 
+/// The widest gap between two pieces of text that still leaves them one word,
+/// in ems. A `TJ` adjustment past this is a word space too.
+const WORD_GAP: f64 = 0.1;
+
+/// The text state that decides how far a string moves the pen. `q` saves it
+/// and `Q` restores it.
+#[derive(Clone, Copy)]
+struct TextState<'a> {
+    font: Option<&'a PdfFont<'a>>,
+    size: f64,
+    char_space: f64,
+    word_space: f64,
+    /// `Tz` over 100.
+    stretch: f64,
+}
+
+struct PdfFont<'a> {
+    encoding: lopdf::Encoding<'a>,
+    /// `None` when the file does not say how wide the font's characters are.
+    widths: Option<Rc<Widths>>,
+}
+
+/// The advance widths a font dictionary declares.
+struct Widths {
+    /// First code of a range to its last code and the width of each code in it.
+    /// Ranges are kept whole, so a small file cannot ask for a huge table.
+    ranges: std::collections::BTreeMap<u32, (u32, f64)>,
+    /// The width of a code no range holds.
+    default: Option<f64>,
+    /// What turns a width into ems.
+    scale: f64,
+    /// Bytes in one code: 1 for a simple font, 2 for a composite one.
+    code_len: usize,
+}
+
+impl Widths {
+    /// `/Widths` of a simple font, or `/W` and `/DW` of a composite font whose
+    /// codes are its CIDs. Any other font has none.
+    fn of(font: &lopdf::Dictionary, doc: &lopdf::Document) -> Option<Widths> {
+        let number = |d: &lopdf::Dictionary, key: &[u8]| {
+            d.get_deref(key, doc)
+                .and_then(lopdf::Object::as_float_f64)
+                .ok()
+        };
+        let deref = |o| doc.dereference(o).map(|(_, o)| o).ok();
+        // No code or CID is past 65535, and `as` keeps any other number in range.
+        let code = |o: &lopdf::Object| o.as_float_f64().map(|n| u32::from(n as u16)).ok();
+        let mut ranges = std::collections::BTreeMap::new();
+        let subtype = font.get_deref(b"Subtype", doc).ok()?.as_name().ok()?;
+        if subtype != b"Type0" {
+            let first = code(font.get_deref(b"FirstChar", doc).ok()?)?;
+            let widths = font.get_deref(b"Widths", doc).ok()?.as_array().ok()?;
+            for (n, w) in (first..).zip(widths) {
+                if let Some(w) = deref(w).and_then(|w| w.as_float_f64().ok()) {
+                    ranges.insert(n, (n, w));
+                }
+            }
+            let scale = if subtype == b"Type3" {
+                let matrix = font.get_deref(b"FontMatrix", doc).ok()?.as_array().ok()?;
+                deref(matrix.first()?)?.as_float_f64().ok()?
+            } else {
+                0.001
+            };
+            let default = font
+                .get_deref(b"FontDescriptor", doc)
+                .and_then(lopdf::Object::as_dict)
+                .ok()
+                .and_then(|d| number(d, b"MissingWidth"));
+            return Some(Widths {
+                ranges,
+                default,
+                scale,
+                code_len: 1,
+            });
+        }
+        if font.get_deref(b"Encoding", doc).ok()?.as_name().ok()? != b"Identity-H" {
+            return None;
+        }
+        let descendants = font.get_deref(b"DescendantFonts", doc).ok()?;
+        let cid_font = deref(descendants.as_array().ok()?.first()?)?
+            .as_dict()
+            .ok()?;
+        // `first [w w w]` gives consecutive codes, `first last w` a range.
+        let w = cid_font.get_deref(b"W", doc).and_then(|w| w.as_array());
+        let mut items = w.map(Vec::as_slice).unwrap_or(&[]).iter().map_while(deref);
+        while let (Some(first), Some(next)) = (items.next(), items.next()) {
+            let first = code(first)?;
+            if let Ok(widths) = next.as_array() {
+                for (n, w) in (first..).zip(widths) {
+                    ranges.insert(n, (n, deref(w)?.as_float_f64().ok()?));
+                }
+            } else {
+                let w = items.next()?.as_float_f64().ok()?;
+                ranges.insert(first, (code(next)?, w));
+            }
+        }
+        Some(Widths {
+            ranges,
+            default: Some(number(cid_font, b"DW").unwrap_or(1000.0)),
+            scale: 0.001,
+            code_len: 2,
+        })
+    }
+
+    /// The width of one code, in ems.
+    fn width(&self, code: &[u8]) -> Option<f64> {
+        let code = code.iter().fold(0, |n, b| n << 8 | u32::from(*b));
+        let range = self.ranges.range(..=code).next_back();
+        let width = range.filter(|(_, (last, _))| code <= *last);
+        Some(width.map(|(_, (_, w))| *w).or(self.default)? * self.scale)
+    }
+}
+
+impl TextState<'_> {
+    /// How far the operands of `Tj` or `TJ` move the pen along the line, or
+    /// `None` when a width is not known.
+    fn advance(&self, operands: &[lopdf::Object]) -> Option<f64> {
+        use lopdf::Object;
+        let widths = self.font?.widths.as_ref()?;
+        let mut pen = 0.0;
+        let items = operands.iter().flat_map(|o| match o {
+            Object::Array(items) => items.as_slice(),
+            other => std::slice::from_ref(other),
+        });
+        for item in items {
+            if let Object::String(bytes, _) = item {
+                for code in bytes.chunks(widths.code_len) {
+                    pen += widths.width(code)? * self.size + self.char_space;
+                    if code == b" " {
+                        pen += self.word_space;
+                    }
+                }
+            } else if let Ok(n) = item.as_float_f64() {
+                pen -= n / 1000.0 * self.size;
+            }
+        }
+        Some(pen * self.stretch)
+    }
+}
+
+/// Where text goes on the current line, in the units of `Td`.
+struct Pen {
+    line_start: f64,
+    /// Unknown after text in a font without widths.
+    x: Option<f64>,
+    /// What the word being written covers so far.
+    word: Option<(f64, f64)>,
+    /// Whether `Td` has moved along the line since the last text.
+    moved: bool,
+}
+
+impl Pen {
+    fn at_origin() -> Pen {
+        Pen {
+            line_start: 0.0,
+            x: Some(0.0),
+            word: None,
+            moved: false,
+        }
+    }
+
+    /// A line that starts `dx` from where the last one did.
+    fn new_line(&mut self, dx: f64) {
+        self.move_along(dx);
+        self.word = None;
+        self.moved = false;
+    }
+
+    fn move_along(&mut self, dx: f64) {
+        self.line_start += dx;
+        self.x = Some(self.line_start);
+        self.moved = true;
+    }
+
+    /// Move past the text of one `Tj` or `TJ`, and say whether it starts a new
+    /// word. Where a width is unknown, every move starts one.
+    fn show(&mut self, state: &TextState, operands: &[lopdf::Object]) -> bool {
+        let start = self.x;
+        self.x = start.and_then(|x| Some(x + state.advance(operands)?));
+        let piece = start.zip(self.x).map(|(a, b)| (a.min(b), a.max(b)));
+        // The gap after the word, or before it when the line runs right to
+        // left. A small step back is kerning, or a mark placed over its letter.
+        let em = (state.size * state.stretch).abs();
+        let close = |gap: f64| (-em..WORD_GAP * em).contains(&gap);
+        let moved = std::mem::take(&mut self.moved);
+        let joined = self
+            .word
+            .zip(piece)
+            .filter(|(w, p)| !moved || close(p.0 - w.1) || close(w.0 - p.1))
+            .map(|(w, p)| (w.0.min(p.0), w.1.max(p.1)));
+        self.word = joined.or(piece);
+        moved && joined.is_none()
+    }
+}
+
 /// Each page's number and the text its content stream shows, in order.
 ///
 /// Walks the content stream itself rather than calling `extract_text`, which
 /// writes nothing between two lines placed with `Td`, so the last word of one
 /// line ran into the first word of the next.
+///
+/// A piece placed on the same line starts a new word only if there is a gap
+/// before it. Chrome and wkhtmltopdf place text one letter at a time.
 fn pdf_pages(bytes: &[u8]) -> Result<Vec<(u32, String)>, ReadError> {
     use lopdf::Object;
     let doc = lopdf::Document::load_mem(bytes)
         .map_err(|e| ReadError::Unreadable(format!("not a readable PDF: {e}")))?;
+    // Pages share fonts, and a width table can run to thousands of entries, so
+    // each font's is read once. The key is where `doc` holds the font.
+    let mut read_widths: std::collections::HashMap<*const lopdf::Dictionary, _> =
+        std::collections::HashMap::new();
     let mut out = Vec::new();
     for (number, page_id) in doc.get_pages() {
         let fonts = doc.get_page_fonts(page_id).unwrap_or_default();
-        let encodings: std::collections::BTreeMap<Vec<u8>, lopdf::Encoding> = fonts
+        let fonts: std::collections::BTreeMap<Vec<u8>, PdfFont> = fonts
             .into_iter()
             .filter_map(|(name, font)| {
-                font.get_font_encoding_with_limit(&doc, PDF_PAGE_LIMIT)
+                let encoding = font.get_font_encoding_with_limit(&doc, PDF_PAGE_LIMIT);
+                let widths = read_widths
+                    .entry(std::ptr::from_ref(font))
+                    .or_insert_with(|| Widths::of(font, &doc).map(Rc::new))
+                    .clone();
+                encoding
                     .ok()
-                    .map(|e| (name, e))
+                    .map(|encoding| (name, PdfFont { encoding, widths }))
             })
             .collect();
         let Ok(data) = doc.get_page_content_with_limit(page_id, PDF_PAGE_LIMIT) else {
@@ -564,14 +772,27 @@ fn pdf_pages(bytes: &[u8]) -> Result<Vec<(u32, String)>, ReadError> {
             continue;
         };
         let mut text = String::new();
-        let mut encoding = None;
+        let mut state = TextState {
+            font: None,
+            size: 0.0,
+            char_space: 0.0,
+            word_space: 0.0,
+            stretch: 1.0,
+        };
+        let mut saved = Vec::new();
+        let mut pen = Pen::at_origin();
         let newline = |text: &mut String| {
             if !text.is_empty() && !text.ends_with('\n') {
                 text.push('\n');
             }
         };
-        let show = |text: &mut String, encoding: Option<&lopdf::Encoding>, operands: &[Object]| {
-            let Some(encoding) = encoding else { return };
+        let show = |text: &mut String, pen: &mut Pen, state: &TextState, operands: &[Object]| {
+            if pen.show(state, operands) && !text.ends_with([' ', '\t', '\n']) && !text.is_empty() {
+                text.push(' ');
+            }
+            let Some(PdfFont { encoding, .. }) = state.font else {
+                return;
+            };
             for operand in operands {
                 match operand {
                     Object::String(bytes, _) => {
@@ -595,37 +816,51 @@ fn pdf_pages(bytes: &[u8]) -> Result<Vec<(u32, String)>, ReadError> {
             }
         };
         for op in &content.operations {
+            let arg = |i: usize| {
+                let operand = op.operands.get(i);
+                operand.and_then(|o| o.as_float_f64().ok()).unwrap_or(0.0)
+            };
             match op.operator.as_str() {
+                "q" => saved.push(state),
+                "Q" => state = saved.pop().unwrap_or(state),
                 "Tf" => {
-                    encoding = op
+                    state.font = op
                         .operands
                         .first()
                         .and_then(|o| o.as_name().ok())
-                        .and_then(|n| encodings.get(n));
+                        .and_then(|n| fonts.get(n));
+                    state.size = arg(1);
                 }
-                "Tj" | "TJ" => show(&mut text, encoding, &op.operands),
+                "Tc" => state.char_space = arg(0),
+                "Tw" => state.word_space = arg(0),
+                "Tz" => state.stretch = arg(0) / 100.0,
+                "Tj" | "TJ" => show(&mut text, &mut pen, &state, &op.operands),
                 "'" => {
                     newline(&mut text);
-                    show(&mut text, encoding, &op.operands);
+                    pen.new_line(0.0);
+                    show(&mut text, &mut pen, &state, &op.operands);
                 }
                 "\"" => {
                     newline(&mut text);
-                    show(&mut text, encoding, op.operands.get(2..).unwrap_or(&[]));
+                    pen.new_line(0.0);
+                    state.word_space = arg(0);
+                    state.char_space = arg(1);
+                    let string = op.operands.get(2..).unwrap_or(&[]);
+                    show(&mut text, &mut pen, &state, string);
                 }
-                "T*" | "ET" => newline(&mut text),
+                "T*" => {
+                    newline(&mut text);
+                    pen.new_line(0.0);
+                }
+                "Td" | "TD" if arg(1) == 0.0 => pen.move_along(arg(0)),
                 "Td" | "TD" => {
-                    let ty = op
-                        .operands
-                        .get(1)
-                        .and_then(|o| o.as_float().ok())
-                        .unwrap_or(0.0);
-                    if ty != 0.0 {
-                        newline(&mut text);
-                    } else if !text.ends_with([' ', '\n']) && !text.is_empty() {
-                        text.push(' ');
-                    }
+                    newline(&mut text);
+                    pen.new_line(arg(0));
                 }
-                "Tm" => newline(&mut text),
+                "Tm" | "ET" => {
+                    newline(&mut text);
+                    pen = Pen::at_origin();
+                }
                 _ => {}
             }
         }
