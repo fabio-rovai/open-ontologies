@@ -2925,7 +2925,7 @@ impl OpenOntologiesServer {
         }
     }
 
-    #[tool(name = "onto_monitor", description = "Run active monitoring watchers. Optionally add new watchers via inline JSON. Watchers with action=notify and a webhook_url will POST alerts to the URL. Returns ok/alert/error/blocked/auto_rolled_back status with details. 'error' means that a watcher under errors could not run, so it neither passed nor alerted.")]
+    #[tool(name = "onto_monitor", description = "Run active monitoring watchers. Optionally add new watchers via inline JSON. Watchers with action=notify and a webhook_url will POST alerts to the URL. Returns ok/alert/error/blocked/auto_rolled_back status with details. 'error' means that a watcher under errors could not run, so it neither passed nor alerted. A block_next_apply watcher that could not run blocks the next apply.")]
     pub async fn onto_monitor(&self, Parameters(input): Parameters<OntoMonitorInput>) -> String {
         let monitor = self.monitor();
 

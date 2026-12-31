@@ -210,9 +210,9 @@ fn monitor_exits_0_with_no_blocking_watcher() {
     assert_eq!(code, 0, "{out}");
 }
 
-#[test]
-fn monitor_exits_2_when_a_watcher_could_not_run() {
-    use open_ontologies::monitor::{Monitor, Watcher, WatcherAction};
+/// A store whose only watcher has a query that does not parse.
+fn store_with_a_broken_watcher(action: open_ontologies::monitor::WatcherAction) -> tempfile::TempDir {
+    use open_ontologies::monitor::{Monitor, Watcher};
     let d = store_dir();
     let db = open_ontologies::state::StateDb::open(&d.path().join("data/open-ontologies.db")).unwrap();
     Monitor::new(db, Arc::new(GraphStore::new())).add_watcher(Watcher {
@@ -220,16 +220,30 @@ fn monitor_exits_2_when_a_watcher_could_not_run() {
         check_type: "sparql".into(),
         threshold: 0.0,
         severity: "error".into(),
-        action: WatcherAction::BlockNextApply,
+        action,
         query: Some("SELCT (COUNT(?s) AS ?count) WHERE { ?s ?p ?o }".into()),
         message: None,
         webhook_url: None,
         webhook_headers: None,
     });
+    d
+}
+
+#[test]
+fn monitor_exits_2_when_a_watcher_could_not_run() {
+    let d = store_with_a_broken_watcher(open_ontologies::monitor::WatcherAction::Notify);
     let (code, out) = run(d.path(), &["monitor"]);
     assert_eq!(code, 2, "{out}");
     let (_, human) = run(d.path(), &["--human", "monitor"]);
     assert!(human.contains("Could not run typo: "), "{human}");
+}
+
+#[test]
+fn monitor_exits_1_when_a_blocking_watcher_could_not_run() {
+    let d = store_with_a_broken_watcher(open_ontologies::monitor::WatcherAction::BlockNextApply);
+    let (code, out) = run(d.path(), &["monitor"]);
+    assert!(out.contains("\"status\":\"blocked\""), "{out}");
+    assert_eq!(code, 1, "{out}");
 }
 
 fn fake_checker(dir: &Path, code: i32) -> PathBuf {
