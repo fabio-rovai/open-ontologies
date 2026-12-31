@@ -7,9 +7,9 @@
 <h1 align="center">Open Ontologies</h1>
 
 <p align="center">
-  <strong>Open Ontologies reads your documents into a knowledge graph your AI agent can trust.</strong><br>
-  Every fact in the graph retains its sentence from the original document, and if there are two documents that disagree on a fact, you will see both.<br>
-  It is a single binary in Rust, released under the MIT licence. You can use it from Claude Code, Claude Desktop, Cursor or the command line.
+  <strong>Open Ontologies turns your documents into a knowledge graph your AI agent can trust.</strong><br>
+  Every fact keeps the sentence it came from, and when two documents disagree, you see both sentences.<br>
+  We ship a single Rust binary under the MIT licence. You can use it from Claude Code, Claude Desktop, Cursor or the command line.
 </p>
 
 <p align="center">
@@ -43,7 +43,7 @@
 
 ## Install
 
-This is a simple installation process. You will need to download a single file for your operating system (macOS, Linux or Windows), and that is it.
+Download one file for your operating system (macOS, Linux or Windows).
 
 ```bash
 # macOS (Apple silicon or Intel)
@@ -55,15 +55,15 @@ curl -L -o open-ontologies https://github.com/fabio-rovai/open-ontologies/releas
 chmod +x open-ontologies && sudo mv open-ontologies /usr/local/bin/
 ```
 
-In order to install Open Ontologies on Windows, download `open-ontologies-x86_64-pc-windows-msvc.exe` from the latest release (see [docs/windows.md](docs/windows.md) for details). Docker, building from source and the Python package are covered further down, in the section for ontology engineers.
+On Windows, download `open-ontologies-x86_64-pc-windows-msvc.exe` from the latest release. See [docs/windows.md](docs/windows.md) for details. The section for ontology engineers covers Docker, building from source and the Python package.
 
 ## Read your own documents
 
-This is a simple tool that you point at a folder of PDFs, Word files, web pages, Markdown or text. We keep a fact only when its sentence is really in the document, and we store that sentence with the fact.
+Point Open Ontologies at a folder of PDFs, Word files, web pages, Markdown or text. We keep a fact only if we can find its sentence in the document, and we store the sentence alongside it.
 
 ### From Claude Code, with no key
 
-You don't need an API key in Claude Code because your own agent reads the information. To use the server, add it with the command below, then ask Claude to read a folder and list the contradictions.
+You don't need an API key because your own agent reads the documents. Add the server with the command below, then ask Claude to read a folder and list the contradictions.
 
 ```bash
 claude mcp add --transport stdio open-ontologies -- open-ontologies serve
@@ -73,11 +73,11 @@ claude mcp add --transport stdio open-ontologies -- open-ontologies serve
 Read the documents in ./docs with open-ontologies and list any contradictions.
 ```
 
-The agent reads the text and proposes the facts. The engine checks each quote against the document and saves only the fact that it can verify, and drops any fact whose quote it cannot find in the document. For Claude Desktop, Cursor and other clients, see [docs/quickstart.md](docs/quickstart.md).
+The agent reads the text and proposes facts. The engine checks each quote against the document, saving the fact if it finds the quote and dropping it otherwise. For Claude Desktop, Cursor and other clients, see [docs/quickstart.md](docs/quickstart.md).
 
 ### From the command line
 
-To use it from the command line, you will need a model to read with. You can use any OpenAI-compatible endpoint (like OpenAI, a local Ollama, or your own server). You set the address and the model name, then run `read` on a folder.
+You need a model to read the documents. Any OpenAI-compatible endpoint will work, including OpenAI, a local Ollama instance or your own server. Set the address and model name, then run `read` on a folder.
 
 ```bash
 export ONTO_LLM_BASE_URL=http://localhost:11434/v1   # a local Ollama; leave it unset to use OPENAI_API_KEY
@@ -85,7 +85,7 @@ export ONTO_LLM_MODEL=qwen2.5:14b                     # any model your endpoint 
 open-ontologies read ./docs
 ```
 
-The output below was printed on the five sample documents in `tests/fixtures/documents-heldout`. The progress lines, the list of documents and the store path are left out.
+Here's the output from the five sample documents in `tests/fixtures/documents-heldout`. We've left out the progress lines, document list and store path.
 
 ```text
 Treated 2 wordings as the same relation and 2 names as the same entity, listed below. Read 5 documents in 6 chunks. Kept 19 facts, each with the sentence it came from. Dropped none. Found 4 contradictions: Harrowfield Ceramics Limited's headquarters location is Daskworth (harrowfield-annual-report.pdf, page 2) and Tarnby (regional-news.md); Ostlery Marine Systems plc's board chair is Corvin Hale (company-profiles.html) and Ysolde Marr (board-statement.docx); Pellingham Freight LLP's managing partner is Edric Vane (company-profiles.html) and Tamsin Rook (board-statement.docx); and 1 more.
@@ -119,23 +119,25 @@ Treated as the same
   "chair" as "board chair" (relation, proposed by the extractor), 1 fact
 ```
 
-The `read` command prints a short summary first, and then lists each contradiction between documents, with the sentence from each, what it treated as the same, and the facts we dropped and why.
+The `read` command opens with a short summary, then shows each contradiction with the sentence from each document. Next it lists what it treated as the same. Finally, it lists the facts we dropped and why.
 
 ## What next
 
 - After a `read`, run `open-ontologies conflicts` any time to see the contradictions again.
-- You can use your own schema with the `--ontology` option. We will only keep the facts that use its terms.
-- In order to save the graph to a file that any RDF tool can open, simply add `--out graph.ttl` to the command.
-- In Claude Code, once the graph is in the store, you can ask your agent questions about it in the same session, and it will query the store for you.
-- This engine also validates, reasons, and makes plans for changes to ontologies. Please see [docs/tool-reference.md](docs/tool-reference.md) for a comprehensive list of all the tools.
+- Supply your own schema (the terms you want the graph to use) with `--ontology`. We'll keep only facts that use those terms.
+- Add `--out graph.ttl` to save the graph in a file any RDF tool can open.
+- Once the graph is in the store, you can ask questions about it in the same Claude Code session. Your agent will query the store for you.
+- The engine can also validate ontologies, draw conclusions from them and plan changes. See [docs/tool-reference.md](docs/tool-reference.md) for the full list of tools.
 
 ## Why you can trust it
 
-First, the graph is plain [RDF](https://www.w3.org/RDF/), the web standard for linked data, which means that any tool can read it. Second, you can add a schema in [OWL](https://www.w3.org/OWL/) or rules in [SHACL](https://www.w3.org/TR/shacl/), and the engine holds the facts to them. Third, the reasoner provides a certificate for each conclusion, and a separate checker, proved in Lean 4, checks it, so you don't have to trust the engine.
+Any tool can read the graph because it's plain [RDF](https://www.w3.org/RDF/), the web standard for linked data. If you supply a schema in [OWL](https://www.w3.org/OWL/) or rules in [SHACL](https://www.w3.org/TR/shacl/), the engine checks the facts against them.
+
+The reasoner, the part of the engine that draws conclusions, gives you a certificate showing how it reached each one. A separate checker, proved in Lean 4, verifies the certificate, so you don't have to trust the engine.
 
 ## For ontology engineers
 
-The rest of this page is for those of you who already work with ontologies. It gives a brief overview of the reasoner, its certificates and how you can check them.
+If you already work with ontologies, here's a brief overview of the reasoner, the certificates it produces and how to check them independently.
 
 <p align="center">
   <a href="docs/assets/knowledge-graph.svg"><img src="https://raw.githubusercontent.com/fabio-rovai/open-ontologies/main/docs/assets/knowledge-graph.svg" alt="An animation of ies-core.ttl. A person asserts the grey edges, the engine derives the green ones, and Lean 4 checks the single certificate that covers them all. Four provers then read the same clauses, and what they report is treated as opinion. A forged line shows up in red and the checker refuses it. Last, a question that doesn't make sense for this file is rejected before it's asked." width="100%"></a>
@@ -147,37 +149,37 @@ The rest of this page is for those of you who already work with ontologies. It g
   <img src="https://raw.githubusercontent.com/fabio-rovai/open-ontologies/main/docs/assets/demo-certify.svg" alt="A terminal runs the Lean certificate checker while a supplier graph lights up beside it: three asserted edges in grey, three derived edges in green that the checker accepts, then one conclusion forged and the same checker refusing it in red" width="940">
 </p>
 
-In the demo, three triples go in and three go out. A person asserts only that `ex:Northwind` is in a sanctioned jurisdiction, and the engine derives that it needs enhanced due diligence. Anyone can check the derivation without trusting the engine, the model that wrote the ontology, or the person who made the assertion.
+Three triples go into the demo and three come out. The only assertion a person makes is that `ex:Northwind` is in a sanctioned jurisdiction. The engine derives that it needs enhanced due diligence. Anyone can check the derivation without trusting the engine, the model that wrote the ontology or the person who made the assertion.
 
-At the end of the demo, someone forges the conclusion and keeps the premises. The checker rejects it and names the rule. The terminal shows real `oo-horn` output for [`tests/fixtures/horn/supplier/`](tests/fixtures/horn/supplier), and a test fails if the animation and the checker disagree.
+At the end, someone forges the conclusion and keeps the premises. The checker rejects the conclusion and names the rule. The terminal shows real `oo-horn` output for [`tests/fixtures/horn/supplier/`](tests/fixtures/horn/supplier), and a test fails if the animation and checker disagree.
 
 ### With a proof and without one
 
-An ordinary reasoner would give you the same answer. We give you a certificate with the names of the rules and premises, and a checker that shares no code with the engine. If the engine has a bug or someone edits the output, the checker will reject the answer, exit with 1 and name the line and the rule.
+An ordinary reasoner would give you the same answer. We also give you a certificate naming the rules and premises, along with a checker that shares no code with the engine. If the engine has a bug or someone edits the output, the checker rejects the answer, exits with code 1 and identifies the line and rule.
 
-When the tool responds that something is unsatisfiable, there is no guarantee that the answer is correct, and the tool says so. If one of the rules is yours, the verdict will say that it depends on your rule, and a test checks that it does. Anything that the tool measures is labelled as "measured", and a prover's opinion will never be labelled as if the checker had accepted it.
+When the tool says something is unsatisfiable, it also says there's no guarantee the answer is correct. If a verdict depends on one of your rules, it says so, and a test checks that it does. We label anything the tool measures as "measured". We never label a prover's opinion as an answer the checker has accepted.
 
 ### What the tool does
 
 | Capability | What you get |
 | --- | --- |
-| Read documents | Facts from PDF, Word, HTML, Markdown and text, each with the sentence it came from, and the contradictions between documents |
+| Read documents | Facts from PDF, Word, HTML, Markdown and text, each with its source sentence, plus contradictions between documents |
 | Reason over OWL and RDFS | Materialised inferences and a derivation certificate that a verified checker accepts |
-| Reason in full OWL 2 DL | Classification, consistency and satisfiability in Rust, with no JVM. On the 808 ORE 2015 files that it and HermiT both finished, no subsumption or unsatisfiable class that HermiT contradicts |
-| Find out why a class is unsatisfiable | The smallest sets of axioms that cause it, which classes are the root cause and which follow from them, and a one-file HTML report |
-| Use your own rules | Your SWRL, RIF Core or Horn-table rules are evaluated, and the verdict records that they were yours |
+| Reason in full OWL 2 DL | Classification, consistency and satisfiability in Rust, with no JVM. On the 808 ORE 2015 files both reasoners finished, HermiT contradicted no subsumption or unsatisfiable class the engine reported |
+| Find out why a class is unsatisfiable | The smallest sets of axioms responsible, the classes at the root of the problem and those that follow from them, plus a single-file HTML report |
+| Use your own rules | Evaluation of your SWRL, RIF Core or Horn-table rules, with a verdict that records which rules were yours |
 | Validate against SHACL | A report from an evaluator measured against the W3C test suite |
-| Ask if something is satisfiable | A finite model that has been replayed and checked |
-| Ask if something is inconsistent | A refutation when one can be certified, otherwise the engine's opinion, labelled as one |
-| Retrieve a slice for RAG | Whether the slice still entails each claim, one certificate per claim |
-| Change an ontology in production | Plan, blast radius, risk score, locked IRIs, apply, monitor, drift, rollback |
+| Ask if something is satisfiable | A finite model, replayed and checked |
+| Ask if something is inconsistent | A refutation when the engine can certify one, otherwise the engine's opinion, labelled as such |
+| Retrieve a slice for RAG | Whether the slice still entails each claim, with one certificate per claim |
+| Change an ontology in production | A plan, blast radius, risk score and locked IRIs, with tools to apply changes, monitor the ontology, detect drift and roll back |
 | Load structured data | CSV, JSON, XML, YAML, XLSX, Parquet, PostgreSQL and DuckDB into RDF |
 | Hand the problem to a prover | TPTP, CLIF, SMT-LIB and LADR from one translation, with a count of what it can't export |
 | Use it from an AI assistant | An MCP server for Claude, Cursor and other clients |
 
 ### Run the checker yourself
 
-The three files are in the repository. You will need to clone the repository and install the Lean 4 toolchain (with [elan](https://github.com/leanprover/elan)), and you'll be able to run the checker. The output below has been cut down to the fields that are relevant.
+Clone the repository to get the three files, then install the Lean 4 toolchain with [elan](https://github.com/leanprover/elan) to run the checker. We've trimmed the output below to the relevant fields.
 
 ```bash
 $ cd lean && lake build            # builds the checkers, core Lean 4, no Mathlib
@@ -194,7 +196,7 @@ $ lake exe oo-horn check $F/user_rules.tsv $F/asserted.tsv $F/good.tsv
 {"ok":true,"verdict":"entailed_under_supplied_rules","theorem":"OOCert.horn_certificate_sound"}
 ```
 
-The third run makes the same inference as the first run, but one of its rules is yours, so the certificate can only treat that rule as an assumption, which is why the certificate's verdict is different.
+The third run makes the same inference as the first, but one rule is yours. The certificate can only treat that rule as an assumption, so the verdict changes.
 
 ```mermaid
 flowchart LR
@@ -207,7 +209,7 @@ flowchart LR
 
 ### Run it on your own ontology
 
-Give it a try on a file you write yourself (it will take about a minute). You'll need the `open-ontologies` binary and the `lean` folder of a clone for the check.
+You can try this on a file you write yourself in about a minute. For the check, you'll need the `open-ontologies` binary and the `lean` folder from a clone of the repository.
 
 ```bash
 mkdir -p /tmp/oo-demo && cd /tmp/oo-demo
@@ -225,7 +227,7 @@ open-ontologies --data-dir /tmp/oo-demo/store load coffee.ttl
 open-ontologies --data-dir /tmp/oo-demo/store reason --profile rdfs --certificate /tmp/oo-demo/cert
 ```
 
-This is a simple example of how RDFS reasoners can derive triples from a given set of triples. The triples that come out are: the cup is a Coffee, the cup is a Drink, and Espresso is a subclass of Drink. The directory the run leaves behind is the same directory that the checker reads.
+The RDFS reasoner derives three triples from the ones you supplied. The cup is a Coffee, the cup is a Drink, and Espresso is a subclass of Drink. The checker reads the directory the run leaves behind.
 
 ```bash
 cd open-ontologies/lean        # the lean folder of your clone
@@ -233,7 +235,7 @@ lake exe oo-cert /tmp/oo-demo/cert/asserted.tsv /tmp/oo-demo/cert/derivations.ts
 {"ok":true,"asserted":3,"derivations":3,"theorem":"OOCert.certificate_sound"}
 ```
 
-Now lie to the checker by keeping the premises and forging one conclusion, so that it says the cup is a Beer.
+Now keep the premises and forge one conclusion so it says the cup is a Beer.
 
 ```bash
 mkdir -p /tmp/oo-demo/forged && cp /tmp/oo-demo/cert/* /tmp/oo-demo/forged/
@@ -249,11 +251,11 @@ lake exe oo-cert /tmp/oo-demo/forged/asserted.tsv /tmp/oo-demo/forged/derivation
              "<http://example.org/Espresso> <...#subClassOf> <http://example.org/Drink>"]}
 ```
 
-The checker is not pleased with the forgery. It exits with code 1 and gives the number of the bad line, the rule and the premises, so you can see that they do not support the conclusion.
+The checker rejects the forgery and exits with code 1. It gives you the line number, rule and premises so you can see why they don't support the conclusion.
 
 ### What the proof contains
 
-The proof is two tab separated files, 1.3 KB together for the run above. The first file, `asserted.tsv`, contains your claims.
+The proof consists of two tab-separated files, 1.3 KB together for the run above. The first, `asserted.tsv`, contains your claims.
 
 ```
 <ex:myCup>      <rdf:type>          <ex:Espresso>
@@ -261,7 +263,7 @@ The proof is two tab separated files, 1.3 KB together for the run above. The fir
 <ex:Espresso>   <rdfs:subClassOf>   <ex:Coffee>
 ```
 
-The second file, `derivations.tsv`, contains one line for each step in the derivation process, showing the rule, the conclusion, and the premises that led to the conclusion.
+The second, `derivations.tsv`, records each derivation step on one line, with the rule, the conclusion and the premises it follows from.
 
 ```
 rdfs9    <ex:myCup> <rdf:type> <ex:Coffee>              <ex:myCup> <rdf:type> <ex:Espresso>        <ex:Espresso> <rdfs:subClassOf> <ex:Coffee>
@@ -269,41 +271,41 @@ rdfs11   <ex:Espresso> <rdfs:subClassOf> <ex:Drink>     <ex:Espresso> <rdfs:subC
 rdfs9    <ex:myCup> <rdf:type> <ex:Drink>               <ex:myCup> <rdf:type> <ex:Espresso>        <ex:Espresso> <rdfs:subClassOf> <ex:Drink>
 ```
 
-This is the whole proof. You can check it offline with no model or vendor. The checker reads the proof line by line, and checks that each conclusion is derived from the premises on its line, and that each premise is either from an earlier line or was asserted. The checker has a soundness theorem, `OOCert.certificate_sound`.
+Those two files are the whole proof. You can check it offline without a model or vendor. The checker verifies that each conclusion follows from the premises on its line and that each premise was either asserted or derived on an earlier line. Its soundness theorem is `OOCert.certificate_sound`.
 
 ### Who checks the certificate, and when
 
-The certificate is just a file, so whoever has it can check it. You can be the one checking it at each run, a reviewer in CI, an auditor months later, or another agent before it acts on a claim.
+The certificate consists of ordinary files, and anyone with those files can check it. You can check it on every run, a reviewer can check it in CI and an auditor can check it months later. Another agent can check it before acting on a claim.
 
-The engine streams nothing and never phones home, and the engine and the checker only meet through files on disk. An auditor next year will need the two files and a Lean build, not a running copy of this software.
+The engine and checker communicate only through files on disk. The engine streams nothing and never phones home. An auditor next year needs only the two files and a Lean build. They don't need a running copy of this software.
 
-This certificate contains a digest of the assertions made by the run. The digest is recorded in `asserted.sha256`, next to the other two files. Anyone with the store can run `open-ontologies certificate-check` on the directory. This will compute the same digest from the store and report whether the two agree.
+The certificate includes a digest, a value computed from the assertions the run made. We record it in `asserted.sha256` alongside the other two files. Anyone with the store can run `open-ontologies certificate-check` on the directory to recompute the digest from the store and see whether the two agree.
 
 ```bash
 open-ontologies --data-dir /tmp/oo-demo/store certificate-check /tmp/oo-demo/cert
 ```
 
-The digest is a way to tie a certificate to bytes, not a state of the world. If a store changes and then changes back, it will still have the same answer. [Decision 0010](docs/decisions/0010-the-input-is-a-value-and-not-a-store.md) is the type level version of this. We are still working on this.
+The digest ties a certificate to bytes. It tells you nothing about the state of the world. If the store changes and then changes back, the check gives the same answer. [Decision 0010](docs/decisions/0010-the-input-is-a-value-and-not-a-store.md) expresses this at the type level. We're still working on it.
 
-The `reason` command writes its inferences into the store by default. If a check then finds more triples than the certificate lists, it will report that as the likely cause. It only calls it a different graph when the store holds a triple the run did not conclude.
+The `reason` command writes its inferences into the store by default. If a subsequent check finds more triples than the certificate lists, it tells you the extra triples probably came from the inferences `reason` wrote into the store. It reports a different graph only when the store contains a triple the run didn't conclude.
 
-In the absence of a specified storage mode, data is stored in memory, unless you set `OPEN_ONTOLOGIES_STORAGE_MODE=persistent`. If you run a load and then a separate reason, you will begin from an empty store and certify nothing. The tool will notify you of this, but the warning is easily overlooked. Without the `--data-dir` option, the demo will write to `~/.open-ontologies`, next to your real work.
+The store is in memory unless you set `OPEN_ONTOLOGIES_STORAGE_MODE=persistent`. With the store in memory, if you run `load` and then run `reason` as a separate command, `reason` starts with an empty store and certifies nothing. The tool warns you, but it's easy to miss. Without `--data-dir`, the demo writes to `~/.open-ontologies` alongside your real work.
 
-[docs/decisions](docs/decisions/) lists the rules behind this and what it caught.
+[docs/decisions](docs/decisions/) lists the rules behind these checks and what they caught.
 
 ### Three claims that used to be taken on trust
 
 ![Three claims, each checked against a real run of the engine](docs/assets/certified-claims.svg)
 
-A crosswalk states a match type, and nothing used to check it. The engine reasons over each side separately, compares what each side entails through the mapping, and reports the tightest match type the evidence supports. If the entailments do not support an `exactMatch`, the report downgrades it with a reason and lists every term that the crosswalk leaves out, in valid SSSOM.
+A crosswalk states how closely terms in two ontologies match. Until now, nothing checked that claim. The engine now reasons over each side separately, compares what each entails through the mapping and reports the tightest match type the evidence supports. If the entailments don't support an `exactMatch`, the report downgrades it and explains why. It also lists every term the crosswalk leaves out, all in valid SSSOM.
 
-The check only compares the position of two terms in their respective hierarchies, not the meaning of those terms. This means that it can do a good job of refuting a match type, but can never make a match type stronger. You may notice that two sibling terms under the same mapped parent look identical. The missing parent is referred to as a "gap" and a row with nothing to compare is not certified.
+The check compares only the positions of terms in their respective hierarchies. It can't compare their meanings, so it can refute a match type but can never strengthen one. Two siblings under the same mapped parent can look identical. The report calls a missing parent a "gap" and leaves any row with nothing to compare uncertified.
 
-`crosswalk-probe` is a more stringent procedure. It carries the translated claims into the target ontology and reasons again. A clash is when the target contradicts something that the mapping brought in, and a person has to resolve it.
+`crosswalk-probe` runs a stricter check. It carries the translated claims into the target ontology and reasons again. If the target contradicts a claim the mapping brought in, that's a clash, and a person has to resolve it.
 
-If one graph says birds fly, penguins are birds, and penguins do not fly, then the graph is inconsistent and the engine will find a clash. In this tool, each context is a module that reasons on its own. A fact is considered to be true everywhere when k of the n modules entail it.
+A single graph that says birds fly, penguins are birds and penguins don't fly is inconsistent. The engine will find a clash. In Open Ontologies, each context is a module that reasons independently. We treat a fact as true everywhere when k of the n modules entail it.
 
-`oo-matcert` is a system that recomputes a matrix product from the definition and accepts it with a theorem, for integers only. Freivalds' check is a cheaper alternative, but it only gives a probability, so it is reported as an opinion with its bound. Floating point reports a tolerance, because a proof over the real numbers says nothing about IEEE-754.
+`oo-matcert` recomputes a matrix product from the definition and accepts it with a theorem, for integers only. Freivalds' check costs less but gives only a probability, so we report it as an opinion with its bound. For floating point, we report a tolerance because a proof over the real numbers says nothing about IEEE-754.
 
 ```bash
 open-ontologies batch plan.json   # crosswalk-certify, crosswalk-probe, modules --threshold k, matcert
@@ -314,48 +316,48 @@ open-ontologies crosswalk-probe source.ttl target.ttl mapping.tsv   # exits 1 on
 
 | You ask | You get back | Checked against |
 | --- | --- | --- |
-| What does this OWL entail | A derivation certificate | `OOCert.certificate_sound` |
-| What follows under my own rules | A certificate whose verdict says it depends on your rules | `OOCert.horn_certificate_sound` |
-| Is this satisfiable | A finite model | `Dl.satisfiable_of_checkModel` |
-| Is the solver's model genuine | The model, replayed | `Fol.satisfiable_of_check` |
-| Is this inconsistent | A refutation | `OOCert.refutation_sound` |
-| Does this data fit the shapes | A validation report | `Shacl.validate_spec` |
-| Does a retrieval slice still support the answer | A preservation result for each claim | `OOCert.certificate_sound` |
+| What does this OWL entail? | A derivation certificate | `OOCert.certificate_sound` |
+| What follows under my own rules? | A certificate whose verdict says it depends on your rules | `OOCert.horn_certificate_sound` |
+| Is this satisfiable? | A finite model | `Dl.satisfiable_of_checkModel` |
+| Is the solver's model genuine? | The model, replayed | `Fol.satisfiable_of_check` |
+| Is this inconsistent? | A refutation | `OOCert.refutation_sound` |
+| Does this data fit the shapes? | A validation report | `Shacl.validate_spec` |
+| Does a retrieval slice still support the answer? | A preservation result for each claim | `OOCert.certificate_sound` |
 
-The aim of a retrieval slice should be not to have 100% coverage, but rather to have enough of a slice to retrieve the information that you need. If you have a retrieval slice that covers 99% of your data, you may lose one of the triples that you need, but a smaller slice of 60% can keep all of the claims that matter. What you want is entailment preservation. For these slices the tool decides it, with one certificate per claim, and [Decision 0007](docs/decisions/0007-a-slice-preserves-a-conclusion-or-it-does-not.md) explains why.
+A retrieval slice needs to preserve the entailments you rely on. You don't need 100% coverage. A slice covering 99% of your data can drop a triple you need, while a 60% slice can preserve every claim that matters. The tool decides whether the slice still entails each claim and gives you one certificate per claim. [Decision 0007](docs/decisions/0007-a-slice-preserves-a-conclusion-or-it-does-not.md) explains why.
 
-The `onto_module_extract` function computes a syntactic locality module over a signature. The locality module is a subset of the full ontology that preserves all the entailments of the full ontology over those terms. This is a theorem of Cuenca Grau et al. (JAIR 31, 2008), and there is no machine check of it in [lean/](lean/).
+`onto_module_extract` computes a syntactic locality module over a signature, the set of terms you're interested in. The module is a subset of the ontology that preserves all the full ontology's entailments over those terms. This is a theorem of Cuenca Grau et al. (JAIR 31, 2008). There's no machine check of it in [lean/](lean/).
 
-The report lists all the conclusions over the signature that this module misses. This module is 238 of 1,345 axioms in the pizza ontology. The run found 2,583 differences, and none of the differences are lost conclusions.
+The report lists every conclusion over the signature that the module misses. For the pizza ontology, the module contained 238 of 1,345 axioms. The run found 2,583 differences, none of them lost conclusions.
 
-`onto_conservative_check` uses the same machinery to answer one question: does adding these axioms change any consequence over the names the ontology already used? [Decision 0011](docs/decisions/0011-a-module-carries-a-theorem-and-a-slice-carries-a-measurement.md) has the details.
+`onto_conservative_check` uses the same machinery to check whether adding axioms is conservative, meaning it leaves all consequences over the ontology's existing names unchanged. [Decision 0011](docs/decisions/0011-a-module-carries-a-theorem-and-a-slice-carries-a-measurement.md) gives the details.
 
 ### Other ways to install
 
-This image is only available for linux/amd64, so on a Mac with an Apple silicon processor it runs through emulation. You'll need to keep the `-i` flag, because the server will communicate with you via stdin/stdout, and you'll need to mount a folder if you want it to see your files.
+The Docker image is available only for linux/amd64, so it runs under emulation on Apple silicon Macs. Keep the `-i` flag because the server communicates over stdin/stdout. Mount a folder if you want the server to see your files.
 
 ```bash
 docker run --rm -i --platform linux/amd64 -v "$PWD:/work" -w /work ghcr.io/fabio-rovai/open-ontologies:latest serve
 ```
 
-In order to build from source you will need Rust 1.89 or later. Clone the repository and build it.
+Building from source requires Rust 1.89 or later. Clone the repository and build it.
 
 ```bash
 git clone https://github.com/fabio-rovai/open-ontologies.git && cd open-ontologies
 cargo build --release --features embeddings,plugins,sql
 ```
 
-The Python package `open-ontologies-lite` on PyPI is a lighter bridge to the Oxigraph engine with an MCP server included. It is not necessary to have Rust installed.
+The Python package `open-ontologies-lite` on PyPI provides a lighter bridge to the Oxigraph engine and includes an MCP server. You don't need Rust installed.
 
 ```bash
 pip install open-ontologies-lite
 ```
 
-`serve` starts an MCP server that runs as a JSON-RPC server over stdin and stdout. Started in a terminal, it will appear to be hung, because it is waiting for a client to do something. You can use the other commands to work from a terminal.
+`serve` starts an MCP server that speaks JSON-RPC over stdin and stdout. In a terminal it looks as though it's hung because it's waiting for a client. Use the other commands to work from a terminal.
 
 ### Connect other clients
 
-To use Claude Desktop on macOS, you will need to add the following block to `~/Library/Application Support/Claude/claude_desktop_config.json` and then restart Claude Desktop.
+For Claude Desktop on macOS, add the following block to `~/Library/Application Support/Claude/claude_desktop_config.json`, then restart Claude Desktop.
 
 ```json
 {
