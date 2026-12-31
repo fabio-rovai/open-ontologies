@@ -663,12 +663,13 @@ fn no_two_labels_sit_on_top_of_each_other() {
     }
 }
 
-/// Both published figures. The Chinese one is laid out by the same code with
-/// wider strings, so it is where a badge runs out of room first.
-const FIGURES: [&str; 3] = [
+/// Every published figure. The translated ones are laid out by the same code
+/// with wider strings, so they are where a badge runs out of room first.
+const FIGURES: [&str; 4] = [
     "knowledge-graph.svg",
     "knowledge-graph.zh-CN.svg",
     "knowledge-graph.ko.svg",
+    "knowledge-graph.ja.svg",
 ];
 
 fn figure(name: &str) -> String {
@@ -864,32 +865,39 @@ fn no_label_sits_on_a_node_an_arrow_or_the_panel_edge() {
 // others fails here.
 
 /// One published variant of the animation: the SVG it was drawn beside, its
-/// scene, its WebP, and the README that shows it.
+/// scene, its hand-drawn WebP if it has one, and the README that shows it. No
+/// front page shows a WebP any more, so the Japanese figure has none.
 struct Variant {
     svg: &'static str,
     scene: &'static str,
-    webp: &'static str,
+    webp: Option<&'static str>,
     readme: &'static str,
 }
 
-const VARIANTS: [Variant; 3] = [
+const VARIANTS: [Variant; 4] = [
     Variant {
         svg: "knowledge-graph.svg",
         scene: "knowledge-graph.scene.json",
-        webp: "knowledge-graph.webp",
+        webp: Some("knowledge-graph.webp"),
         readme: "README.md",
     },
     Variant {
         svg: "knowledge-graph.zh-CN.svg",
         scene: "knowledge-graph.zh-CN.scene.json",
-        webp: "knowledge-graph.zh-CN.webp",
+        webp: Some("knowledge-graph.zh-CN.webp"),
         readme: "README.zh-CN.md",
     },
     Variant {
         svg: "knowledge-graph.ko.svg",
         scene: "knowledge-graph.ko.scene.json",
-        webp: "knowledge-graph.ko.webp",
+        webp: Some("knowledge-graph.ko.webp"),
         readme: "README.ko.md",
+    },
+    Variant {
+        svg: "knowledge-graph.ja.svg",
+        scene: "knowledge-graph.ja.scene.json",
+        webp: None,
+        readme: "README.ja.md",
     },
 ];
 
@@ -946,27 +954,29 @@ fn the_hand_drawn_animation_is_drawn_from_the_svgs_own_scene() {
         assert_eq!(forged, r, "{} forges {forged} lines and the legend says {r}", v.scene);
 
         // The WebP is animated and was drawn from THIS scene.
-        let webp = asset(v.webp);
-        assert!(
-            webp.len() > 12 && &webp[0..4] == b"RIFF" && &webp[8..12] == b"WEBP",
-            "{} is not a WebP file",
-            v.webp
-        );
-        assert!(
-            webp.windows(4).any(|w| w == b"ANIM"),
-            "{} is a still. The front page argues in six steps, in order.",
-            v.webp
-        );
-        use sha2::{Digest, Sha256};
-        let stamp = format!("scene-sha256={:x}", Sha256::digest(&bytes));
-        assert!(
-            webp.windows(stamp.len()).any(|w| w == stamp.as_bytes()),
-            "{} was not drawn from the scene in the repository. Re-render it: node \
-             docs/assets/hand-drawn/render.js {} {}",
-            v.webp,
-            v.scene,
-            v.webp
-        );
+        if let Some(name) = v.webp {
+            let webp = asset(name);
+            assert!(
+                webp.len() > 12 && &webp[0..4] == b"RIFF" && &webp[8..12] == b"WEBP",
+                "{} is not a WebP file",
+                name
+            );
+            assert!(
+                webp.windows(4).any(|w| w == b"ANIM"),
+                "{} is a still. The front page argues in six steps, in order.",
+                name
+            );
+            use sha2::{Digest, Sha256};
+            let stamp = format!("scene-sha256={:x}", Sha256::digest(&bytes));
+            assert!(
+                webp.windows(stamp.len()).any(|w| w == stamp.as_bytes()),
+                "{} was not drawn from the scene in the repository. Re-render it: node \
+                 docs/assets/hand-drawn/render.js {} {}",
+                name,
+                v.scene,
+                name
+            );
+        }
 
         // The front page shows the exact figure and links it.
         let md = std::fs::read_to_string(repo().join(v.readme)).expect("README");

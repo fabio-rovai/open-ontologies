@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 430" font-family="ui-sans-serif,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#020617"/><stop offset="1" stop-color="#070d20"/></linearGradient></defs>
+<rect width="1100" height="430" rx="14" fill="url(#bg)"/>
+<text x="34" y="40" font-size="17" font-weight="800" fill="#e2e8f0">かつては信じるしかなかった三つの主張</text>
+<text x="34" y="60" font-size="11.5" fill="#64748b">各列は実際の実行結果です。数字はすべてその出力から読み取ったもので、手入力ではありません</text>
+<rect x="34" y="84" width="332" height="280" rx="11" fill="#0b1428" stroke="#1e3a5f" stroke-width="1"/>
+<text x="50" y="110" font-size="11.5" font-weight="800" letter-spacing="0.6" fill="#7dd3fc">対応表の一致の種類</text>
+<text x="50" y="126" font-size="10" fill="#64748b">まず宣言し、両側が含意する内容と照合</text>
+<text x="50" y="154" font-size="10.5" fill="#e2e8f0">Person</text>
+<text x="350" y="154" font-size="10" text-anchor="end" fill="#fbbf24">exactMatch → broadMatch</text>
+<text x="50" y="171" font-size="10.5" fill="#e2e8f0">Organisation</text>
+<text x="350" y="171" font-size="10" text-anchor="end" fill="#fbbf24">exactMatch → broadMatch</text>
+<text x="50" y="188" font-size="10.5" fill="#e2e8f0">Entity</text>
+<text x="350" y="188" font-size="10" text-anchor="end" fill="#64748b">exactMatch → exactMatch</text>
+<text x="50" y="205" font-size="10.5" fill="#e2e8f0">ResponsibleActor</text>
+<text x="350" y="205" font-size="10" text-anchor="end" fill="#34d399">exactMatch → exactMatch</text>
+<line x1="50" y1="216" x2="350" y2="216" stroke="#1e3a5f"/>
+<text x="50" y="234" font-size="10" fill="#94a3b8">対応表にない用語 1 個</text>
+<text x="58" y="249" font-size="10" fill="#64748b">· Event</text>
+<text x="50" y="275" font-size="10" fill="#fbbf24">対象側は Person と Organisation を ResponsibleActor</text>
+<text x="50" y="289" font-size="10" fill="#fbbf24">の下に置いていないため、どちらもより狭い用語です</text>
+<rect x="384" y="84" width="332" height="280" rx="11" fill="#0b1428" stroke="#1e3a5f" stroke-width="1"/>
+<text x="400" y="110" font-size="11.5" font-weight="800" letter-spacing="0.6" fill="#7dd3fc">食い違う文脈</text>
+<text x="400" y="126" font-size="10" fill="#64748b">各モジュールが単独で推論し、事実が「どこでも真」を勝ち取る</text>
+<rect x="400" y="146" width="300" height="24" rx="7" fill="#060e20" stroke="#1e3a5f"/>
+<text x="410" y="162" font-size="10.5" fill="#e2e8f0">birds</text>
+<text x="690" y="162" font-size="10" text-anchor="end" fill="#64748b">含意 3</text>
+<rect x="400" y="178" width="300" height="24" rx="7" fill="#060e20" stroke="#1e3a5f"/>
+<text x="410" y="194" font-size="10.5" fill="#e2e8f0">penguins</text>
+<text x="690" y="194" font-size="10" text-anchor="end" fill="#64748b">含意 4</text>
+<rect x="400" y="210" width="300" height="24" rx="7" fill="#060e20" stroke="#1e3a5f"/>
+<text x="410" y="226" font-size="10.5" fill="#e2e8f0">field_guide</text>
+<text x="690" y="226" font-size="10" text-anchor="end" fill="#64748b">含意 3</text>
+<text x="400" y="260" font-size="10.5" font-weight="700" fill="#34d399">3 個中 2 個のモジュールが含意する事実 1 件</text>
+<text x="400" y="277" font-size="10" fill="#94a3b8">支持がより少ない 8 件は、捨てずに名前を示す</text>
+<text x="400" y="301" font-size="10" fill="#fb3b53">両方を一つのグラフに入れると矛盾し、分けておけばどちらも成立</text>
+<rect x="734" y="84" width="332" height="280" rx="11" fill="#0b1428" stroke="#1e3a5f" stroke-width="1"/>
+<text x="750" y="110" font-size="11.5" font-weight="800" letter-spacing="0.6" fill="#7dd3fc">一つの数値</text>
+<text x="750" y="126" font-size="10" fill="#64748b">Lean で定義どおりに再計算</text>
+<text x="750" y="158" font-size="10.5" fill="#94a3b8">A × B = C &#160;&#160;2×3 · 3×2</text>
+<text x="750" y="182" font-size="9" letter-spacing="0.5" fill="#64748b">コスト</text>
+<text x="808" y="182" font-size="9" letter-spacing="0.5" fill="#64748b">判定</text>
+<text x="1050" y="182" font-size="9" letter-spacing="0.5" text-anchor="end" fill="#64748b">定理</text>
+<line x1="750" y1="190" x2="1050" y2="190" stroke="#1e3a5f"/>
+<text x="750" y="208" font-size="9.5" fill="#64748b">O(n³)</text>
+<text x="808" y="208" font-size="10" fill="#34d399">product_checked</text>
+<text x="1050" y="208" font-size="9" text-anchor="end" fill="#34d399">MatCert.mul_of_check</text>
+<text x="750" y="224" font-size="9" fill="#64748b">再計算、整数</text>
+<text x="750" y="244" font-size="9.5" fill="#64748b">O(n²)</text>
+<text x="808" y="244" font-size="10" fill="#7dd3fc">通過、2⁻⁴⁰</text>
+<text x="1050" y="244" font-size="9" text-anchor="end" fill="#64748b">なし</text>
+<text x="750" y="260" font-size="9" fill="#64748b">Freivalds、整数</text>
+<text x="750" y="280" font-size="9.5" fill="#64748b">O(n²)</text>
+<text x="808" y="280" font-size="10" fill="#fbbf24">許容誤差内</text>
+<text x="1050" y="280" font-size="9" text-anchor="end" fill="#64748b">なし</text>
+<text x="750" y="296" font-size="9" fill="#64748b">Freivalds、倍精度</text>
+<line x1="34" y1="380" x2="1066" y2="380" stroke="#1e3a5f"/>
+<text x="34" y="398" font-size="10" fill="#64748b">検査器が認めたもの以外、ここにある言葉はすべてこのエンジンの意見です。定理を示すのは右列の最上段だけで、それは oo-matcert がその定理を出力し、0 で終了したからです。</text>
+</svg>

@@ -6,6 +6,10 @@ All notable changes to Open Ontologies are documented here.
 
 ### Added
 
+- **The front page has a Japanese translation, `README.ja.md`.** It has the same
+  sections, commands and numbers as the English page, and its two figures are
+  drawn in Japanese by the same generators. The tests that hold the Chinese and
+  Korean pages to the English one now cover it too.
 - **`replay_certificate` in `open-ontologies-lite` checks a Horn certificate in
   plain Python.** It is one file that uses only the standard library, so it can
   be copied and run alone. It carries no proof and gives no verdict; `oo-horn`

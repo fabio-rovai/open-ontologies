@@ -12,6 +12,8 @@ Run:
         docs/assets/knowledge-graph.zh-CN.svg docs/assets/kgcert/prove.json docs/assets/kgcert/mu.json zh
     python3 docs/assets/knowledge-graph.py DIR/asserted.tsv DIR/derivations.tsv \
         docs/assets/knowledge-graph.ko.svg docs/assets/kgcert/prove.json docs/assets/kgcert/mu.json ko
+    python3 docs/assets/knowledge-graph.py DIR/asserted.tsv DIR/derivations.tsv \
+        docs/assets/knowledge-graph.ja.svg docs/assets/kgcert/prove.json docs/assets/kgcert/mu.json ja
 
 `--oo-cert PATH` names the checker; it defaults to lean/.lake/build/bin/oo-cert.
 The figure cannot be drawn without it, because the fifth beat is a run of it
@@ -350,6 +352,49 @@ TEXT = {
         "mu_typed": "{t} 타입, 클래스가 아님",
         "mu_undeclared": "파일이 한 번도 쓰지 않은 이름",
         "mu_other": "파일의 언어 밖",
+    },
+    "ja": {
+        "headline": "ies-core.ttl、推論し、証明する",
+        "sub": "Studio の 3D ビュー: 表明された {a} 件と {rules} で導出された {d} 件のトリプルから、ノード {n} 個とエッジ {e} 本を描画",
+        "cols": ("ファイル", "何になるか", "誰が読むか"),
+        "graphhead": "ies-core の用語 {n} 個、一つの連結グラフ · subClassOf, rdf:type, domain, range",
+        "beat1": "1 · 人が表明する",
+        "beat2": "2 · エンジンが導出する",
+        "beat3": "3 · Lean が {n} 件すべてを収めた一つの証明書を検査し、受け入れる",
+        "beat4_cert": "4 · 四つの証明器が節を読む。Vampire の反駁は検査され、残りは意見にとどまる",
+        "beat4_plain": "4 · 四つの証明器が別のファイルを読み、意見だけを述べる",
+        "beat5": "5 · 1 行が偽造され、同じ検査器が拒否する",
+        "beat6": "6 · このファイルに問えない質問は、問われずに戻される",
+        "legend_head": "証明を伴う推論",
+        "legend_file": "ies-core.ttl · トリプル {n:,} 件",
+        "asserted": ("表明", "ies-core.ttl から読んだもの。人による主張"),
+        "certified": ("認証済み", "導出し、証明したもの。証明書一つ、実行一回"),
+        "rejected": ("拒否", "偽造。検査器は exit {code}、規則 {rule} を指摘"),
+        "unasked": ("問わず", "ファイルの言語の外の質問。誰にも判定を求めない"),
+        "worth_head": "判定の価値",
+        "w_cert": "証明書",
+        "w_cert1_fo": "一つのファイルに全 {n} 行。Lean 4 と Isabelle/HOL が読む。",
+        "w_cert2_fo": "OOCert.certificate_sound。Vampire の反駁は {t}。",
+        "w_cert1": "一つのファイルに全 {n} 行。Lean 4 と Isabelle/HOL が読む。",
+        "w_cert2": "OOCert.certificate_sound。誰でも再実行できる。",
+        "w_op": "意見",
+        "w_op1_fo": "E、Z3、Mace4 も節を読み、一語を出力する。",
+        "w_op1": "Vampire、E、Z3、Mace4 は別のファイルを読む。",
+        "w_op2": "プログラムを信じるか、何も信じないか。検査対象がない。",
+        "w_mu": "無",
+        "w_mu1": "{s} \u2291 {o}、問わずに返却。",
+        "w_mu2": "{s}: {why}。前提が成り立たない。",
+        "j_cert": "証明書", "j_same": "同じバイト列", "j_op": "意見",
+        "j_checks": "検査する", "j_noproof": "証明なし",
+        "disagree": "不一致 · ラインを止める",
+        "forged": "この行は偽造",
+        "refused": "exit {code}、{rule} のステップを拒否",
+        "mu_badge": "問わずに返却 · {s}: {why}",
+        "mu_individual": "{t} の個体、クラスではない",
+        "mu_individual_plain": "個体であり、クラスではない",
+        "mu_typed": "{t} 型、クラスではない",
+        "mu_undeclared": "ファイルが一度も使っていない名前",
+        "mu_other": "ファイルの言語の外",
     },
 }
 
