@@ -104,6 +104,11 @@ impl Monitor {
                         watcher: w.id.clone(),
                         error: format!("{e:#}"),
                     });
+                    // A guard that cannot check must not let the change through.
+                    if matches!(w.action, WatcherAction::BlockNextApply) {
+                        blocked = true;
+                        self.set_blocked(true);
+                    }
                     continue;
                 }
             };
