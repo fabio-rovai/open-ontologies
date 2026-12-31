@@ -248,7 +248,22 @@ impl Induced {
     }
 }
 
-fn source_id_prefix(stem: &str) -> String {
+/// Whether a column is named like an identifier.
+pub(crate) fn named_like_identifier(header: &str) -> bool {
+    let l = header.to_ascii_lowercase();
+    l == "id" || l.ends_with("_id") || l.ends_with("id") || l.contains("key") || l.contains("code")
+}
+
+/// A field name no column uses, for IDs made from the row number.
+pub(crate) fn row_number_field(rows: &[HashMap<String, String>], headers: &[String]) -> String {
+    let mut field = "__row".to_string();
+    while headers.contains(&field) || rows.iter().any(|row| row.contains_key(&field)) {
+        field.push('_');
+    }
+    field
+}
+
+pub(crate) fn source_id_prefix(stem: &str) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::new();
     for &byte in stem.as_bytes() {
@@ -394,21 +409,11 @@ pub fn induce_with_source(
             _ => false,
         })
     };
-    let id_like = |h: &str| {
-        let l = h.to_ascii_lowercase();
-        l == "id" || l.ends_with("_id") || l.ends_with("id") || l.contains("key") || l.contains("code")
-    };
     let (id_column, id_synthesised) = match headers.first() {
         Some(h) if n > 0 && filled_unique(h) => (h.clone(), false),
-        _ => match headers.iter().find(|h| id_like(h) && filled_unique(h)) {
+        _ => match headers.iter().find(|h| named_like_identifier(h) && filled_unique(h)) {
             Some(h) => (h.clone(), false),
-            None => {
-                let mut field = "__row".to_string();
-                while headers.contains(&field) || rows.iter().any(|row| row.contains_key(&field)) {
-                    field.push('_');
-                }
-                (field, true)
-            }
+            None => (row_number_field(rows, headers), true),
         },
     };
     let id_values: BTreeSet<String> = if id_synthesised {

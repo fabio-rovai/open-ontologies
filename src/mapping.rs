@@ -60,6 +60,50 @@ impl MappingConfig {
         }
     }
 
+    /// Generate a 1:1 mapping for `rows` that keeps different rows apart.
+    ///
+    /// The first column stays the `id_field` unless two different rows share a
+    /// value in it. Then it is the first column named like an identifier that
+    /// is filled and different in every row. With no such column, every row
+    /// gets an ID in a new field, made as `induce` makes it: the stem of `path`,
+    /// a hyphen and the 1-based row number.
+    ///
+    /// The mapping alone cannot make those IDs again. Used on rows without the
+    /// field, it gives each row a random subject.
+    pub fn from_rows(
+        rows: &mut [HashMap<String, String>],
+        headers: &[String],
+        path: &str,
+        base_iri: &str,
+        class: &str,
+    ) -> Self {
+        let mut mapping = Self::from_headers(headers, base_iri, class);
+        if keeps_rows_apart(rows, &mapping.id_field) {
+            return mapping;
+        }
+        let identifier = headers.iter().find(|h| {
+            crate::induce::named_like_identifier(h)
+                && rows.iter().all(|row| row.get(*h).is_some_and(|v| !v.trim().is_empty()))
+                && keeps_rows_apart(rows, h)
+        });
+        mapping.id_field = match identifier {
+            Some(header) => header.clone(),
+            None => {
+                let field = crate::induce::row_number_field(rows, headers);
+                let stem = std::path::Path::new(path)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Row");
+                let prefix = crate::induce::source_id_prefix(stem);
+                for (index, row) in rows.iter_mut().enumerate() {
+                    row.insert(field.clone(), format!("{prefix}-{}", index + 1));
+                }
+                field
+            }
+        };
+        mapping
+    }
+
     /// Convert a single data row to a list of N-Triples lines.
     ///
     /// Produces:
@@ -128,6 +172,18 @@ impl MappingConfig {
             .collect::<Vec<_>>()
             .join("\n")
     }
+}
+
+/// Whether no two different rows get the same subject from `field`. A row with
+/// no value there gets a subject of its own, and a line written twice is one row.
+fn keeps_rows_apart(rows: &[HashMap<String, String>], field: &str) -> bool {
+    let mut seen: HashMap<String, &HashMap<String, String>> = HashMap::new();
+    rows.iter().all(|row| match row.get(field) {
+        Some(value) if !value.is_empty() => {
+            *seen.entry(sanitize_iri(value)).or_insert(row) == row
+        }
+        _ => true,
+    })
 }
 
 /// Replace invalid IRI characters and encode literal percent signs.

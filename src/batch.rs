@@ -1313,7 +1313,7 @@ impl BatchRunner {
             .unwrap_or("http://example.org/data/".to_string());
         let mapping_path = Self::flag_value(args, "--mapping");
 
-        let rows = match DataIngester::parse_file(path) {
+        let mut rows = match DataIngester::parse_file(path) {
             Ok(r) => r,
             Err(e) => return json!({"error": e.to_string()}),
         };
@@ -1331,7 +1331,7 @@ impl BatchRunner {
             }
         } else {
             let headers = DataIngester::headers_in_order(path, &rows);
-            MappingConfig::from_headers(&headers, &base, &format!("{}Thing", base))
+            MappingConfig::from_rows(&mut rows, &headers, path, &base, &format!("{}Thing", base))
         };
 
         let ntriples = mapping_config.rows_to_ntriples(&rows);

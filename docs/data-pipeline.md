@@ -112,6 +112,18 @@ accepted by `onto_ingest` (file rows) and `onto_sql_ingest` (SQL rows).
 When a mapping is omitted, `onto_ingest` / `onto_sql_ingest` auto-generate one
 from the column names so you can iterate fast and refine later.
 
+For a file, the first column names the resources. If two different rows share a
+value in it, `onto_ingest` looks for another column that is named like an
+identifier (`id`, `staff_id`, `postcode`) and has its own value in every row. If
+there is none, the names come from the file name and the row number: `sales-1`,
+`sales-2`. JSON, NDJSON, XML and YAML have no column order, so there the first
+column is the first in the alphabet.
+
+`onto_map` shows such row numbers as `"id_field": "__row"`. A mapping saved that
+way keeps the rows apart, but each load gives them new names. Write your own
+`id_field` if several rows describe one thing, or if you will load a later
+version of the file.
+
 ## SQL type → XSD datatype contract (v1)
 
 The `datatype` field documented just above is **declarative**: you write it, and

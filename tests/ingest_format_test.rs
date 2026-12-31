@@ -233,3 +233,43 @@ fn mcp_generated_mappings_take_the_first_column_as_the_identifier() {
         );
     }
 }
+
+#[test]
+fn mcp_tools_keep_rows_apart_when_the_first_column_repeats() {
+    let dir = tempfile::tempdir().unwrap();
+    let floods = dir.path().join("floods.csv");
+    std::fs::write(&floods, "event,year\nFlood,1931\nFlood,1959\n").unwrap();
+    let mut mcp = McpChild::start(&dir.path().join("state"));
+    mcp.request(
+        1,
+        "initialize",
+        json!({
+            "protocolVersion":"2025-03-26", "capabilities":{},
+            "clientInfo":{"name":"ingest-format-test", "version":"1"}
+        }),
+    );
+    mcp.send(json!({"jsonrpc":"2.0", "method":"notifications/initialized"}));
+    let mapping = mcp.tool(2, "onto_map", json!({"data_path":floods}));
+    assert_eq!(mapping["mapping"]["id_field"], "__row", "{mapping}");
+    assert_eq!(mapping["data_fields"], json!(["event", "year"]), "{mapping}");
+    mcp.tool(
+        3,
+        "onto_ingest",
+        json!({"path":floods, "base_iri":"https://example.org/a/"}),
+    );
+    mcp.tool(
+        4,
+        "onto_extend",
+        json!({"data_path":floods, "base_iri":"https://example.org/b/"}),
+    );
+    for (id, base) in [(5, "https://example.org/a/"), (6, "https://example.org/b/")] {
+        let query = format!("SELECT ?s ?year WHERE {{ ?s <{base}ont#year> ?year }} ORDER BY ?s");
+        let years = mcp.tool(id, "onto_query", json!({"query":query}));
+        let rows = years["results"].as_array().unwrap();
+        assert_eq!(rows.len(), 2, "{years}");
+        for (row, (subject, year)) in rows.iter().zip([("floods-1", "1931"), ("floods-2", "1959")]) {
+            assert_eq!(row["s"], format!("<{base}{subject}>"), "{years}");
+            assert!(row["year"].as_str().unwrap().contains(year), "{years}");
+        }
+    }
+}
