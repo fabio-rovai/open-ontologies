@@ -34,6 +34,7 @@ fn svg(lang: &str) -> String {
     let name = match lang {
         "zh" => "certified-claims.zh-CN.svg",
         "ko" => "certified-claims.ko.svg",
+        "ja" => "certified-claims.ja.svg",
         _ => "certified-claims.svg",
     };
     std::fs::read_to_string(repo().join("docs").join("assets").join(name))
@@ -149,6 +150,7 @@ fn every_language_draws_the_same_numbers() {
     let en = svg("en");
     let zh = svg("zh");
     let ko = svg("ko");
+    let ja = svg("ja");
     // The LABEL is translated and the NUMBER is not, which is the whole point:
     // a figure that shared its prose would be untranslated, and one that
     // differed in its counts would be two different claims.
@@ -156,19 +158,21 @@ fn every_language_draws_the_same_numbers() {
         assert!(en.contains(&format!("entails {n}")), "the English figure lost 'entails {n}'");
         assert!(zh.contains(&format!("蕴涵 {n}")), "the Chinese figure lost its count {n}");
         assert!(ko.contains(&format!("함의 {n}")), "the Korean figure lost its count {n}");
+        assert!(ja.contains(&format!("含意 {n}")), "the Japanese figure lost its count {n}");
     }
-    for (lang, s) in [("zh", &zh), ("ko", &ko)] {
+    for (lang, s) in [("zh", &zh), ("ko", &ko), ("ja", &ja)] {
         assert!(s.contains("MatCert.mul_of_check"), "{lang}: the theorem is a name, not a translation");
     }
     // A figure that lost its translated text would still pass the numbers, so
     // check each one is actually translated.
     assert!(zh.contains("对照表"), "the Chinese figure is not in Chinese");
     assert!(ko.contains("대응표"), "the Korean figure is not in Korean");
+    assert!(ja.contains("対応表"), "the Japanese figure is not in Japanese");
 }
 
 #[test]
 fn the_figure_is_well_formed_and_carries_no_placeholders() {
-    for lang in ["en", "zh", "ko"] {
+    for lang in ["en", "zh", "ko", "ja"] {
         let s = svg(lang);
         assert!(s.starts_with("<svg"), "{lang}: not an SVG");
         assert!(s.trim_end().ends_with("</svg>"), "{lang}: truncated");

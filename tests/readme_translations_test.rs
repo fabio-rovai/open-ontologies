@@ -3,7 +3,7 @@
 
 //! The translated front pages are the same page as the English one.
 //!
-//! Word counts mean nothing across English, Chinese and Korean, so each
+//! Word counts mean nothing across English, Chinese, Korean and Japanese, so each
 //! translation is held to structural parity instead: the same sections, the
 //! same figures (translated where a translated figure exists), and a language
 //! switcher that reaches every other page.
@@ -20,10 +20,14 @@ fn read(name: &str) -> String {
 
 /// Every translation of the front page, by file and by the tag its figures carry.
 ///
-/// A third language is one row here. Each check below runs once for each row,
+/// Another language is one row here. Each check below runs once for each row,
 /// so a translation added without its figures fails the same way the Chinese
 /// page would.
-const TRANSLATIONS: [(&str, &str); 2] = [("README.zh-CN.md", "zh-CN"), ("README.ko.md", "ko")];
+const TRANSLATIONS: [(&str, &str); 3] = [
+    ("README.zh-CN.md", "zh-CN"),
+    ("README.ko.md", "ko"),
+    ("README.ja.md", "ja"),
+];
 
 /// The translated page is the same product, not a shorter one.
 #[test]
@@ -94,6 +98,8 @@ fn every_front_page_links_every_other_language() {
         ("README.md", "English"),
         ("README.zh-CN.md", "简体中文"),
         ("README.ko.md", "한국어"),
+        ("README.ja.md", "日本語"),
+        ("README.ar.md", "العربية"),
     ];
     for (file, own) in pages {
         let md = read(file);
