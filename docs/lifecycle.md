@@ -172,7 +172,7 @@ A `block_next_apply` watcher that cannot run blocks the next apply, as if it had
 
 ## Drift
 
-Compares versions, detects renames via Jaro-Winkler similarity, computes drift velocity. Self-calibrating confidence via SQLite feedback loop.
+Compares versions, detects renames via Jaro-Winkler similarity, computes drift velocity. Labels are compared within each language that both terms have, and the languages are averaged; terms with no language in common are compared by their closest pair of labels. Self-calibrating confidence via SQLite feedback loop.
 
 ## Lineage
 
