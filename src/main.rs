@@ -1058,6 +1058,10 @@ enum Commands {
         require_checker: bool,
     },
     /// Full pipeline: ingest → SHACL → reason
+    ///
+    /// Exits 1 when SHACL or reasoning fails or finds a violation or an
+    /// inconsistency, 2 when SHACL conformance is undetermined. `ok` in the
+    /// report does not cover those two steps.
     Extend {
         data_path: String,
         #[arg(long)]
@@ -2212,6 +2216,7 @@ enum Gate {
     Enforce,
     Unpack,
     Monitor,
+    Extend,
 }
 
 /// Map a gate command's own verdict to an exit code: 0 pass, 1 fail, 2 not
@@ -2252,6 +2257,23 @@ fn gate_exit_code(gate: Gate, result: &str) -> i32 {
             Some("error") => 2,
             _ => 0,
         },
+        // The verdicts of the two steps `extend` runs. A step that was not asked
+        // for is null. The rule profiles report a clash under `inconsistency`,
+        // the DL ones as `consistent: false`.
+        Gate::Extend => {
+            let (shacl, reason) = (&v["shacl"], &v["reason"]);
+            if shacl.get("error").is_some()
+                || reason.get("error").is_some()
+                || reason["inconsistency"]["found"] == true
+                || reason["consistent"] == false
+            {
+                1
+            } else if shacl.is_object() {
+                open_ontologies::output::shacl_exit_code(shacl)
+            } else {
+                0
+            }
+        }
     }
 }
 
@@ -4649,16 +4671,14 @@ async fn async_main() -> anyhow::Result<()> {
                     .unwrap_or_else(open_ontologies::output::error_json)
             });
 
-            output_json(
-                &serde_json::json!({
-                    "ok": true,
-                    "triples_loaded": triples_loaded,
-                    "rows": rows.len(),
-                    "shacl": shacl_result.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()),
-                    "reason": reason_result.and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok()),
-                }),
-                cli.pretty,
-            );
+            let report = serde_json::json!({
+                "ok": true,
+                "triples_loaded": triples_loaded,
+                "rows": rows.len(),
+                "shacl": shacl_result.and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()),
+                "reason": reason_result.and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok()),
+            });
+            output_result_gated(&report.to_string(), cli.pretty, Gate::Extend);
         }
 
         // ─── Lifecycle ──────────────────────────────────────────────
