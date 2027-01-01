@@ -3,7 +3,7 @@
 
 use crate::graph::GraphStore;
 use crate::state::StateDb;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// Drift detection between two ontology versions with self-calibrating confidence.
@@ -224,7 +224,7 @@ impl DriftDetector {
                 vocab.entry(iri.clone()).or_insert_with(|| VocabEntry {
                     iri,
                     kind: "class".to_string(),
-                    label: None,
+                    labels: BTreeMap::new(),
                     domain: BTreeSet::new(),
                     range: BTreeSet::new(),
                 });
@@ -241,7 +241,7 @@ impl DriftDetector {
                 vocab.entry(iri.clone()).or_insert_with(|| VocabEntry {
                     iri,
                     kind: "property".to_string(),
-                    label: None,
+                    labels: BTreeMap::new(),
                     domain: BTreeSet::new(),
                     range: BTreeSet::new(),
                 });
@@ -258,9 +258,10 @@ impl DriftDetector {
                             let s = s.trim_matches(|c| c == '<' || c == '>');
                             // The lexical value: a tagged label arrives as
                             // `"Dog"@en` (#406).
-                            let l = crate::language::parse_literal(l).text;
+                            let l = crate::language::parse_literal(l);
                             if let Some(entry) = vocab.get_mut(s) {
-                                entry.label = Some(l);
+                                let lang = l.lang.unwrap_or_default().to_lowercase();
+                                entry.labels.entry(lang).or_default().insert(l.text);
                             }
                         }
                     }
@@ -313,18 +314,11 @@ impl DriftDetector {
         };
 
         // Signal 2: label similarity
-        let label_sim = match (
-            v1_entry.and_then(|e| e.label.as_ref()),
-            v2_entry.and_then(|e| e.label.as_ref()),
-        ) {
-            (Some(l1), Some(l2)) => jaro_winkler(l1, l2),
-            _ => {
-                // Fall back to IRI local name similarity
-                let name1 = local_name(removed);
-                let name2 = local_name(added);
-                jaro_winkler(name1, name2)
-            }
-        };
+        let label_sim = v1_entry
+            .zip(v2_entry)
+            .and_then(|(e1, e2)| label_similarity(&e1.labels, &e2.labels))
+            // Fall back to IRI local name similarity
+            .unwrap_or_else(|| jaro_winkler(local_name(removed), local_name(added)));
 
         // Signal 3: same kind (class<->class or property<->property)
         let same_kind = match (v1_entry, v2_entry) {
@@ -360,7 +354,8 @@ impl DriftDetector {
 struct VocabEntry {
     iri: String,
     kind: String,
-    label: Option<String>,
+    /// Every `rdfs:label`, by lower-case language tag, `""` for untagged.
+    labels: BTreeMap<String, BTreeSet<String>>,
     domain: BTreeSet<String>,
     range: BTreeSet<String>,
 }
@@ -382,6 +377,33 @@ fn local_name(iri: &str) -> &str {
         .or_else(|| iri.rsplit_once('/'))
         .map(|(_, name)| name)
         .unwrap_or(iri)
+}
+
+/// How alike the labels of two terms are, or `None` when either has none.
+///
+/// Labels are compared within a language, the best pair of each, and the
+/// languages both terms have are averaged. So a translation that only one of
+/// them carries says nothing, and one look-alike translation does not outweigh
+/// the others. With no language in common, the best pair of any two is taken.
+fn label_similarity(
+    a: &BTreeMap<String, BTreeSet<String>>,
+    b: &BTreeMap<String, BTreeSet<String>>,
+) -> Option<f64> {
+    let best = |x: &BTreeSet<String>, y: &BTreeSet<String>| {
+        x.iter()
+            .flat_map(|l1| y.iter().map(move |l2| jaro_winkler(l1, l2)))
+            .reduce(f64::max)
+    };
+    let shared: Vec<f64> = a
+        .iter()
+        .filter_map(|(lang, labels)| best(labels, b.get(lang)?))
+        .collect();
+    if !shared.is_empty() {
+        return Some(shared.iter().sum::<f64>() / shared.len() as f64);
+    }
+    a.values()
+        .flat_map(|x| b.values().filter_map(move |y| best(x, y)))
+        .reduce(f64::max)
 }
 
 /// Jaro-Winkler string similarity (public for testing).
