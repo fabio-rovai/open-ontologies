@@ -134,6 +134,32 @@ fn migrate_prefers_the_replacement_with_the_same_range() {
     );
 }
 
+/// A class that is renamed and loses a translation in the same change is still
+/// the same class, whichever of its translations is the one that stays.
+#[test]
+fn migrate_bridges_a_rename_that_also_drops_a_translation() {
+    const PREFIXES: &str = r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix ex: <http://example.org/> .
+    "#;
+    for kept in [r#""Customer"@en"#, r#""Kunde"@de"#] {
+        let (_t, db, graph) = setup();
+        let current =
+            format!(r#"{PREFIXES} ex:C1 a owl:Class ; rdfs:label "Customer"@en , "Kunde"@de ."#);
+        graph.load_turtle(&current, None).unwrap();
+        let proposed = format!("{PREFIXES} ex:N7 a owl:Class ; rdfs:label {kept} .");
+
+        Planner::new(db.clone(), graph.clone()).plan(&proposed).unwrap();
+        let applied = Planner::new(db, graph.clone()).apply("migrate").unwrap();
+
+        assert!(
+            asks(&graph, "http://example.org/C1", EQ_CLASS, "http://example.org/N7"),
+            "migrate missed the rename when {kept} stayed: {applied}"
+        );
+    }
+}
+
 #[test]
 fn migrate_reports_removals_it_could_not_bridge() {
     let (_t, db, graph) = setup();
