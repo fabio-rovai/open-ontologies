@@ -23,6 +23,12 @@ All notable changes to Open Ontologies are documented here.
 
 ### Fixed
 
+- **`extend` no longer exits 0 when its SHACL check or reasoning failed.** A
+  shapes file with a syntax error left the data unchecked, and the command
+  printed `ok: true` and exited 0; so did data that does not conform. It now
+  exits 1 for `conforms: false`, for a SHACL or reasoning error, and for an
+  inconsistency found by the `--profile` it was given, and 2 when SHACL
+  conformance is undetermined. The JSON it prints is unchanged.
 - **owl-dl, the EL classifier and the first-order export now list SWRL rules
   as not modelled (#624).** They never read the rules, but an ontology with
   rules was still reported as complete. Found by @TheHugoHypothesis.

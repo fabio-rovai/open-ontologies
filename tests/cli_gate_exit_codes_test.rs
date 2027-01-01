@@ -421,3 +421,40 @@ fn apply_exits_1_when_the_plan_changes_a_locked_terms_statements() {
     assert!(out.contains("urn:case#A"), "the refusal names the IRI: {out}");
     assert_eq!(code, 1, "{out}");
 }
+
+/// `extend` runs the same check and reasoner as the commands above, and printed
+/// `ok: true` and exited 0 whatever they answered.
+#[test]
+fn extend_exits_with_the_verdicts_of_its_shacl_and_reason_steps() {
+    let d = store_dir();
+    let rows = write(d.path(), "rows.csv", "id,name\n1,Alice\n");
+    let shape = |property: &str| {
+        format!(
+            "@prefix sh: <http://www.w3.org/ns/shacl#> . \
+             <urn:S> a sh:NodeShape ; sh:targetClass <http://example.org/data/Thing> ; \
+             sh:property [ sh:path <{property}> ; sh:minCount 1 ] ."
+        )
+    };
+    for (name, body, expected) in [
+        ("met.ttl", shape("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"), 0),
+        ("violated.ttl", shape("urn:absent"), 1),
+        ("unevaluable.ttl", UNEVALUABLE.to_string(), 2),
+        ("broken.ttl", "not turtle {{".to_string(), 1),
+    ] {
+        let shapes = write(d.path(), name, &body);
+        let (code, out) = run(d.path(), &["extend", &rows, "--shapes", &shapes]);
+        assert_eq!(code, expected, "{name}: {out}");
+    }
+
+    let clash = write(
+        d.path(),
+        "clash.ttl",
+        "<urn:A> <http://www.w3.org/2002/07/owl#disjointWith> <urn:B> . <urn:x> a <urn:A>, <urn:B> .",
+    );
+    let (code, out) = run(d.path(), &["load", &clash]);
+    assert_eq!(code, 0, "{out}");
+    for profile in ["owl-rl", "owl-dl"] {
+        let (code, out) = run(d.path(), &["extend", &rows, "--profile", profile]);
+        assert_eq!(code, 1, "{profile}: a clash must fail the run: {out}");
+    }
+}
