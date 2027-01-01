@@ -127,6 +127,60 @@ fn shacl_exits_2_when_conformance_was_not_determined() {
     assert_eq!(code, 2, "an undetermined verdict is neither pass nor fail: {out}");
 }
 
+/// The daemon path computes its own exit code, so the verdict has to survive it.
+#[test]
+fn shacl_and_enforce_through_a_daemon_exit_with_the_verdict() {
+    let d = tempfile::tempdir().unwrap();
+    let config = write(d.path(), "config.toml", "[storage]\nmode = 'memory'\n");
+    let oo = || {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_open-ontologies"));
+        c.env("OPEN_ONTOLOGIES_STORAGE_MODE", "memory")
+            .arg("--data-dir")
+            .arg(d.path());
+        c
+    };
+    let run = |args: &[&str]| {
+        let _gate = common::exec_gate();
+        oo().args(args).output().unwrap()
+    };
+    let mut serve = oo();
+    serve.args(["serve-http", "--config", &config]);
+    let server = {
+        let _gate = common::exec_gate();
+        common::spawn_serve_http(serve)
+    };
+    let info = open_ontologies::daemon::DaemonInfo {
+        pid: server.child.id(),
+        url: format!("http://{}", server.addr),
+        token: None,
+    };
+    write(
+        d.path(),
+        "daemon.json",
+        &serde_json::to_string(&info).unwrap(),
+    );
+    let data = write(d.path(), "data.ttl", DATA);
+    assert!(run(&["load", &data]).status.success());
+
+    for (shapes, verdict, expected) in [
+        (NAME_REQUIRED, "false", 1),
+        (NAME_REQUIRED_OF_ALICE, "true", 0),
+        (UNEVALUABLE, "null", 2),
+    ] {
+        let shapes = write(d.path(), "shapes.ttl", shapes);
+        let out = run(&["shacl", &shapes]);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains(&format!("\"conforms\":{verdict}")), "{text}");
+        assert_eq!(out.status.code(), Some(expected), "{text}");
+    }
+
+    let enforce = || run(&["enforce", "ies4"]).status.code();
+    assert_eq!(enforce(), Some(0));
+    let clash = write(d.path(), "ies.ttl", IES4_CLASH);
+    assert!(run(&["load", &clash]).status.success());
+    assert_eq!(enforce(), Some(1));
+}
+
 #[test]
 fn batch_exits_with_the_shacl_verdict() {
     let d = loaded_store();
