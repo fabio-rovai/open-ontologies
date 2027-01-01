@@ -26,6 +26,10 @@ All notable changes to Open Ontologies are documented here.
 - **owl-dl, the EL classifier and the first-order export now list SWRL rules
   as not modelled (#624).** They never read the rules, but an ontology with
   rules was still reported as complete. Found by @TheHugoHypothesis.
+- **`shacl` and `enforce` through a daemon now exit with their verdict.** They
+  exited 0 on data that does not conform or breaks a rule of `error` severity,
+  and `shacl` also when conformance was undetermined. They now exit as they do
+  with `--no-connect`.
 - **`monitor` no longer reports a watcher that could not run as passed.** A
   query with a syntax error or without a numeric `?count`, and an unknown
   `check_type`, counted as 0, so a `block_next_apply` watcher with a typo never

@@ -117,6 +117,12 @@ async fn proxy(
             exit_code = exit_code.max(code);
         } else if result.get("error").is_some() {
             exit_code = 1;
+        } else {
+            exit_code = exit_code.max(match command {
+                Some("shacl") => crate::output::shacl_exit_code(result),
+                Some("enforce") => crate::output::enforce_exit_code(result),
+                _ => 0,
+            });
         }
     }
 
