@@ -41,6 +41,12 @@ All notable changes to Open Ontologies are documented here.
   does this with many fonts, and so does wkhtmltopdf. "Harrow" was read as
   "H a r r o w", so quotes were not found in the document and their facts were
   dropped. A move along the line is now a space only when it leaves a gap.
+- **`drift` compares the labels of a term within each language.** It kept one
+  label per term, whichever the store returned last. A class renamed in the same
+  change that added or dropped a translation could have "Invoice" compared with
+  "Rechnung" and was not seen as a rename, and `apply migrate` then left it
+  without a bridge. Every label is now read, and the languages both terms have
+  are averaged.
 
 ## [3.0.1] - 2026-12-29
 
