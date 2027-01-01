@@ -144,6 +144,62 @@ fn several_ranges_match_only_as_the_same_set() {
     assert!(!matches("ex:B , ex:A", "ex:B , ex:C"), "only B is shared, written first");
 }
 
+/// The similarity `drift` gives to a class that changed its IRI from `C1` to
+/// `N7`, with these labels before and after.
+fn label_similarity_of_a_renamed_class(old: &str, new: &str) -> f64 {
+    let version = |class: &str, labels: &str| {
+        format!(
+            r#"
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+        @prefix ex: <http://example.org/> .
+        ex:{class} a owl:Class ; rdfs:label {labels} .
+    "#
+        )
+    };
+    let result = DriftDetector::new(setup())
+        .detect(&version("C1", old), &version("N7", new))
+        .unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    // Below the reporting threshold there is no candidate, and so no score.
+    parsed["likely_renames"][0]["signals"]["label_similarity"].as_f64().unwrap_or(0.0)
+}
+
+/// A translation that only one version has is not compared with a label in
+/// another language, wherever it is written.
+#[test]
+fn a_translation_in_one_version_only_does_not_hide_a_rename() {
+    let three = r#""Invoice"@en , "Rechnung"@de , "Fatura"@tr"#;
+    for one in [r#""Invoice"@en"#, r#""Rechnung"@de"#, r#""Fatura"@tr"#] {
+        assert_eq!(label_similarity_of_a_renamed_class(three, one), 1.0, "{one} kept");
+        assert_eq!(label_similarity_of_a_renamed_class(one, three), 1.0, "others added to {one}");
+    }
+}
+
+/// Two terms that share a word in one language are not the same term when
+/// their labels in another language differ.
+#[test]
+fn one_equal_translation_does_not_outweigh_the_others() {
+    let bank = r#""Bank"@de , "Bench"@en"#;
+    let institute = r#""Bank"@de , "Financial institution"@en"#;
+    let similarity = label_similarity_of_a_renamed_class(bank, institute);
+    assert!(similarity < 0.8, "{similarity}");
+}
+
+/// With no language in common the labels are still compared, as a single
+/// label always was, and the language tag is read without regard to case.
+#[test]
+fn a_tag_added_to_a_label_keeps_the_match() {
+    assert_eq!(label_similarity_of_a_renamed_class(r#""Invoice""#, r#""Invoice"@en"#), 1.0);
+    assert_eq!(
+        label_similarity_of_a_renamed_class(
+            r#""Invoice"@en-GB , "Rechnung"@de"#,
+            r#""Invoice"@en-gb"#
+        ),
+        1.0
+    );
+}
+
 #[test]
 fn test_drift_label_similarity() {
     let db = setup();
