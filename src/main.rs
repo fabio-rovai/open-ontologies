@@ -3999,7 +3999,7 @@ async fn async_main() -> anyhow::Result<()> {
             use open_ontologies::mapping::MappingConfig;
             let (_db, graph) = setup(&cli.data_dir)?;
 
-            let rows = DataIngester::parse_file(&data_path)?;
+            let mut rows = DataIngester::parse_file(&data_path)?;
             let headers = DataIngester::headers_in_order(&data_path, &rows);
 
             let classes_query = r#"SELECT DISTINCT ?c WHERE { { ?c a <http://www.w3.org/2002/07/owl#Class> } UNION { ?c a <http://www.w3.org/2000/01/rdf-schema#Class> } }"#;
@@ -4008,8 +4008,10 @@ async fn async_main() -> anyhow::Result<()> {
             let classes = graph.sparql_select(classes_query).unwrap_or_default();
             let props = graph.sparql_select(props_query).unwrap_or_default();
 
-            let mapping = MappingConfig::from_headers(
+            let mapping = MappingConfig::from_rows(
+                &mut rows,
                 &headers,
+                &data_path,
                 "http://example.org/data/",
                 "http://example.org/data/Thing",
             );
@@ -4172,7 +4174,7 @@ async fn async_main() -> anyhow::Result<()> {
             let (_db, graph) = setup(&cli.data_dir)?;
 
             let base = base_iri.as_deref().unwrap_or("http://example.org/data/");
-            let rows = DataIngester::parse_file_with_format(&path, format.as_deref())?;
+            let mut rows = DataIngester::parse_file_with_format(&path, format.as_deref())?;
 
             if rows.is_empty() {
                 output_json(
@@ -4189,7 +4191,13 @@ async fn async_main() -> anyhow::Result<()> {
                         format.as_deref(),
                         &rows,
                     );
-                    MappingConfig::from_headers(&headers, base, &format!("{}Thing", base))
+                    MappingConfig::from_rows(
+                        &mut rows,
+                        &headers,
+                        &path,
+                        base,
+                        &format!("{}Thing", base),
+                    )
                 };
 
                 let ntriples = mapping_config.rows_to_ntriples(&rows);
@@ -4620,13 +4628,19 @@ async fn async_main() -> anyhow::Result<()> {
             let base_iri = "http://example.org/data/";
 
             // 1. Ingest
-            let rows = DataIngester::parse_file(&data_path)?;
+            let mut rows = DataIngester::parse_file(&data_path)?;
             let mapping_config = if let Some(ref mapping_path) = mapping {
                 let content = std::fs::read_to_string(mapping_path)?;
                 serde_json::from_str::<MappingConfig>(&content)?
             } else {
                 let headers = DataIngester::headers_in_order(&data_path, &rows);
-                MappingConfig::from_headers(&headers, base_iri, &format!("{}Thing", base_iri))
+                MappingConfig::from_rows(
+                    &mut rows,
+                    &headers,
+                    &data_path,
+                    base_iri,
+                    &format!("{}Thing", base_iri),
+                )
             };
 
             let ntriples = mapping_config.rows_to_ntriples(&rows);

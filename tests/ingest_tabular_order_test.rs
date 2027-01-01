@@ -136,3 +136,71 @@ fn a_generated_mapping_takes_the_first_column_as_the_identifier() {
         );
     }
 }
+
+/// Each row's cells, read back from the store as `column=value`, without the subjects.
+fn rows_in_store(state: &std::path::Path) -> Vec<Vec<String>> {
+    let query = "SELECT ?s ?p ?o WHERE { ?s a <http://example.org/data/Thing> ; ?p ?o . FILTER(isLiteral(?o)) }";
+    let mut rows = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for cell in cli(state, &["query", query])["results"].as_array().unwrap() {
+        let column = cell["p"].as_str().unwrap().rsplit('#').next().unwrap().trim_end_matches('>');
+        let value = cell["o"].as_str().unwrap().split('"').nth(1).unwrap();
+        rows.entry(cell["s"].as_str().unwrap().to_string())
+            .or_default()
+            .push(format!("{column}={value}"));
+    }
+    let mut rows: Vec<Vec<String>> = rows.into_values().collect();
+    rows.iter_mut().for_each(|cells| cells.sort());
+    rows.sort();
+    rows
+}
+
+#[test]
+fn rows_that_share_their_first_cell_stay_apart_without_a_mapping() {
+    let tmp = tempfile::tempdir().unwrap();
+    let floods = tmp.path().join("floods.csv");
+    std::fs::write(&floods, "event,year,deaths\nFlood,1931,3700000\nFlood,1959,2000000\n").unwrap();
+    let floods = floods.to_str().unwrap();
+    let batch = tmp.path().join("batch.json");
+    std::fs::write(
+        &batch,
+        serde_json::json!([{"command": "ingest", "args": [floods]}]).to_string(),
+    )
+    .unwrap();
+    let saved = tmp.path().join("mapping.json");
+    let saved = saved.to_str().unwrap();
+    cli(&tmp.path().join("map"), &["map", floods, "--save", saved]);
+
+    let expected = [
+        ["deaths=2000000", "event=Flood", "year=1959"],
+        ["deaths=3700000", "event=Flood", "year=1931"],
+    ];
+    let runs: [(&str, Vec<&str>); 4] = [
+        ("ingest", vec!["ingest", floods]),
+        ("extend", vec!["extend", floods]),
+        ("batch", vec!["batch", batch.to_str().unwrap()]),
+        ("saved mapping", vec!["ingest", floods, "--mapping", saved]),
+    ];
+    for (name, args) in runs {
+        let state = tmp.path().join(name);
+        cli(&state, &args);
+        assert_eq!(rows_in_store(&state), expected, "{name}");
+        if name != "saved mapping" {
+            // The generated IDs do not change, so a second load adds nothing.
+            cli(&state, &args);
+            assert_eq!(rows_in_store(&state), expected, "{name} again");
+        }
+    }
+}
+
+#[test]
+fn a_json_file_uses_its_id_when_the_first_name_in_the_alphabet_repeats() {
+    let tmp = tempfile::tempdir().unwrap();
+    let staff = tmp.path().join("staff.json");
+    std::fs::write(
+        &staff,
+        r#"[{"id":"e1","active":true},{"id":"e2","active":true},{"id":"e3","active":false}]"#,
+    )
+    .unwrap();
+    let map = cli(&tmp.path().join("map"), &["map", staff.to_str().unwrap()]);
+    assert_eq!(map["suggested_mapping"]["id_field"], "id");
+}

@@ -41,6 +41,15 @@ All notable changes to Open Ontologies are documented here.
   does this with many fonts, and so does wkhtmltopdf. "Harrow" was read as
   "H a r r o w", so quotes were not found in the document and their facts were
   dropped. A move along the line is now a space only when it leaves a gap.
+- **`ingest`, `extend` and `map` keep rows apart when the first column
+  repeats.** Without a mapping file, all rows with the same value in the first
+  column became one resource, and which cells belonged together was lost. If
+  two different rows share a value there, `ingest` now looks for another column
+  with an identifier's name that is filled and different in every row. If there
+  is none, it makes the subjects from the file name and the row number, as
+  `induce` already does. `batch` and the MCP tools do the same. The subjects of
+  such files change, so clear the old ones before you load a file again. Other
+  files keep their subjects, and SQL rows are read as before.
 
 ## [3.0.1] - 2026-12-29
 

@@ -1151,7 +1151,7 @@ impl OpenOntologiesServer {
         let base_iri = input.base_iri.as_deref().unwrap_or("http://example.org/data/");
 
         // Parse data file
-        let rows = match DataIngester::parse_file_with_format(&input.path, input.format.as_deref()) {
+        let mut rows = match DataIngester::parse_file_with_format(&input.path, input.format.as_deref()) {
             Ok(r) => r,
             Err(e) => return Self::err_json(format!("Failed to parse {}: {}", input.path, e)),
         };
@@ -1182,7 +1182,13 @@ impl OpenOntologiesServer {
                 input.format.as_deref(),
                 &rows,
             );
-            MappingConfig::from_headers(&headers, base_iri, &format!("{}Thing", base_iri))
+            MappingConfig::from_rows(
+                &mut rows,
+                &headers,
+                &input.path,
+                base_iri,
+                &format!("{}Thing", base_iri),
+            )
         };
 
         // Convert to N-Triples and load
@@ -1466,7 +1472,7 @@ impl OpenOntologiesServer {
         use crate::ingest::DataIngester;
         use crate::mapping::MappingConfig;
 
-        let rows = match DataIngester::parse_file_with_format(&input.data_path, input.format.as_deref()) {
+        let mut rows = match DataIngester::parse_file_with_format(&input.data_path, input.format.as_deref()) {
             Ok(r) => r,
             Err(e) => return Self::err_json(format!("Failed to parse {}: {}", input.data_path, e)),
         };
@@ -1506,8 +1512,10 @@ impl OpenOntologiesServer {
         let class_iris = extract_iris(&classes, "c");
         let prop_iris = extract_iris(&props, "p");
 
-        let mapping = MappingConfig::from_headers(
+        let mapping = MappingConfig::from_rows(
+            &mut rows,
             &headers,
+            &input.data_path,
             "http://example.org/data/",
             class_iris.first().map(|s| s.as_str()).unwrap_or("http://example.org/Thing"),
         );
@@ -3013,7 +3021,7 @@ impl OpenOntologiesServer {
         let base_iri = input.base_iri.as_deref().unwrap_or("http://example.org/data/");
 
         // 1. Ingest
-        let rows = match DataIngester::parse_file(&input.data_path) {
+        let mut rows = match DataIngester::parse_file(&input.data_path) {
             Ok(r) => r,
             Err(e) => return Self::err_json(format!("Ingest failed: {}", e)),
         };
@@ -3035,7 +3043,13 @@ impl OpenOntologiesServer {
             }
         } else {
             let headers = DataIngester::headers_in_order(&input.data_path, &rows);
-            MappingConfig::from_headers(&headers, base_iri, &format!("{}Thing", base_iri))
+            MappingConfig::from_rows(
+                &mut rows,
+                &headers,
+                &input.data_path,
+                base_iri,
+                &format!("{}Thing", base_iri),
+            )
         };
 
         let ntriples = mapping.rows_to_ntriples(&rows);

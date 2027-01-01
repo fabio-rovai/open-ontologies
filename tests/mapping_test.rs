@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use open_ontologies::mapping::{MappingConfig, FieldMapping};
+use std::collections::HashMap;
 
 #[test]
 fn test_mapping_from_csv_headers() {
@@ -181,4 +182,45 @@ fn test_mapping_skip_empty_values() {
     let triples = config.row_to_triples(&row);
     // Should only have the rdf:type triple, not a triple for empty name
     assert_eq!(triples.len(), 1);
+}
+
+fn table(headers: &[&str], lines: &[&[&str]]) -> (Vec<String>, Vec<HashMap<String, String>>) {
+    let headers: Vec<String> = headers.iter().map(|h| h.to_string()).collect();
+    let rows = lines
+        .iter()
+        .map(|line| headers.iter().cloned().zip(line.iter().map(|v| v.to_string())).collect())
+        .collect();
+    (headers, rows)
+}
+
+fn generated_id_field(headers: &[&str], lines: &[&[&str]]) -> String {
+    let (headers, mut rows) = table(headers, lines);
+    let class = "http://example.org/data/Thing";
+    MappingConfig::from_rows(&mut rows, &headers, "data.csv", "http://example.org/data/", class).id_field
+}
+
+#[test]
+fn a_generated_mapping_keeps_a_first_column_that_tells_the_rows_apart() {
+    let headers = ["name", "id"];
+    let unique: &[&[&str]] = &[&["Ana", "1"], &["Bob", "2"]];
+    let one_name_missing: &[&[&str]] = &[&["Ana", "1"], &["", "2"], &["", "3"]];
+    let one_line_written_twice: &[&[&str]] = &[&["Ana", "1"], &["Bob", "2"], &["Ana", "1"]];
+    for lines in [unique, one_name_missing, one_line_written_twice, &[]] {
+        assert_eq!(generated_id_field(&headers, lines), "name", "{lines:?}");
+    }
+}
+
+#[test]
+fn a_generated_mapping_leaves_a_first_column_that_two_rows_share() {
+    // Another column identifies the rows only if it is named like an
+    // identifier, is filled in every row and is different in every row.
+    let shared: &[&[&str]] = &[&["Ana", "1"], &["Ana", "2"]];
+    assert_eq!(generated_id_field(&["name", "staff_id"], shared), "staff_id");
+    assert_eq!(generated_id_field(&["name", "age"], shared), "__row");
+    assert_eq!(generated_id_field(&["name", "__row"], shared), "__row_");
+    let gap: &[&[&str]] = &[&["Ana", "1"], &["Ana", ""]];
+    assert_eq!(generated_id_field(&["name", "staff_id"], gap), "__row");
+    // Different cells that are written as the same IRI.
+    let same_iri: &[&[&str]] = &[&["New York", "1"], &["New_York", "2"]];
+    assert_eq!(generated_id_field(&["city", "visits"], same_iri), "__row");
 }
